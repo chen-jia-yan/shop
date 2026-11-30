@@ -223,7 +223,7 @@ def api_paths(js):
 
 
 # 只调用“读”的接口：路径里带这些词的一律不碰
-WRITE_WORD = re.compile(r"delete|remove|del/|update|save|add|create|edit|modify|refresh|run|exec|stop|start|retry|rerun|upload|import|export|send|batch|copy|move|sync|reset|clear|cancel|submit|approve|close", re.I)
+WRITE_WORD = re.compile(r"delete|remove|\bdel\b|update|save|\badd|create|edit|modify|refresh|rerun|retry|\brun\b(?!/log)|execute|\bstop|\bstart|upload|import|export|send|batch|copy|move|sync|reset|clear|cancel|submit|approve|close|login|logout|password|token|auth|permission|setting|config|template|logo", re.I)
 READ_WORD = re.compile(r"list|get|detail|info|log|query|page|tree|result|case|step|record|report", re.I)
 
 
@@ -241,7 +241,7 @@ def _report_params(url):
     return q
 
 
-def _tap_try(I, url, apis, limit=24):
+def _tap_try(I, url, apis, limit=30):
     """TAP 这类分享报告：用链接里的参数，依次只读调用代码里找到的分享接口，看哪个返回用例列表。只输出结构。"""
     q = _report_params(url)
     if not q:
@@ -251,13 +251,17 @@ def _tap_try(I, url, apis, limit=24):
     frags = [p.strip("/") for p in apis if not p.lstrip("/").startswith("api") and p.count("/") <= 3]
     cands = [p for p in apis if p.lstrip("/").startswith("api") and "${" not in p and not p.endswith("/")]
     cands += [pre + f for pre in prefixes for f in frags]
-    cands = [("/" + c.lstrip("/")) for c in dict.fromkeys(cands) if READ_WORD.search(c) and not WRITE_WORD.search(c.rsplit("/", 2)[-2] + "/" + c.rsplit("/", 1)[-1])]
-    cands.sort(key=lambda c: (not re.search(r"task/share", c), not re.search(r"case|method|log|result|detail", c, re.I), c))
+    cands = [("/" + c.lstrip("/")) for c in dict.fromkeys(cands) if READ_WORD.search(c) and not WRITE_WORD.search(c) and "${" not in c and "{" not in c]
+    cands.sort(key=lambda c: (not re.search(r"log-report|automation", c, re.I), not re.search(r"task/share", c), not re.search(r"class/|method|log|result|detail", c, re.I), c))
+    known = [pre + "class/list" for pre in prefixes if "task/share" in pre] or ["/api/task/share/class/list"]   # 浏览器里已经确认会调用的接口，放第一个，用来确认参数对不对
+    cands = known + [c for c in cands if c not in known]
     body = {k: v for k, v in q.items() if v not in ("", None)}
     hd = {"Content-Type": "application/json;charset=UTF-8", "Accept": "application/json"}
-    for k in ("saasId", "timezone"):
-        if q.get(k):
-            hd[k] = str(q[k])
+    # 平台要求请求头 Saas-Id（链接里叫 saasId）；时区也一起带上
+    if q.get("saasId"):
+        hd["Saas-Id"] = str(q["saasId"])
+    if q.get("timezone"):
+        hd["Timezone"] = hd["Time-Zone"] = str(q["timezone"])
     print("  用链接里的参数（" + ", ".join(body) + "）只读调用 " + str(min(limit, len(cands))) + " 个接口（共找到 " + str(len(cands)) + " 个候选；不调用增删改、重跑这类接口）：")
     for c in cands[:limit]:
         for method in ("POST", "GET"):
