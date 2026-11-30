@@ -207,7 +207,19 @@ def _probe_json(I, data):
               "；自动对应：用例编号=" + (m.get("id") or "无") + "，执行结果=" + (m.get("result") or "无") + "；" + ("像用例列表" if I.case_like(rows) else "不像用例列表"))
 
 
-API_STR = re.compile(r"""["'`]((?:/api)?/[\w\-./{}$]*?(?:report|share|case|result|log|task|execut|record|detail|class|step|screenshot|attach)[\w\-./{}$]*)["'`]""", re.I)
+API_STR = re.compile(r"""["'`]((?:/?api)?/?[\w\-./{}$]*?(?:report|share|case|result|log|task|execut|record|detail|class|step|screenshot|attach)[\w\-./{}$]*)["'`]""", re.I)
+STR_LIT = re.compile(r"""["'`]([^"'`\s<>]{3,120})["'`]""")
+
+
+def api_paths(js):
+    """页面代码里的接口路径：开头带不带 / 都算（代码里常写成 'task/share/class/list' 再拼上前缀）；
+    另外把已知接口 share/class/list 附近的路径字符串也列出来，同一组接口通常写在一起。"""
+    bad = lambda p: re.search(r"\.(js|css|png|svg|jpg|gif|vue|less|scss|html?)$|^https?:|^\.\.?/|node_modules", p) or p.count("/") < 1
+    out = [p for p in API_STR.findall(js) if not bad(p)]
+    for m in re.finditer(r"share/class/list|class/list", js):
+        seg = js[max(0, m.start() - 3000):m.end() + 3000]
+        out += [p for p in STR_LIT.findall(seg) if "/" in p and re.match(r"^/?[\w\-{}$]+(/[\w\-{}$.]+)+/?$", p) and not bad(p)]
+    return sorted(dict.fromkeys(out), key=lambda p: (not re.search(r"share", p, re.I), not re.search(r"api", p, re.I), p))
 
 
 def cmd_probe(a):
@@ -246,11 +258,13 @@ def cmd_probe(a):
             continue
         if re.search(r"\.js(\?|$)", final if url else x, re.I):   # 直接给的是页面代码文件：列出里面的接口路径
             js = I.decode_text(data)
-            apis = sorted(dict.fromkeys(p for p in API_STR.findall(js) if len(p) <= 120 and not re.search(r"\.(js|css|png|svg|jpg|vue)$", p, re.I)),
-                          key=lambda p: (not re.search(r"share", p, re.I), not p.startswith("/api"), p))
+            apis = api_paths(js)
             print("  代码里像取报告数据的接口路径（" + str(len(apis)) + " 个）：")
             for p in apis[:60]:
                 print("    " + p)
+            if not apis:
+                print("  这个文件里没有接口路径（出现 “share” " + str(len(re.findall(r"share", js, re.I))) + " 次、“list” " + str(len(re.findall(r"list", js))) +
+                      " 次、请求函数 " + str(len(re.findall(r"\b(?:request|axios|fetch|post)\s*\(", js))) + " 处）。接口多半写在别的文件里：对报告链接本身运行 probe，会把页面引用的代码文件都查一遍")
             continue
         if re.match(r"^\s*[\[{]", I.decode_text(data[:200])):
             _probe_json(I, data)
@@ -277,11 +291,11 @@ def cmd_probe(a):
                     js = I.decode_text(I.fetch(u, timeout=20)[0])
                 except ValueError:
                     continue
-                apis += [p for p in API_STR.findall(js) if len(p) <= 120 and not re.search(r"\.(js|css|png|svg|jpg|vue)$", p, re.I)]
+                apis += api_paths(js)
                 # 和报告 / 分享页有关的按需加载文件
                 for ch in re.findall(r"""["'`]([\w./-]*?(?:[Ss]hare|[Rr]eport|[Cc]ase|[Ll]og)[\w.-]*\.(?:async|chunk)\.js)["'`]""", js):
                     todo.append(urllib.parse.urljoin(u, ch))
-            apis = sorted(dict.fromkeys(apis), key=lambda p: (not re.search(r"share", p, re.I), not p.startswith("/api"), p))
+            apis = sorted(dict.fromkeys(apis), key=lambda p: (not re.search(r"share", p, re.I), not re.search(r"api", p, re.I), p))
             print("  查看了 " + str(len(done)) + " 个页面代码文件")
             if apis:
                 print("  代码里像取报告数据的接口路径（" + str(len(apis)) + " 个，和“分享”有关的排前面，最多列 40 个）：")
