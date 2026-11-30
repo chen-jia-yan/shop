@@ -418,3 +418,5 @@ table.rt tr.off td { opacity: .5; }
 .see-none { border: 1px dashed var(--line); border-radius: 3px; color: var(--muted); padding: 10px; display: flex; align-items: center; line-height: 1.6; }
 .head .snap { color: var(--ink-2); }
 .head .right .btn { margin-left: 8px; }
+.urlrow .urlh { white-space: nowrap; align-self: center; color: var(--ink); }
+.urlrow { padding: 6px 8px; border: 1px solid #d9ecff; background: var(--pri-2); border-radius: 3px; }
