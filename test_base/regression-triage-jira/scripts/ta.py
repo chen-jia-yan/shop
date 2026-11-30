@@ -207,7 +207,7 @@ def _probe_json(I, data):
               "；自动对应：用例编号=" + (m.get("id") or "无") + "，执行结果=" + (m.get("result") or "无") + "；" + ("像用例列表" if I.case_like(rows) else "不像用例列表"))
 
 
-API_STR = re.compile(r"""["'`](/[\w\-./{}$]*?(?:report|share|case|result|log|task|execut|record|detail)[\w\-./{}$]*)["'`]""", re.I)
+API_STR = re.compile(r"""["'`]((?:/api)?/[\w\-./{}$]*?(?:report|share|case|result|log|task|execut|record|detail|class|step|screenshot|attach)[\w\-./{}$]*)["'`]""", re.I)
 
 
 def cmd_probe(a):
@@ -244,6 +244,14 @@ def cmd_probe(a):
         except (OSError, ValueError) as e:
             print("打不开：" + str(e)[:200])
             continue
+        if re.search(r"\.js(\?|$)", final if url else x, re.I):   # 直接给的是页面代码文件：列出里面的接口路径
+            js = I.decode_text(data)
+            apis = sorted(dict.fromkeys(p for p in API_STR.findall(js) if len(p) <= 120 and not re.search(r"\.(js|css|png|svg|jpg|vue)$", p, re.I)),
+                          key=lambda p: (not re.search(r"share", p, re.I), not p.startswith("/api"), p))
+            print("  代码里像取报告数据的接口路径（" + str(len(apis)) + " 个）：")
+            for p in apis[:60]:
+                print("    " + p)
+            continue
         if re.match(r"^\s*[\[{]", I.decode_text(data[:200])):
             _probe_json(I, data)
             continue
@@ -256,19 +264,28 @@ def cmd_probe(a):
         fr = [base(s) for s in I.FRAME_RE.findall(text)]
         if fr:
             print("  框架页：" + "、".join(fr[:6]))
-        # 单页应用：在它的脚本里找像“报告 / 用例 / 日志”接口的路径，方便找到真正取数据的那个请求
+        # 单页应用：在它的脚本里找像“报告 / 用例 / 日志”接口的路径，方便找到真正取数据的那个请求。
+        # 页面代码常按需加载（xxx.async.js、chunk），这些文件名也在主脚本里，一起取来看
         if url and ext:
-            apis = []
-            for s in ext[:8]:
+            apis, done, todo = [], set(), [urllib.parse.urljoin(final, s) for s in ext[:8]]
+            while todo and len(done) < 40:
+                u = todo.pop(0)
+                if u in done:
+                    continue
+                done.add(u)
                 try:
-                    js = I.decode_text(I.fetch(urllib.parse.urljoin(final, s), timeout=20)[0])
+                    js = I.decode_text(I.fetch(u, timeout=20)[0])
                 except ValueError:
                     continue
                 apis += [p for p in API_STR.findall(js) if len(p) <= 120 and not re.search(r"\.(js|css|png|svg|jpg|vue)$", p, re.I)]
-            apis = list(dict.fromkeys(apis))
+                # 和报告 / 分享页有关的按需加载文件
+                for ch in re.findall(r"""["'`]([\w./-]*?(?:[Ss]hare|[Rr]eport|[Cc]ase|[Ll]og)[\w.-]*\.(?:async|chunk)\.js)["'`]""", js):
+                    todo.append(urllib.parse.urljoin(u, ch))
+            apis = sorted(dict.fromkeys(apis), key=lambda p: (not re.search(r"share", p, re.I), not p.startswith("/api"), p))
+            print("  查看了 " + str(len(done)) + " 个页面代码文件")
             if apis:
-                print("  脚本里像取报告数据的接口路径（" + str(len(apis)) + " 个，最多列 25 个）：")
-                for p in apis[:25]:
+                print("  代码里像取报告数据的接口路径（" + str(len(apis)) + " 个，和“分享”有关的排前面，最多列 40 个）：")
+                for p in apis[:40]:
                     print("    " + p)
         try:
             p = I.parse_many([] if url else [(Path(x).name, data, final)], [x] if url else [])
