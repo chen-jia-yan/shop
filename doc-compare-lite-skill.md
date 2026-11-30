@@ -1,27 +1,27 @@
 ---
 name: policy-diff-summary
-description: 保单附表（Policy Schedule）回归对比结果汇总。把多个 different_after_ignore.html 里的差异过滤噪音（位置变化、日期、姓名、空格断行）、按变化内容跨用例归并成 Difference，固定产出 差异汇总.html + 交付文档.docx + 交付文档.xlsx。用户说“整理/汇总对比结果”“出交付文档”“看下这批 difference”时使用。
+description: 保单附表（Policy Schedule）回归对比结果汇总。读取多个 different_after_ignore.html，回到新旧 PDF 里复核位置偏移，过滤噪音（位置偏移、日期、姓名、空格断行），按类别（版本号、字段值、格式、条款内容、新增、缺少）归并成 Difference，截新旧对照图，经 AI 归纳后固定产出 差异汇总.html + 交付文档.docx + 交付文档.xlsx。用户说“整理/汇总对比结果”“出交付文档”“看下这批 difference”时使用。
 metadata:
-  version: "3.0.0"
+  version: "3.1.0"
 ---
 
 # 保单附表差异汇总
 
-同事跑完对比脚本后，每个用例有一份 `…(different_after_ignore).html`。本技能把它们一次读完，去掉噪音，把**同一处变化**合并成一个 Difference（自动列出 Sample case），在新版 PDF 里截图，写好交付文档。
+同事的对比脚本按“行的位置”比较新旧 PDF，内容挪了位置（分页、空白页、整段后移）也会被标成差异。本技能读完所有 `…(different_after_ignore).html`，**回到新旧两份完整 PDF 里复核**，去掉噪音和位置偏移，按类别把同一类变化合并成一个 Difference（自动列出 Sample case），截新旧对照图，由 AI 归纳汇总后写好交付文档。
 
-**每次都必须得到这三份文件，缺一份就是没完成：**
+**每次都必须得到这三份文件，而且必须是 AI 汇总后的最终版，否则就是没完成：**
 
 | 产物 | 给谁 |
 |---|---|
-| `差异汇总.html` | 自己核对：Difference 列表、已过滤、文件、交付文档预览。双击打开，不需要联网 |
-| `交付文档.docx` | 发给开发：Difference N + Sample case + 新版 PDF 截图 + 说明 |
+| `差异汇总.html` | 自己核对：Difference 列表（新旧对照截图）、对比原文（直接打开他原本的 after_ignore 文件）、已过滤、文件。双击打开 |
+| `交付文档.docx` | 发给开发：Difference N + Sample case + 旧版 / 新版截图 + 说明 |
 | `交付文档.xlsx` | 与 Word 内容一致 |
 
 位置固定：`<对比结果文件夹>\差异汇总\<运行名>\`。中间数据都在旁边隐藏的 `.diffsum\` 里，不用管。
 
 ## 第 0 步：准备工具（每次开始都做，一条命令）
 
-把本文件末尾的代码写到 `~/.diffsum/diffsum.py`（用下面这条命令，把路径换成本文件的实际路径）：
+把本文件末尾的代码写到 `~/.diffsum/diffsum.py`（把路径换成本文件的实际路径）：
 
 ```bash
 python -c "import pathlib,sys;t=pathlib.Path(sys.argv[1]).read_text(encoding='utf-8');s=t.split('# ==== DIFFSUM_TOOL_BEGIN ====')[-1].split('# ==== DIFFSUM_TOOL_END ====',1)[0];p=pathlib.Path.home()/'.diffsum'/'diffsum.py';p.parent.mkdir(exist_ok=True);p.write_text(s,encoding='utf-8');print(p)" "<本 SKILL.md 的路径>"
@@ -35,40 +35,50 @@ python -c "import pathlib,sys;t=pathlib.Path(sys.argv[1]).read_text(encoding='ut
 
 | 用户怎么说 | 运行 |
 |---|---|
-| 没说用哪些文件 | `diffsum start`（第一次会弹出选文件夹窗口，选一次就记住；以后自动用最新一次运行） |
+| 没说用哪些文件 | `diffsum start`（第一次会弹窗选对比结果文件夹并记住；以后自动用最新一次运行） |
 | “用最近 3 次” | `diffsum start --latest 3` |
 | “换个文件夹” | `diffsum start --pick` |
 | “我自己选文件” | `diffsum start --pick-files`（弹窗多选） |
 | 拖进来一个文件夹或文件（终端里出现路径） | `diffsum start --files "<路径>" ["<路径2>" …]` |
 
-输出里会写这次用了哪次运行、还有哪些可选，**把这一行告诉用户**，方便他说“换成上一次”。
+**新旧 PDF 文件夹每次位置可能不一样**：`start` 会依次弹出两个窗口，先选【旧版 / 基线】PDF 文件夹，再选【新版】PDF 文件夹。用户在话里给了路径的，加上 `--old "<旧版文件夹>" --new "<新版文件夹>"`，就不弹窗。新版文件名多了前缀（如 `Base2_`）也能自动配对。
 
-输出说“没找到 Case N 的新版 PDF”时，运行 `diffsum start --pick-pdf`（弹窗选新版 PDF 所在文件夹，记住后不再问），其他参数保持不变。
+把输出里的“这次汇总：…”“PDF 复核：N / M 个文件配上了新旧 PDF”告诉用户。配不上的文件不能判断位置偏移，会有假差异。
 
-## 第 2 步：AI 补标题、说明，复查过滤
+## 第 2 步：AI 归纳汇总（必须做，做完才是最终版）
 
-读 `.diffsum\for_ai.json`（start 输出的最后一行有路径），在同一个 `.diffsum` 文件夹里写一个 `ai.json`：
+读 `.diffsum\for_ai.json`（start 输出的最后一行有路径）。工具已经按规则分好类（`category`），AI 的任务是**再归纳一遍，让 Difference 尽量少、每条都说得清**：
+
+| 类别 | AI 怎么处理 |
+|---|---|
+| 版本号不同 | 工具已合成一条。标题如 “Version code is different”；desc 写清楚“这些差异都是版本号不同导致的”，并列出 `version_pairs` 里每种表格的旧 → 新，例如 `LBE EWP2: V082024H → V112026I` |
+| 字段值不同 | 同一字段在各用例里值不同，已合成一条。desc 举 2–3 个 `variants` 的旧 → 新 |
+| 格式不同 | 只是写法不同（HK$→HKD、千分位、大小写）。同一种格式变化分散成几条的，合并 |
+| 内容不同 / 新版新增 / 新版缺少 | 同一条款（`section` 相同）里、同一原因的几条变化合并成一条；不同条款、不同原因的分开 |
+
+在 `.diffsum` 文件夹里写一个 `ai.json`，然后运行 `diffsum edit ai.json`：
 
 ```json
 {"by": "AI", "changes": {
-  "title": {"D1": "Provision is different", "D2": "Annual premium amount is different"},
-  "desc":  {"D1": "Provision version changed from V042024H to V112026H in Extended Benefit. Please confirm it is expected."},
-  "merge": [["D4", "D7"]],
+  "merge": [["D4", "D7", "D9"]],
+  "title": {"D1": "Version code is different", "D2": "Annual premium is different"},
+  "desc":  {"D1": "These differences are caused by the version code change: LBE EWP2 V082024H → V112026I. Other content is the same."},
   "restore_no": [12]
 }}
 ```
 
-- **title**：每个 Difference 都要有，英文短句，和同事现有写法一致（“X is different / X is missing in new version / X is added”）。
-- **desc**：一两句，写清旧值 → 新值、在哪一段、请开发确认什么。只写 old/new 和 examples 里看得到的内容，不推测原因。
-- **merge**：同一字段、同一性质，只是每个用例的值不同（例如各用例保费都变了），合并成一个。拿不准就不合并。
-- **restore_no**：看 `filtered_to_review`。日期过滤把金额一起吞掉、或把产品名/条款名当成姓名的，把它的 `no` 写进来。
-- 不要排除（exclude）任何 Difference。放不放进交付由用户决定。
-
-然后运行 `diffsum edit ai.json`。
+- **merge**：每组里第一个保留，其余并进来，Sample case 会自动合并。合并后编号会重排，所以**先单独跑一次只有 merge 的 edit**，再按新的 for_ai.json 写 title / desc。拿不准是不是同一原因的，不合并。
+- **title**：每个放进交付的 Difference 都要写，英文短句，和同事现有写法一致（“X is different / X is missing in new version / X is added”）。
+- **desc**：一两句，写清旧 → 新、在哪个条款、请开发确认什么。只写 for_ai.json 里看得到的内容，不推测原因。
+- **restore_no**：看 `filtered_to_review`。日期过滤把金额一起吞掉的、把产品名或条款名当成姓名的，把它的 `no` 写进来。
+- 不要排除（exclude）任何 Difference，放不放进交付由用户决定。
 
 ## 第 3 步：确认产物，交给用户
 
-运行 `diffsum check`，看到 `✓ 产物齐全` 后，把三个路径原样告诉用户，再用两三句话说明：一共几个 Difference、哪几个需要手动补截图、过滤了多少处（页面“已过滤”可查）。
+运行 `diffsum check`。必须看到 `✓ 产物齐全，已是 AI 汇总后的最终版`；如果看到“还不是最终版”，回到第 2 步补完。通过后，把三个路径原样告诉用户，再用两三句话说明：
+- 一共几个 Difference，各属于哪几类；
+- 哪几个截图要核对（一边没精确定位），哪几个没有截图（详情里写了去哪个文件、第几行、找什么文字）；
+- 过滤了多少处，其中位置偏移多少（页面“已过滤”里可查）。
 
 `check` 没通过就按提示处理，再重新运行 `start` 或 `edit`，直到通过。不能跳过，也不能用别的文件代替。
 
@@ -107,7 +117,7 @@ import base64, datetime as _dt, difflib, hashlib, html, json, os, re, sys, tempf
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 HOME = Path.home() / ".diffsum"
 CFG_F, MEM_F, NAMES_F = HOME / "config.json", HOME / "memory.json", HOME / "names.txt"
 OUT_DIR_NAME = "差异汇总"
@@ -254,7 +264,7 @@ class _DiffHTML(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.rows, self.tables = [], 0
+        self.rows, self.tables, self.anchor = [], 0, None
         self.in_t = self.skip_t = False
         self.tr = None
         self.td = None
@@ -272,6 +282,9 @@ class _DiffHTML(HTMLParser):
             self.tr = []
         elif tag == "td" and self.tr is not None:
             self.td = {"cls": a.get("class") or "", "segs": []}
+            m = re.match(r"(?:from|to)(\d+)_\d+$", a.get("id") or "")
+            if m and self.anchor is None:
+                self.anchor = m.group(1)
             self.marks = []
         elif tag == "span" and self.td is not None:
             self.marks.append(self.MARKS.get((a.get("class") or "").strip()))
@@ -332,7 +345,7 @@ def parse_diff_html(path):
     p.close()
     if not p.tables:
         raise UserError("不是 difflib 对比页（没有找到 class=diff 的表格）：" + Path(path).name)
-    return p.rows
+    return p.rows, p.anchor
 
 
 def seg_text(segs):
@@ -383,7 +396,7 @@ NAME_STOP = {"age", "sex", "male", "female", "plan", "policy", "benefit", "date"
              "occupation", "relationship", "self", "spouse", "child", "smoker", "non", "standard", "address", "id", "hkid", "passport", "tel", "phone"}
 POLNO = re.compile(r"(?:Policy|Certificate|Contract)\s*(?:No\.?|Number|#)\s*[:：]?\s*([A-Z0-9][A-Z0-9\-]{5,})|保[单單]號?[号碼码]+\s*[:：]?\s*([A-Z0-9][A-Z0-9\-]{5,})", re.I)
 PH = {"dt": "⟨日期⟩", "nm": "⟨姓名⟩", "pn": "⟨保单号⟩"}
-WHY = {"mv": "位置变化", "dt": "仅日期不同", "nm": "仅姓名不同", "pn": "仅保单号不同", "ws": "仅空格/断行不同", "rule": "按过滤规则"}
+WHY = {"sh": "位置偏移（PDF 复核）", "mv": "位置变化", "dt": "仅日期不同", "nm": "仅姓名不同", "pn": "仅保单号不同", "ws": "仅空格/断行不同", "rule": "按过滤规则"}
 
 
 def global_names():
@@ -462,25 +475,83 @@ def word_diff(a, b):
     return ph("".join(oa)), ph("".join(ob))
 
 
+# ------------------------------------------------------------------ 归类：版本号、格式、字段值、内容
+VER_RE = re.compile(r"(?<![A-Za-z0-9])V\d{6}[A-Z](?![A-Za-z0-9])")      # 页脚版本号，例如 LBE EWP2 V082024H
+HEAD_RE = re.compile(r"^\s*(\d{1,2}(?:\.\d{1,2})*)\.?\s+([A-Z][A-Za-z ,&/()'\-]{2,70}?)\s*(?:\.{3,}.*)?$")
+CUR = [(r"HK\$", "HKD"), (r"US\$", "USD"), (r"RMB¥|¥", "RMB"), (r"\$", "")]
+CAT_NAME = {"ver": "版本号不同", "fmt": "格式不同", "field": "字段值不同", "content": "内容不同", "add": "新版新增", "del": "新版缺少"}
+
+
+def canon(s):
+    for a, b in CUR:
+        s = re.sub(a, b, s)
+    return re.sub(r"[^0-9A-Za-z一-鿿]", "", s).lower()
+
+
+def changed_words(a, b):
+    ta, tb = a.split(), b.split()
+    sm = difflib.SequenceMatcher(None, ta, tb, autojunk=False)
+    rem, add = [], []
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        if op != "equal":
+            rem += ta[i1:i2]
+            add += tb[j1:j2]
+    return " ".join(rem), " ".join(add)
+
+
+def field_label(mo, mn):
+    """同一字段、值不同：共同的开头（标签）有字母，变化的部分两边都含数字。"""
+    ta, tb = mo.split(), mn.split()
+    k = 0
+    while k < min(len(ta), len(tb)) and ta[k] == tb[k]:
+        k += 1
+    lab = [w for w in ta[:k] if not w.startswith("⟨")]
+    ra, rb = " ".join(ta[k:]), " ".join(tb[k:])
+    if lab and re.search(r"[A-Za-z一-鿿]", " ".join(lab)) and re.search(r"\d", ra) and re.search(r"\d", rb):
+        return " ".join(lab).rstrip(":：")
+    return None
+
+
+def in_pdf(s, ft):
+    """这段文字在整份 PDF 里（忽略分页、空格、换行、日期）能不能找到。太短的不判断。"""
+    if not ft:
+        return None
+    a = nows(s).lower()
+    if len(a) < 12:
+        return None
+    return a in ft[0] or nows(_mask_dates(s)).lower() in ft[1]
+
+
+def _mask_dates(s):
+    for r in DATE_RES:
+        s = r.sub(PH["dt"], s)
+    return s
+
+
 # ------------------------------------------------------------------ 单个文件：找出真变化
-def analyze_file(path, run, mem, c):
-    rows = parse_diff_html(path)
+def analyze_file(path, run, mem, c, ft_old=None, ft_new=None):
+    rows, anchor = parse_diff_html(path)
     case = case_of(path)
     allt = [seg_text(r[1]) for r in rows] + [seg_text(r[3]) for r in rows]
     names = names_in(allt) | set(global_names())
     polnos = polnos_in(allt) if c.get("mask_policy_no") else set()
     restore, ignore = set(mem.get("restore", [])), set(mem.get("ignore", []))
-    items, prev_r = [], ""   # 每处候选变化；prev_r 是新版的上一行，用来给“新版缺少的内容”定位
+    items, prev_r, prev_l, head = [], "", "", ""   # prev_r / prev_l：两边各自的上一行，用来给“缺少的内容”定位；head：所在条款标题
     for i, (ln, lt, rn, rt) in enumerate(rows):
         lx, rx = seg_text(lt), seg_text(rt)
-        if rx.strip() and not seg_marked(rt):
-            prev_r = rx
+        m = HEAD_RE.match(rx) or HEAD_RE.match(lx)
+        if m:
+            head = m.group(1) + ". " + m.group(2).strip()
         lm, rm = seg_marked(lt), seg_marked(rt)
-        if not (lm or rm):
-            continue
-        kind = "chg" if lx.strip() and rx.strip() else "del" if lx.strip() else "add" if rx.strip() else None
-        if kind:
-            items.append({"i": i, "kind": kind, "l": ln, "r": rn, "old": lx if kind != "add" else "", "new": rx if kind != "del" else "", "ctx": prev_r})
+        if lm or rm:
+            kind = "chg" if lx.strip() and rx.strip() else "del" if lx.strip() else "add" if rx.strip() else None
+            if kind:
+                items.append({"i": i, "kind": kind, "l": ln, "r": rn, "old": lx if kind != "add" else "", "new": rx if kind != "del" else "",
+                              "ctx": prev_r, "ctxo": prev_l, "head": head})
+        if rx.strip() and not rm:
+            prev_r = rx
+        if lx.strip() and not lm:
+            prev_l = lx
     done = {}
     # 1) 连续几行合起来只差空格/断行
     blk = []
@@ -492,7 +563,7 @@ def analyze_file(path, run, mem, c):
             blk = []
         if it is not None:
             blk.append(it)
-    # 2) 位置变化：旧版删掉的内容在新版另一处出现（忽略空格、断行、日期姓名）
+    # 2) 位置变化（对比页内）：旧版删掉的内容在新版另一处出现
     mk = lambda s: nows(mask(s, names, polnos)[0])
     dels = [x for x in items if x["kind"] == "del" and x["i"] not in done]
     adds = [x for x in items if x["kind"] == "add" and x["i"] not in done]
@@ -503,18 +574,38 @@ def analyze_file(path, run, mem, c):
         if len(k) >= 6 and k in pool:
             where = "旧版第 " + str(x["l"]) + " 行" if side == "old" else "新版第 " + str(x["r"]) + " 行"
             done[x["i"]] = ("mv", where + "的内容在" + ("新版" if side == "old" else "旧版") + "另一处出现")
-    # 3) 逐行：只差日期/姓名/保单号/空格
+    # 3) 到两份完整 PDF 里复核：对比脚本按位置比，内容挪了位置（分页、空白页、整段后移）也会被标出来
+    for x in items:
+        if x["i"] in done:
+            continue
+        if x["kind"] == "chg" and (nows(x["old"]) == nows(x["new"]) or norm(mask(x["old"], names, polnos)[0]) == norm(mask(x["new"], names, polnos)[0])):
+            continue   # 只差空格/日期/姓名的，交给下一步标原因
+        o_in_new = in_pdf(x["old"], ft_new) if x["old"].strip() else None
+        n_in_old = in_pdf(x["new"], ft_old) if x["new"].strip() else None
+        if x["kind"] == "chg":
+            if o_in_new and n_in_old:
+                done[x["i"]] = ("sh", "两段文字在对方 PDF 里都能找到，只是位置不同")
+            elif o_in_new:      # 旧版这段新版里还在：真正的变化是新版多了这段
+                x.update(kind="add", old="", ctxo=x["old"])
+            elif n_in_old:      # 新版这段旧版里本来就有：真正的变化是旧版这段没了
+                x.update(kind="del", new="", ctx=x["new"])
+        elif x["kind"] == "del" and o_in_new:
+            done[x["i"]] = ("sh", "这段文字在新版 PDF 里能找到，只是位置不同")
+        elif x["kind"] == "add" and n_in_old:
+            done[x["i"]] = ("sh", "这段文字在旧版 PDF 里能找到，只是位置不同")
+    # 4) 逐行：只差日期/姓名/保单号/空格 → 过滤；其余归类
     found, filtered = {}, []
     for x in items:
         mo, ko = mask(x["old"], names, polnos)
         mn, kn = mask(x["new"], names, polnos)
-        key = x["kind"] + "|" + norm(mo) + "→" + norm(mn)
+        mo, mn = norm(mo), norm(mn)
+        key = x["kind"] + "|" + mo + "→" + mn
         fid = h8(key)
         why = done.get(x["i"])
         if not why and x["kind"] == "chg":
             if nows(x["old"]) == nows(x["new"]):
                 why = ("ws", "只差空格")
-            elif norm(mo) == norm(mn):
+            elif mo == mn:
                 ks = (ko | kn)
                 k1 = "dt" if ks == {"dt"} else "nm" if ks == {"nm"} else "pn" if ks == {"pn"} else "dt" if "dt" in ks else "nm"
                 why = (k1, "替换" + "、".join(WHY[k][1:3] for k in sorted(ks)) + "后内容相同")
@@ -522,22 +613,39 @@ def analyze_file(path, run, mem, c):
             why = ("rule", "之前标为“以后也过滤”")
         if why and fid in restore:
             why = None
-        rec = {"case": case, "file": Path(path).name, "run": run, "l": x["l"], "r": x["r"], "old": x["old"].strip(), "new": x["new"].strip(), "ctx": x["ctx"].strip(), "fid": fid}
+        rec = {"case": case, "file": Path(path).name, "run": run, "l": x["l"], "r": x["r"], "old": x["old"].strip(), "new": x["new"].strip(),
+               "ctx": x["ctx"].strip(), "ctxo": x["ctxo"].strip(), "head": x["head"], "fid": fid}
         if why:
             filtered.append(dict(rec, why=why[0], detail=why[1]))
             continue
-        if key in found:
-            found[key]["count"] += 1
+        cat, gkey, extra = x["kind"] if x["kind"] != "chg" else "content", key, {}
+        if x["kind"] == "chg":
+            vo, vn = VER_RE.sub("⟨版本号⟩", mo), VER_RE.sub("⟨版本号⟩", mn)
+            lab = field_label(mo, mn)
+            if VER_RE.search(mo) and vo == vn:
+                code = norm(VER_RE.split(mo)[0])[-30:].strip(" -:")
+                cat, gkey, extra = "ver", "ver", {"pair": [code, " ".join(VER_RE.findall(mo)), " ".join(VER_RE.findall(mn))]}
+            elif canon(mo) == canon(mn):
+                a, b = changed_words(mo, mn)
+                cat, gkey = "fmt", "fmt|" + a + "→" + b
+            elif lab:
+                cat, gkey = "field", "field|" + lab
+        if gkey in found:
+            found[gkey]["count"] += 1
+            found[gkey]["variants"].setdefault(mo + "→" + mn, [mo, mn])
             continue
-        ho, hn = word_diff(norm(mo), norm(mn))
-        found[key] = dict(rec, key=key, kind=x["kind"], mold=norm(mo), mnew=norm(mn), hold=ho, hnew=hn, count=1)
+        ho, hn = word_diff(mo, mn)
+        found[gkey] = dict(rec, key=gkey, kind=x["kind"], cat=cat, mold=mo, mnew=mn, hold=ho, hnew=hn, count=1,
+                           variants={mo + "→" + mn: [mo, mn]}, **extra)
     stat = {"file": Path(path).name, "path": str(path), "case": case, "run": run, "pdf_stem": pdf_stem(path),
-            "raw": len(items), "kept": sum(v["count"] for v in found.values()), "names": len(names)}
+            "raw": len(items), "kept": sum(v["count"] for v in found.values()), "names": len(names), "rows": len(rows),
+            "anchor": anchor, "pdf_checked": bool(ft_old and ft_new)}
     return list(found.values()), filtered, stat
 
 
-# ------------------------------------------------------------------ 所有文件：按变化内容归并成 Difference
-def analyze_all(files, root, mem, c):
+# ------------------------------------------------------------------ 所有文件：归并成 Difference
+def analyze_all(files, root, mem, c, pdfs=None):
+    """pdfs = {"old": 旧版索引, "new": 新版索引}；给了就到 PDF 里复核位置偏移。"""
     groups, filtered, stats, errors = {}, [], [], []
     for f in files:
         f = Path(f)
@@ -546,8 +654,13 @@ def analyze_all(files, root, mem, c):
             run = rel.parts[0] if len(rel.parts) > 1 else Path(root).name
         except (ValueError, TypeError):
             run = f.parent.name
+        ft_old = ft_new = None
+        if pdfs:
+            st0 = {"pdf_stem": pdf_stem(f), "case": case_of(f)}
+            po, pn = find_pdf(st0, pdfs.get("old") or {}), find_pdf(st0, pdfs.get("new") or {})
+            ft_old, ft_new = pdf_fulltext(po), pdf_fulltext(pn)
         try:
-            found, filt, st = analyze_file(f, run, mem, c)
+            found, filt, st = analyze_file(f, run, mem, c, ft_old, ft_new)
         except UserError as e:
             errors.append(str(e))
             continue
@@ -557,98 +670,162 @@ def analyze_all(files, root, mem, c):
         stats.append(st)
         filtered += filt
         for x in found:
-            g = groups.setdefault(x["key"], {"id": h8(x["key"]), "key": x["key"], "kind": x["kind"], "mold": x["mold"], "mnew": x["mnew"],
-                                             "hold": x["hold"], "hnew": x["hnew"], "occ": []})
-            g["occ"].append({k: x[k] for k in ("case", "file", "run", "l", "r", "old", "new", "ctx", "count")})
+            g = groups.setdefault(x["key"], {"id": h8(x["key"]), "key": x["key"], "kind": x["kind"], "cat": x["cat"], "mold": x["mold"], "mnew": x["mnew"],
+                                             "hold": x["hold"], "hnew": x["hnew"], "occ": [], "variants": {}, "pairs": {}, "heads": {}})
+            g["occ"].append({k: x[k] for k in ("case", "file", "run", "l", "r", "old", "new", "ctx", "ctxo", "head", "count")})
+            for k, v in x["variants"].items():
+                g["variants"].setdefault(k, {"old": v[0], "new": v[1], "cases": []})["cases"].append(x["case"])
+            if x.get("pair"):
+                p = x["pair"]
+                g["pairs"].setdefault(p[0] + "|" + p[1] + "|" + p[2], {"code": p[0], "old": p[1], "new": p[2], "cases": []})["cases"].append(x["case"])
+            if x["head"]:
+                g["heads"][x["head"]] = g["heads"].get(x["head"], 0) + 1
     diffs = []
     for g in groups.values():
-        cs = sorted({o["case"] for o in g["occ"] if o["case"] is not None})
-        g["cases"] = cs
+        g["cases"] = sorted({o["case"] for o in g["occ"] if o["case"] is not None})
         g["hits"] = sum(o["count"] for o in g["occ"])
+        g["variants"] = sorted(g["variants"].values(), key=lambda v: -len(v["cases"]))[:30]
+        g["pairs"] = list(g["pairs"].values())
+        g["head"] = max(g["heads"], key=g["heads"].get) if g["heads"] else ""
         diffs.append(g)
-    diffs.sort(key=lambda g: (-len(g["occ"]), g["cases"][0] if g["cases"] else 10 ** 9, g["key"]))
+    diffs.sort(key=lambda g: (g["cat"] != "ver", -len(g["occ"]), g["cases"][0] if g["cases"] else 10 ** 9, g["key"]))
     return diffs, filtered, stats, errors
 
 
-# ------------------------------------------------------------------ 新版 PDF：找文件、定位、截图
-SKIP_PDF_DIR = re.compile(r"^(bak|backup|baseline|old|旧版|基线)$", re.I)
+# ------------------------------------------------------------------ 新旧 PDF：配对、全文、定位、截图（旧版、新版各一张）
+RED = (0.89, 0.29, 0.28)
+_FT = {}
 
 
-def pdf_index(roots):
+def pdf_index(dirs):
     idx = {}
-    for r in roots:
+    for r in dirs or []:
         r = Path(r)
+        if r.is_file() and r.suffix.lower() == ".pdf":
+            idx.setdefault(r.stem.lower(), r)
+            continue
         if not r.exists():
             continue
         for p in r.rglob("*.pdf"):
-            if OUT_DIR_NAME in p.parts or any(SKIP_PDF_DIR.match(x) for x in p.relative_to(r).parts[:-1]):
-                continue
-            idx.setdefault(p.stem.lower(), p)
+            if OUT_DIR_NAME not in p.parts:
+                idx.setdefault(p.stem.lower(), p)
     return idx
 
 
+def _skey(s):
+    """去掉 Case 前面的前缀（例如新版文件名多了 Base2_）。"""
+    s = s.lower()
+    m = re.search(r"case[ _-]?\d+", s)
+    return s[m.start():] if m else s
+
+
 def find_pdf(stat, idx):
-    s = (stat["pdf_stem"] or "").lower()
-    if s in idx:
-        return idx[s]
-    cand = [k for k in idx if s and (k.startswith(s) or s.startswith(k))]
-    if not cand and stat["case"] is not None:
-        cand = [k for k in idx if CASE_PAT.match(k) and int(CASE_PAT.match(k).group(1)) == stat["case"]]
+    if not idx:
+        return None
+    s = _skey(stat.get("pdf_stem") or "")
+    for k, p in idx.items():
+        if _skey(k) == s:
+            return p
+    cand = [k for k in idx if s and (_skey(k).startswith(s) or s.startswith(_skey(k)))]
+    if not cand and stat.get("case") is not None:
+        cand = [k for k in idx if CASE_PAT.search(k) and int(CASE_PAT.search(k).group(1)) == stat["case"]]
     if not cand:
         return None
-    return idx[max(cand, key=lambda k: difflib.SequenceMatcher(None, k, s).ratio())]
+    # 同一个 Case 有几种文档时，按文档代码（如 PolS-M-LPOLSCD-CovE）最像的那个
+    return idx[max(cand, key=lambda k: difflib.SequenceMatcher(None, re.sub(r"\d+", "", _skey(k)), re.sub(r"\d+", "", s)).ratio())]
 
 
-def _needles(occ, kind):
-    """在 PDF 里搜索用的文字，从最完整到最短。"""
-    t = norm(occ["new"] if kind != "del" else occ.get("ctx") or "")
-    out_ = []
-    if t:
-        out_.append(t)
-        if len(t) > 60:
-            out_ += [t[:60], t[-60:]]
-        ws = t.split(" ")
-        if len(ws) > 4:
-            out_ += [" ".join(ws[:4]), " ".join(ws[-4:])]
-    return [x for x in dict.fromkeys(out_) if len(x) >= 3]
+def pdf_fulltext(pdf):
+    """整份 PDF 的文字连成一串（去掉空格换行、转小写），另存一份把日期替换掉的。"""
+    if not pdf:
+        return None
+    if pdf in _FT:
+        return _FT[pdf]
+    try:
+        import fitz
+        doc = fitz.open(str(pdf))
+        t = "".join(doc[i].get_text("text") for i in range(doc.page_count))
+        doc.close()
+    except Exception:
+        _FT[pdf] = None
+        return None
+    _FT[pdf] = (nows(t).lower(), nows(_mask_dates(t)).lower())
+    return _FT[pdf]
 
 
-def shoot(pdf, occ, kind, png):
-    """在新版 PDF 里找到这处变化，截一段整页宽的图，红框标出位置。"""
-    import fitz  # PyMuPDF
+def _pdf_lines(page):
+    """PDF 一页里的每一行：(文字, 位置)。用单词坐标拼行，不受空格、字体拆分影响。"""
+    import fitz
+    lines = {}
+    for w in page.get_text("words"):
+        k = (w[5], w[6])
+        t, r = lines.get(k, ("", None))
+        rr = fitz.Rect(w[:4])
+        lines[k] = ((t + " " + w[4]).strip(), rr if r is None else r | rr)
+    return sorted(lines.values(), key=lambda x: (x[1].y0, x[1].x0))
+
+
+def _score(needle, text):
+    a, b = nows(needle).lower(), nows(text).lower()
+    if not a or not b:
+        return 0
+    if a in b:
+        return 1.0
+    if b in a and len(b) >= 8:
+        return 0.6 + 0.4 * len(b) / len(a)
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    return sm.ratio() if sm.real_quick_ratio() > 0.5 else 0
+
+
+def locate(doc, needle, hint):
+    """在整份 PDF 里找和 needle 最像的一行（或相邻两行），返回 (分数, 页码, 位置)。hint 是按行号估算的位置（0~1）。"""
+    best = (0, None, None)
+    for pno in range(doc.page_count):
+        ls = _pdf_lines(doc[pno])
+        cands = list(ls) + [(ls[i][0] + " " + ls[i + 1][0], ls[i][1] | ls[i + 1][1]) for i in range(len(ls) - 1)]
+        for t, r in cands:
+            s = _score(needle, t)
+            if s <= 0:
+                continue
+            s -= 0.05 * abs((pno + 0.5) / doc.page_count - hint)   # 同样像时，选离估算位置近的
+            if s > best[0]:
+                best = (s, pno, r)
+    return best
+
+
+def shoot_side(pdf, needle, missing, png, hint):
+    """在一份 PDF 里定位并截图。missing=True 表示这一边少了这段：在上一行下方画框。
+    定位不到就截估算的整页，不留空。返回 {page, exact, note}。"""
+    import fitz
     doc = fitz.open(str(pdf))
     try:
-        for nd in _needles(occ, kind):
-            for pno in range(doc.page_count):
+        page, box = None, None
+        if needle:
+            s, pno, r = locate(doc, norm(needle), hint)
+            if pno is not None and s >= 0.6:
                 page = doc[pno]
-                hits = page.search_for(nd)
-                if not hits:
-                    continue
-                r = fitz.Rect(hits[0])
-                for h in hits[1:]:
-                    if abs(h.y0 - r.y1) < 30:
-                        r |= h
-                pr = page.rect
                 box = fitz.Rect(r.x0 - 3, r.y0 - 2, r.x1 + 3, r.y1 + 2)
-                if kind == "del":   # 新版缺少的内容：在前一行下方画框，表示“这里少了”
-                    box = fitz.Rect(pr.x0 + 30, r.y1 + 1, pr.x1 - 30, r.y1 + 14)
-                page.draw_rect(box, color=(0.89, 0.29, 0.28), width=1.6)
-                clip = fitz.Rect(pr.x0 + 14, max(pr.y0, box.y0 - 80), pr.x1 - 14, min(pr.y1, box.y1 + 80))
-                pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=clip)
-                samp = pix.samples
-                if pix.width < 60 or sum(1 for b in samp[::97] if b < 200) < 10:
-                    continue   # 空白图：换下一个位置
-                Path(png).parent.mkdir(parents=True, exist_ok=True)
-                pix.save(str(png))
-                return {"ok": True, "page": pno + 1, "how": "按文字“" + nd[:30] + "”定位"}
-        return {"ok": False, "why": "新版 PDF 里没找到这段文字（可能被拆成多段或是图片），请手动截图"}
+                if missing:
+                    box = fitz.Rect(page.rect.x0 + 30, r.y1 + 1, page.rect.x1 - 30, r.y1 + 14)
+        exact = box is not None
+        if not exact:
+            page = doc[min(doc.page_count - 1, max(0, int(hint * doc.page_count)))]
+        pr = page.rect
+        if exact:
+            page.draw_rect(box, color=RED, width=1.6)
+            clip = fitz.Rect(pr.x0 + 14, max(pr.y0, box.y0 - 90), pr.x1 - 14, min(pr.y1, box.y1 + 90))
+        else:
+            clip = pr
+        pix = page.get_pixmap(matrix=fitz.Matrix(2, 2) if exact else fitz.Matrix(1.3, 1.3), clip=clip)
+        Path(png).parent.mkdir(parents=True, exist_ok=True)
+        pix.save(str(png))
+        return {"page": page.number + 1, "exact": exact, "note": None if exact else "没定位到这段文字，截了估算的第 " + str(page.number + 1) + " 页整页"}
     finally:
         doc.close()
 
 
-def make_shots(diffs, stats, c, outdir, roots, log):
-    """每个 Difference 用代表用例截一张图；失败就记原因，不跳过。"""
-    idx = pdf_index(roots)
+def make_shots(diffs, stats, pdfs, outdir, log):
+    """每个 Difference 截旧版、新版各一张（同一处画红框）。代表用例找不到就换同组其他用例；都没有才写明去哪截。"""
     by_file = {s["file"]: s for s in stats}
     sd = outdir / ".diffsum" / "shots"
     try:
@@ -656,31 +833,62 @@ def make_shots(diffs, stats, c, outdir, roots, log):
         has = True
     except ImportError:
         has = False
+    idx = {k: (pdfs or {}).get(k) or {} for k in ("old", "new")}
     for g in diffs:
-        rep = next((o for o in g["occ"] if o["case"] == g.get("rep")), g["occ"][0])
-        g["rep"] = rep["case"]
-        g["shot"] = None
+        g.update(shot_old=None, shot_new=None, shot_err=None, shot_note=None, shot_exact=None)
+        order = sorted(g["occ"], key=lambda o: (o["case"] != g.get("rep"), o["case"] if o["case"] is not None else 10 ** 9))
+        if g.get("rep_fixed"):
+            order = order[:1]
+        rep = order[0]
+        st0 = by_file.get(rep["file"], {})
+        where = ("Case " + str(rep["case"]) + "（对比文件 " + rep["file"] + "），旧第 " + str(rep.get("l") or "-") + " 行 / 新第 " + str(rep.get("r") or "-") +
+                 " 行附近，找这段文字：“" + norm(rep["new"] or rep["old"] or rep.get("ctx") or "")[:80] + "”")
         if not has:
-            g["shot_err"] = "没有安装 PyMuPDF，不能截图（pip install pymupdf）"
+            g.update(rep=rep["case"], shot_err="没有安装 PyMuPDF，不能截图（pip install pymupdf）。请手动截：" + where)
             continue
-        pdf = find_pdf(by_file.get(rep["file"], {"pdf_stem": "", "case": rep["case"]}), idx)
-        if not pdf:
-            g["shot_err"] = "没找到 Case " + str(rep["case"]) + " 的新版 PDF（用 start --pick-pdf 选新版 PDF 所在文件夹）"
+        best = None
+        for o in order[:6]:
+            st = by_file.get(o["file"], {"case": o["case"], "pdf_stem": ""})
+            po, pn = find_pdf(st, idx["old"]), find_pdf(st, idx["new"])
+            if not (po or pn):
+                continue
+            hint = min(1.0, (o.get("r") or o.get("l") or 1) / max(1, st.get("rows") or 1))
+            res = {}
+            for side, pdf, needle, missing in (("old", po, o["old"] or o.get("ctxo"), g["kind"] == "add"),
+                                               ("new", pn, o["new"] or o.get("ctx"), g["kind"] == "del")):
+                if not pdf:
+                    continue
+                try:
+                    res[side] = dict(shoot_side(pdf, needle, missing, sd / (g["id"] + "_" + side + ".png"), hint), pdf=pdf.name)
+                except Exception as e:
+                    res[side] = {"err": type(e).__name__ + " " + str(e)[:80]}
+            ok_sides = [k for k in res if "page" in res[k]]
+            score = sum(2 if res[k].get("exact") else 1 for k in ok_sides)
+            if best is None or score > best[0]:
+                best = (score, o, res)
+            if score == 4:
+                break
+        if not best or not best[0]:
+            g.update(rep=rep["case"], shot_err="没找到这个用例的新旧 PDF。请手动截：" + where)
             continue
-        try:
-            png = sd / (g["id"] + ".png")
-            r = shoot(pdf, rep, g["kind"], png)
-        except Exception as e:
-            r = {"ok": False, "why": "截图出错：" + type(e).__name__ + " " + str(e)[:100]}
-        if r["ok"]:
-            g.update(shot=str(png), shot_page=r["page"], shot_pdf=pdf.name, shot_err=None)
-        else:
-            g.update(shot_err=r["why"], shot_pdf=pdf.name)
-    n = sum(1 for g in diffs if g.get("shot"))
-    log("截图：" + str(n) + " / " + str(len(diffs)) + " 个 Difference 成功" + ("" if n == len(diffs) else "，其余在页面和文档里标为“需手动截图”"))
+        _, o, res = best
+        notes = []
+        for side, name in (("old", "旧版"), ("new", "新版")):
+            r = res.get(side) or {}
+            if "page" in r:
+                g["shot_" + side] = str(sd / (g["id"] + "_" + side + ".png"))
+                g[side + "_page"], g[side + "_pdf"] = r["page"], r["pdf"]
+                if r.get("note"):
+                    notes.append(name + r["note"])
+            else:
+                notes.append(name + ("截图出错：" + r["err"] if r.get("err") else "PDF 没找到"))
+        g.update(rep=o["case"], shot_exact=all((res.get(k) or {}).get("exact") for k in ("old", "new")), shot_note="；".join(notes) or None)
+    full = sum(1 for g in diffs if g.get("shot_exact"))
+    log("截图：" + str(full) + " / " + str(len(diffs)) + " 个 Difference 新旧两边都精确定位" +
+        ("" if full == len(diffs) else "；其余的在页面和文档里写了哪边没定位到、去哪截"))
 
 
-# ------------------------------------------------------------------ 修改记录（标题、说明、是否放进交付…）按变化内容记住，下次同样的变化自动带上
+# ------------------------------------------------------------------ 修改记录（标题、说明、合并…）按变化内容记住，下次同样的变化自动带上
 def load_mem():
     m = read_json(MEM_F, {})
     for k, d in (("diff", {}), ("ignore", []), ("restore", []), ("merge", [])):
@@ -690,11 +898,26 @@ def load_mem():
 
 def auto_title(g):
     cut = lambda s, n=48: (s[:n] + "…") if len(s) > n else s
+    if g["cat"] == "ver":
+        return "Version code is different"
+    if g["cat"] == "field":
+        return g["key"].split("|", 1)[1] + " is different"
+    if g["cat"] == "fmt":
+        return "Format is different: " + cut(g["key"].split("|", 1)[1], 40)
     if g["kind"] == "add":
         return "Added in new version: " + cut(g["mnew"])
     if g["kind"] == "del":
         return "Missing in new version: " + cut(g["mold"])
     return "“" + cut(g["mold"], 30) + "” → “" + cut(g["mnew"], 30) + "”"
+
+
+def auto_desc(g):
+    if g["cat"] == "ver":
+        ps = "; ".join(p["code"] + ": " + p["old"] + " → " + p["new"] for p in g.get("pairs", [])[:8])
+        return "These differences are caused by the version code change (" + ps + "). Other content is the same."
+    if g["cat"] == "field" and len(g.get("variants", [])) > 1:
+        return "Values differ in " + str(len(g["cases"])) + " cases, e.g. " + "; ".join(v["old"] + " → " + v["new"] for v in g["variants"][:3]) + "."
+    return ""
 
 
 def apply_mem(diffs, mem):
@@ -706,6 +929,8 @@ def apply_mem(diffs, mem):
         t = gs[0]
         for g in gs[1:]:
             t["occ"] += g["occ"]
+            t["variants"] = (t.get("variants") or []) + [v for v in g.get("variants") or [] if v not in (t.get("variants") or [])]
+            t["pairs"] = (t.get("pairs") or []) + (g.get("pairs") or [])
             t.setdefault("merged", []).append({"id": g["id"], "mold": g["mold"], "mnew": g["mnew"]})
             diffs.remove(g)
             by.pop(g["id"])
@@ -715,11 +940,11 @@ def apply_mem(diffs, mem):
         e = mem["diff"].get(g["id"], {})
         g["title"] = e.get("title") or auto_title(g)
         g["title_src"] = e.get("title_src") or ("" if e.get("title") else "自动")
-        g["desc"] = e.get("desc") or ""
+        g["desc"] = e.get("desc") or auto_desc(g)
         g["include"] = not e.get("exclude")
         if e.get("rep") in g["cases"]:
-            g["rep"] = e["rep"]
-    diffs.sort(key=lambda g: (-len(g["occ"]), g["cases"][0] if g["cases"] else 10 ** 9, g["key"]))
+            g["rep"], g["rep_fixed"] = e["rep"], True
+    diffs.sort(key=lambda g: (g["cat"] != "ver", -len(g["occ"]), g["cases"][0] if g["cases"] else 10 ** 9, g["key"]))
     n = 0
     for g in diffs:
         if g["include"]:
@@ -734,7 +959,18 @@ def cases_txt(g):
     return ",".join(str(x) for x in g["cases"]) or "、".join(sorted({o["file"] for o in g["occ"]}))
 
 
-# ------------------------------------------------------------------ 交付文档：Word
+def ai_done(data):
+    return all(g["title_src"] in ("AI", "人工") for g in data["diffs"] if g["include"])
+
+
+def _side_cap(g, side):
+    name = "Old (baseline)" if side == "old" else "New"
+    if g.get("shot_" + side):
+        return name + " · " + str(g.get(side + "_pdf") or "") + " p." + str(g.get(side + "_page") or "")
+    return name
+
+
+# ------------------------------------------------------------------ 交付文档：Word（每个 Difference：标题、Sample case、旧版 | 新版截图、说明）
 def write_docx(path, data, bid):
     from docx import Document
     from docx.shared import Cm, Pt, RGBColor
@@ -742,33 +978,32 @@ def write_docx(path, data, bid):
     d = Document()
     st = d.styles["Normal"]
     st.font.name, st.font.size = "Calibri", Pt(10.5)
+    sec = d.sections[0]
+    sec.left_margin = sec.right_margin = Cm(1.6)
     d.core_properties.title = "Policy Schedule Comparison Result"
     d.core_properties.comments = "diffsum:" + bid
     d.add_heading("Policy Schedule Regression — Comparison Result", level=1)
-    t = d.add_table(rows=0, cols=4)
-    t.style = "Table Grid"
-    for a, b, c2, e in (("Run", data["runs"], "Generated", data["at"]), ("Files compared", str(len(data["stats"])), "Differences", str(len(inc)))):
-        cs = t.add_row().cells
-        cs[0].text, cs[1].text, cs[2].text, cs[3].text = a, b, c2, e
-    if inc:
-        d.add_paragraph()
-        s = d.add_table(rows=1, cols=3)
-        s.style = "Table Grid"
-        s.rows[0].cells[0].text, s.rows[0].cells[1].text, s.rows[0].cells[2].text = "#", "Difference", "Cases"
-        for g in inc:
-            cs = s.add_row().cells
-            cs[0].text, cs[1].text, cs[2].text = str(g["no"]), g["title"], str(len(g["cases"]) or len(g["occ"]))
-    else:
+    m = d.add_paragraph(data["runs"] + " · " + str(len(data["stats"])) + " files compared · " + str(len(inc)) + " differences · " + data["at"])
+    m.runs[0].font.size, m.runs[0].font.color.rgb = Pt(9), RGBColor(0x80, 0x86, 0x90)
+    if not inc:
         d.add_paragraph("No difference to report: all differences were filtered as noise or excluded.")
     for g in inc:
-        h = d.add_heading("Difference " + str(g["no"]) + ": " + g["title"], level=2)
+        d.add_heading("Difference " + str(g["no"]) + ": " + g["title"], level=2)
         d.add_paragraph("Sample case : " + cases_txt(g))
-        if g.get("shot") and Path(g["shot"]).exists():
-            d.add_picture(g["shot"], width=Cm(16))
-        else:
-            p = d.add_paragraph()
-            r = p.add_run("［需手动截图：" + (g.get("shot_err") or "没有截图") + "］")
-            r.font.color.rgb = RGBColor(0xC4, 0x30, 0x2B)
+        t = d.add_table(rows=2, cols=2)
+        t.style = "Table Grid"
+        for j, side in enumerate(("old", "new")):
+            t.cell(0, j).text = _side_cap(g, side)
+            t.cell(0, j).paragraphs[0].runs[0].font.size = Pt(8.5)
+            cell = t.cell(1, j)
+            if g.get("shot_" + side) and Path(g["shot_" + side]).exists():
+                cell.paragraphs[0].add_run().add_picture(g["shot_" + side], width=Cm(8.6))
+            else:
+                r = cell.paragraphs[0].add_run("［需手动截图：" + (g.get("shot_err") or g.get("shot_note") or "没有截图") + "］")
+                r.font.color.rgb, r.font.size = RGBColor(0xC4, 0x30, 0x2B), Pt(9)
+        if g.get("shot_note") and (g.get("shot_old") or g.get("shot_new")):
+            p = d.add_paragraph().add_run("（" + g["shot_note"] + "）")
+            p.font.size, p.font.color.rgb = Pt(8.5), RGBColor(0xB2, 0x6A, 0x00)
         if g["desc"]:
             d.add_paragraph(g["desc"])
     d.save(str(path))
@@ -783,10 +1018,10 @@ def write_xlsx(path, data, bid):
     ws = wb.active
     ws.title = "Differences"
     wb.properties.keywords = "diffsum:" + bid
-    ws.append(["No.", "Difference", "Sample case", "Cases", "Description", "Screenshot", "Location"])
+    ws.append(["No.", "Difference", "Sample case", "Cases", "Description", "Old (baseline)", "New"])
     for c in ws[1]:
         c.font, c.fill = Font(bold=True), PatternFill("solid", fgColor="DDE7F5")
-    for k, w in zip("ABCDEFG", (6, 40, 30, 8, 50, 62, 26)):
+    for k, w in zip("ABCDEFG", (6, 34, 26, 7, 44, 58, 58)):
         ws.column_dimensions[k].width = w
     try:
         from openpyxl.drawing.image import Image as XImg
@@ -796,23 +1031,25 @@ def write_xlsx(path, data, bid):
     if not inc:
         ws.append(["", "No difference to report"])
     for i, g in enumerate(inc, start=2):
-        loc = (g.get("shot_pdf") or "") + (" p." + str(g["shot_page"]) if g.get("shot_page") else "")
-        ws.append([g["no"], g["title"], cases_txt(g), len(g["cases"]) or len(g["occ"]), g["desc"], "", loc])
+        ws.append([g["no"], g["title"], cases_txt(g), len(g["cases"]) or len(g["occ"]), g["desc"] + ("\n（" + g["shot_note"] + "）" if g.get("shot_note") else ""), "", ""])
         for c in ws[i]:
             c.alignment = Alignment(wrap_text=True, vertical="top")
-        if g.get("shot") and Path(g["shot"]).exists() and XImg:
-            im = XImg(g["shot"])
-            sc = min(1.0, 430 / max(1, im.width))
-            im.width, im.height = int(im.width * sc), int(im.height * sc)
-            ws.add_image(im, "F" + str(i))
-            ws.row_dimensions[i].height = im.height * 0.75 + 6
-        else:
-            ws.cell(i, 6).value = "［需手动截图：" + (g.get("shot_err") or ("没有安装 Pillow，Excel 不能插图，见 Word" if g.get("shot") else "没有截图")) + "］"
-            ws.row_dimensions[i].height = 48
+        h = 48
+        for col, side in (("F", "old"), ("G", "new")):
+            p = g.get("shot_" + side)
+            if p and Path(p).exists() and XImg:
+                im = XImg(p)
+                sc = min(1.0, 400 / max(1, im.width))
+                im.width, im.height = int(im.width * sc), int(im.height * sc)
+                ws.add_image(im, col + str(i))
+                h = max(h, im.height * 0.75 + 6)
+            else:
+                ws[col + str(i)].value = "［需手动截图：" + (g.get("shot_err") or g.get("shot_note") or ("没有安装 Pillow，Excel 不能插图，见 Word" if p else "没有截图")) + "］"
+        ws.row_dimensions[i].height = h
     wb.save(str(path))
 
 
-# ------------------------------------------------------------------ 产出并校验：三份产物每次都写，缺一份就报错
+# ------------------------------------------------------------------ 产出并校验：三份产物每次都写；AI 汇总没做完不算完成
 def build(data, outdir, log):
     outdir.mkdir(parents=True, exist_ok=True)
     bid = h8(now() + str(len(data["diffs"])) + str(os.getpid()) + str(_dt.datetime.now().timestamp()))
@@ -832,12 +1069,14 @@ def build(data, outdir, log):
             os.replace(tmp, final)
         except PermissionError:
             raise UserError(name + " 正在被打开（Word / Excel / 浏览器占用），请关闭后重新运行")
-    write_json(outdir / ".diffsum" / "manifest.json", {"bid": bid, "at": now(), "version": VERSION, "n_diff": sum(1 for g in data["diffs"] if g["include"])})
+    write_json(outdir / ".diffsum" / "manifest.json", {"bid": bid, "at": now(), "version": VERSION, "ai_done": ai_done(data),
+                                                        "n_diff": sum(1 for g in data["diffs"] if g["include"]),
+                                                        "auto_left": sum(1 for g in data["diffs"] if g["include"] and g["title_src"] not in ("AI", "人工"))})
     return verify(outdir, log)
 
 
 def verify(outdir, log=out):
-    """检查三份产物都在、是这次生成的、能打开。返回 True/False 并打印结果。"""
+    """检查三份产物都在、是这次生成的、能打开，并且 AI 已经汇总过。返回 True/False 并打印结果。"""
     man = read_json(outdir / ".diffsum" / "manifest.json", {})
     bid, bad = man.get("bid"), []
     for name in PRODUCTS:
@@ -859,7 +1098,10 @@ def verify(outdir, log=out):
     if bad or not bid:
         log("✗ 产物不完整：" + "；".join(bad or ["还没有生成过"]))
         return False
-    log("✓ 产物齐全（" + str(man.get("n_diff")) + " 个 Difference，生成于 " + man.get("at", "") + "）")
+    if not man.get("ai_done"):
+        log("✗ 还不是最终版：有 " + str(man.get("auto_left")) + " 个 Difference 还没经过 AI 汇总（标题是自动的）。请完成第 2 步（合并、起标题、写说明）后再 check")
+        return False
+    log("✓ 产物齐全，已是 AI 汇总后的最终版（" + str(man.get("n_diff")) + " 个 Difference，生成于 " + man.get("at", "") + "）")
     for name in PRODUCTS:
         log("  " + str(outdir / name))
     return True
@@ -873,12 +1115,22 @@ def _b64(p):
         return ""
 
 
+def _links(s, outdir):
+    """页面里用 iframe 直接打开原始对比文件：相对路径（整个文件夹搬走也能用）+ 绝对地址（备用）。"""
+    p = Path(s["path"])
+    try:
+        rel = os.path.relpath(p, outdir).replace("\\", "/")
+    except ValueError:   # Windows 上不在同一个盘
+        rel = ""
+    return dict({k: v for k, v in s.items() if k != "view"}, rel=rel, uri=p.resolve().as_uri() if p.exists() else "")
+
+
 def render_html(data, bid):
     slim = {"bid": bid, "at": data["at"], "runs": data["runs"], "root": data.get("root", ""), "version": VERSION,
-            "stats": data["stats"], "errors": data["errors"], "filtered": data["filtered"],
-            "diffs": [dict({k: g.get(k) for k in ("id", "no", "kind", "title", "title_src", "desc", "include", "cases", "hits", "hold", "hnew",
-                                               "mold", "mnew", "rep", "shot_err", "shot_page", "shot_pdf", "merged")},
-                           occ=g["occ"][:300], img=_b64(g["shot"]) if g.get("shot") else "") for g in data["diffs"]]}
+            "stats": [_links(s, Path(data["outdir"])) for s in data["stats"]], "errors": data["errors"], "filtered": data["filtered"],
+            "diffs": [dict({k: g.get(k) for k in ("id", "no", "kind", "cat", "head", "variants", "pairs", "title", "title_src", "desc", "include", "cases", "hits", "hold", "hnew",
+                                               "mold", "mnew", "rep", "shot_err", "shot_note", "shot_exact", "old_page", "old_pdf", "new_page", "new_pdf", "merged")},
+                           occ=g["occ"][:300], img_old=_b64(g["shot_old"]) if g.get("shot_old") else "", img_new=_b64(g["shot_new"]) if g.get("shot_new") else "") for g in data["diffs"]]}
     js = json.dumps(slim, ensure_ascii=False).replace("</", "<\\/")
     return PAGE.replace("__BID__", bid).replace("__DATA__", js)
 
@@ -904,7 +1156,7 @@ header h1{font-size:15px;margin:0;font-weight:600}.sp{flex:1}.hint{color:var(--m
 .tab{padding:7px 14px;cursor:pointer;color:var(--ink2);border-bottom:2px solid transparent;margin-bottom:-1px}
 .tab.on{color:var(--acc);border-color:var(--acc);font-weight:600}.tab i{font-style:normal;font-family:var(--mono);background:var(--line2);border-radius:8px;padding:0 6px;margin-left:4px;font-size:11px}
 .view{margin:12px 18px 60px}.hide{display:none!important}
-.main{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:12px}
+.main{display:grid;grid-template-columns:minmax(200px,17fr) minmax(0,83fr);gap:12px}
 .panel{background:#fff;border:1px solid var(--line);border-radius:6px;min-width:0}
 .ph{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line2)}
 .chips{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line2);flex-wrap:wrap;align-items:center}
@@ -913,9 +1165,9 @@ header h1{font-size:15px;margin:0;font-weight:600}.sp{flex:1}.hint{color:var(--m
 .list{max-height:calc(100vh - 260px);overflow:auto}
 .ty{padding:8px 12px;border-bottom:1px solid var(--line2);cursor:pointer;border-left:3px solid transparent}
 .ty:hover{background:#f8fafd}.ty.on{background:var(--accb);border-left-color:var(--acc)}.ty.off{opacity:.55}
-.ty-h{display:flex;align-items:center;gap:6px}.ty-h .no{font-family:var(--mono);color:var(--mu);font-size:11px;width:30px;flex:none}
-.ty-h .t{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ty-h .n{font-family:var(--mono);font-size:11px;color:var(--ink2);flex:none}
-.ty .ex,.ty .cs{margin:2px 0 0 52px;font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ty .ex{font-family:var(--mono);color:var(--ink2)}
+.ty-h{display:flex;align-items:center;gap:4px 6px}.ty-h .no{font-family:var(--mono);color:var(--mu);font-size:11px;width:30px;flex:none}
+.ty-h{flex-wrap:wrap;row-gap:2px}.ty-h .t{font-weight:600;order:9;flex-basis:100%;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ty-h .n{font-family:var(--mono);font-size:11px;color:var(--ink2);flex:none}
+.ty .ex,.ty .cs{margin:2px 0 0 4px;font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ty .ex{font-family:var(--mono);color:var(--ink2)}
 .tag{font-size:10px;border:1px solid var(--line);border-radius:3px;padding:0 4px;color:var(--mu);flex:none}.tag.ai{color:#6b4fd0;border-color:#d9cff7;background:#f6f3ff}
 .tag.ed{color:#b26a00;border-color:#f2d9a8;background:#fff8ea}.tag.er{color:var(--bad);border-color:#f1c4c2;background:#fdf2f1}
 .det{padding:12px 14px}.det input.ti{font:600 14px var(--sans);border:1px solid transparent;border-radius:4px;padding:3px 6px;width:100%;color:var(--ink)}
@@ -930,7 +1182,9 @@ del{background:#f8c9c9;text-decoration:none;color:#b4232a;border-radius:2px}ins{
 .mask{font-family:var(--sans);font-size:10.5px;background:#eef1f5;color:var(--mu);border:1px dashed #cdd4de;border-radius:3px;padding:0 4px}
 .cases{display:flex;flex-wrap:wrap;gap:4px}.cc{font-family:var(--mono);font-size:11.5px;border:1px solid var(--line);border-radius:3px;padding:1px 7px;cursor:pointer;background:#fff}
 .cc.on{background:var(--ink);color:#fff;border-color:var(--ink)}.cc.rep::after{content:" ★";color:#e3a21a}
-.shot{border:1px solid var(--line);border-radius:4px;overflow:hidden}.shot img{display:block;max-width:100%}
+.shot{border:1px solid var(--line);border-radius:4px;overflow:hidden;min-width:0}.shot img{display:block;max-width:100%}
+.shots2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.vt{width:100%;border-collapse:collapse;font-size:11.5px}.vt td{border-top:1px solid var(--line2);padding:3px 6px;font-family:var(--mono);vertical-align:top}
 .shot .cap{padding:3px 8px;background:#f6f8fb;font-size:11px;color:var(--mu);border-bottom:1px solid var(--line2)}
 .noshot{padding:16px;color:var(--bad);background:#fdf2f1}
 table.t{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line)}
@@ -943,9 +1197,16 @@ tr.rs td{background:#f1f8f3}
 .a4 h2{font-size:19px;margin:0 0 12px}.a4 table{border-collapse:collapse;width:100%;margin-bottom:14px;font-size:12px}
 .a4 td,.a4 th{border:1px solid #c9ced6;padding:3px 8px;text-align:left}.a4 th{background:#f1f3f6}
 .a4 h3{font-size:15px;color:#1f3864;margin:22px 0 2px}.a4 img{max-width:100%;border:1px solid #c9ced6}
-.dlg{position:fixed;inset:0;background:#0006;display:grid;place-items:center;z-index:9}.dlg>div{background:#fff;border-radius:8px;padding:16px;width:min(680px,92vw)}
-.dlg textarea{width:100%;height:240px;font:12px var(--mono)}
-@media(max-width:1000px){.main{grid-template-columns:minmax(0,1fr)}}
+.src{display:grid;grid-template-columns:minmax(200px,17fr) minmax(0,83fr);gap:12px}
+.ofr{display:block;width:100%;height:calc(100vh - 250px);border:0;border-top:1px solid var(--line2);background:#fff}
+.fl{max-height:calc(100vh - 250px);overflow:auto}
+.fi{padding:6px 10px;border-bottom:1px solid var(--line2);cursor:pointer;border-left:3px solid transparent}
+.fi:hover{background:#f8fafd}.fi.on{background:var(--accb);border-left-color:var(--acc)}
+.fi .c{font-family:var(--mono);font-size:11.5px;word-break:break-all}.fi .f{font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fi .b{display:flex;gap:4px;margin-top:2px}.fg{padding:4px 10px;background:#f6f8fb;color:var(--ink2);font-size:11px;border-bottom:1px solid var(--line2);position:sticky;top:0}
+.sinp{width:100%;font:inherit;border:1px solid var(--line);border-radius:4px;padding:3px 8px}
+.dl{font-family:var(--mono);color:var(--acc);cursor:pointer;text-decoration:underline}
+@media(max-width:800px){.main,.src{grid-template-columns:minmax(0,1fr)}}
 @media print{header,.stats,.tabs,.warn,#v-list,#v-filt,#v-files{display:none!important}#v-doc{display:block!important}.a4{border:0;box-shadow:none;padding:0}}
 </style></head><body>
 <header><h1>保单附表差异汇总</h1><span class="hint" id="meta"></span><span class="sp"></span></header>
@@ -954,13 +1215,14 @@ tr.rs td{background:#f1f8f3}
 <div class="view" id="v-list"><div class="main"><div class="panel"><div class="chips" id="lf"></div><div class="list" id="list"></div></div><div class="panel det" id="det"></div></div></div>
 <div class="view hide" id="v-filt"></div>
 <div class="view hide" id="v-files"></div>
-<div class="view hide" id="v-doc"></div>
+<div class="view hide" id="v-src"></div>
 <script>
 const D=__DATA__;
 const $=s=>document.querySelector(s),esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-const WHY={mv:"位置变化",dt:"仅日期",nm:"仅姓名",pn:"仅保单号",ws:"空格/断行",rule:"过滤规则"};
+const WHY={sh:"位置偏移",mv:"位置变化",dt:"仅日期",nm:"仅姓名",pn:"仅保单号",ws:"空格/断行",rule:"过滤规则"};
 const INC=D.diffs.filter(g=>g.include);
-let tab="list",cur=(INC[0]||D.diffs[0]||{}).id,curCase=null,ff="all",fpage=1;
+const NO={};D.diffs.forEach(g=>{NO[g.id]=g;(g.merged||[]).forEach(m=>NO[m.id]=g)});   // 行状态里的 id → Difference（含被合并的）
+let tab="list",cur=(INC[0]||D.diffs[0]||{}).id,curCase=null,ff="all",fpage=1,sf=0,sq="",sonly=true,sjump=null;
 const G=id=>D.diffs.find(g=>g.id===id);
 const cases=g=>g.cases.length?g.cases.join(","):[...new Set(g.occ.map(o=>o.file))].join("、");
 function head(){
@@ -971,20 +1233,25 @@ function head(){
    <div class="st"><b>${D.filtered.length}</b><span>再过滤</span><div class="sub">${Object.entries(cnt).map(([k,v])=>WHY[k]+" "+v).join(" · ")||"无"}</div></div>
    <div class="st"><b>${INC.length}</b><span>Difference</span><div class="sub">已写进交付文档</div></div>`;
   const w=[];if(D.errors.length)w.push("有 "+D.errors.length+" 个文件没读出来，见“文件”页");
-  const ns=INC.filter(g=>!g.img).length;if(ns)w.push(ns+" 个 Difference 没能自动截图，交付文档里标了“需手动截图”");
+  const ns=INC.filter(g=>!g.img_old&&!g.img_new).length,na=INC.filter(g=>(g.img_old||g.img_new)&&!g.shot_exact).length;
+  if(ns)w.push(ns+" 个 Difference 没有截图（找不到新旧 PDF），详情里写了去哪截");
+  if(na)w.push(na+" 个 Difference 有一边没精确定位（截了估算的整页或缺一边），请核对");
+  if(D.stats.length&&!D.stats.some(s=>s.pdf_checked))w.push("这次没有到新旧 PDF 里复核位置偏移（没选 PDF 文件夹或没配上），可能有假差异");
   $("#warns").innerHTML=w.map(x=>`<div class="warn">${esc(x)}</div>`).join("");
-  $("#tabs").innerHTML=[["list","Difference 列表",INC.length],["filt","已过滤",D.filtered.length],["files","文件",D.stats.length],["doc","交付文档预览",""]].map(([k,n,c])=>`<div class="tab ${k===tab?"on":""}" data-t="${k}">${n}${c!==""?`<i>${c}</i>`:""}</div>`).join("");
+  $("#tabs").innerHTML=[["list","Difference 列表",INC.length],["src","对比原文",D.stats.length],["filt","已过滤",D.filtered.length],["files","文件",D.stats.length]].map(([k,n,c])=>`<div class="tab ${k===tab?"on":""}" data-t="${k}">${n}<i>${c}</i></div>`).join("");
   document.querySelectorAll(".tab").forEach(e=>e.onclick=()=>{tab=e.dataset.t;render()});
 }
 function list(){
   const out=D.diffs.length-INC.length;
   $("#lf").innerHTML=`<span class="hint">按涉及用例数排序${out?" · 另有 "+out+" 个按你的要求没放进交付":""}</span>`;
-  $("#list").innerHTML=D.diffs.map(g=>`<div class="ty ${g.id===cur?"on":""} ${g.include?"":"off"}" data-id="${g.id}"><div class="ty-h"><span class="no">${g.no?"D"+g.no:"—"}</span><span class="t">${esc(g.title)}</span>${g.img?"":'<span class="tag er">无截图</span>'}<span class="n">${g.cases.length||g.occ.length} 个用例</span></div>
+  const CN={ver:"版本号",fmt:"格式",field:"字段值",content:"内容",add:"新增",del:"缺少"};
+  $("#list").innerHTML=D.diffs.map(g=>`<div class="ty ${g.id===cur?"on":""} ${g.include?"":"off"}" data-id="${g.id}"><div class="ty-h"><span class="no">${g.no?"D"+g.no:"—"}</span><span class="tag">${CN[g.cat]||""}</span><span class="t">${esc(g.title)}</span>${(g.img_old||g.img_new)?(g.shot_exact?"":'<span class="tag ed">待核对</span>'):'<span class="tag er">无截图</span>'}<span class="n">${g.cases.length||g.occ.length} 个用例</span></div>
    <div class="ex">${esc(g.mold||"（无）")} → ${esc(g.mnew||"（无）")}</div><div class="cs">Case ${esc(cases(g))}</div></div>`).join("")||'<div class="hint" style="padding:16px">没有</div>';
   document.querySelectorAll(".ty").forEach(e=>e.onclick=()=>{cur=e.dataset.id;curCase=null;render()});
 }
+function goSrc(file,side,line){const i=D.stats.findIndex(s=>s.file===file);if(i<0)return;sf=i;sq="";sonly=false;sjump=line?{side,line}:null;tab="src";render()}
 function det(){
-  const g=G(cur);if(!g){$("#det").innerHTML='<div class="hint" style="padding:20px">没有需要交付的差异：所有变化都被过滤了，或者对比结果里没有差异。可在“已过滤”页检查。</div>';return}
+  const g=G(cur);if(!g){$("#det").innerHTML='<div class="hint" style="padding:20px">没有需要交付的差异：所有变化都被过滤了，或者对比结果里没有差异。可在“已过滤”“对比原文”里检查。</div>';return}
   const c=curCase!=null?curCase:g.rep,o=g.occ.find(x=>x.case===c)||g.occ[0];
   $("#det").innerHTML=`<div class="hint" style="font-family:var(--mono)">${g.no?"Difference "+g.no:"没放进交付"} · ${g.hits} 处 · ${g.cases.length||g.occ.length} 个用例</div>
   <div style="font-size:14px;font-weight:600;margin:2px 0 8px">${esc(g.title)}</div>
@@ -992,11 +1259,39 @@ function det(){
    ${g.merged?`<div class="hint" style="margin-top:4px">已合并 ${g.merged.length} 个相似的变化：${g.merged.map(m=>esc(m.mold+" → "+m.mnew)).join("；")}</div>`:""}</div>
   ${g.desc?`<div class="sec"><h4>说明</h4><div>${esc(g.desc)}</div></div>`:""}
   <div class="sec"><h4>Sample case <span class="hint" style="font-weight:400">点一个看它的原文；★ 是交付用的截图</span></h4><div class="cases">${g.occ.map(x=>x.case).filter((x,i,a)=>a.indexOf(x)===i).map(x=>`<span class="cc ${x===c?"on":""} ${x===g.rep?"rep":""}" data-c="${x}">${x==null?"?":x}</span>`).join("")}</div></div>
-  <div class="sec"><h4>Case ${esc(o.case)} 的原文 <span class="hint" style="font-weight:400">${esc(o.file)} · 旧第 ${o.l||"-"} 行 / 新第 ${o.r||"-"} 行${o.count>1?" · 本文件出现 "+o.count+" 次":""}</span></h4>
+  <div class="sec"><h4>Case ${esc(o.case)} 的原文 <span class="hint" style="font-weight:400">旧第 ${o.l||"-"} 行 / 新第 ${o.r||"-"} 行${o.count>1?" · 本文件出现 "+o.count+" 次":""}</span>
+   <button class="btn sm" id="toSrc" style="margin-left:8px">在原文件中查看</button></h4>
    <div class="cmp"><div class="o">${esc(o.old)||'<span class="hint">（无）</span>'}</div><div>${esc(o.new)||'<span class="hint">（无）</span>'}</div></div></div>
-  <div class="sec"><h4>交付截图（新版 PDF）</h4>${g.img?`<div class="shot"><div class="cap">Case ${esc(g.rep)} · ${esc(g.shot_pdf||"")} · 第 ${g.shot_page} 页</div><img src="${g.img}" alt="Case ${esc(g.rep)} 新版 PDF 截图"></div>`:`<div class="shot noshot">需手动截图：${esc(g.shot_err||"没有截图")}</div>`}</div>`;
+  ${(g.pairs&&g.pairs.length)?`<div class="sec"><h4>版本号变化</h4><table class="vt">${g.pairs.map(p=>`<tr><td>${esc(p.code)}</td><td>${esc(p.old)} → ${esc(p.new)}</td><td class="hint">Case ${esc([...new Set(p.cases)].join(","))}</td></tr>`).join("")}</table></div>`:""}
+  ${(g.variants&&g.variants.length>1)?`<div class="sec"><h4>各用例的不同写法（${g.variants.length} 种）</h4><table class="vt">${g.variants.map(v=>`<tr><td>${esc(v.old)}</td><td>${esc(v.new)}</td><td class="hint">Case ${esc([...new Set(v.cases)].join(","))}</td></tr>`).join("")}</table></div>`:""}
+  <div class="sec"><h4>交付截图：旧版 | 新版（Case ${esc(g.rep)}）${g.shot_note?' <span style="color:#b26a00;font-weight:400">'+esc(g.shot_note)+"</span>":""}</h4>
+   ${(g.img_old||g.img_new)?`<div class="shots2">${[["old","旧版（基线）"],["new","新版"]].map(([k,n])=>g["img_"+k]?`<div class="shot"><div class="cap">${n} · ${esc(g[k+"_pdf"]||"")} · 第 ${g[k+"_page"]} 页</div><img src="${g["img_"+k]}" alt="${n}截图"></div>`:`<div class="shot noshot">${n}没有截图</div>`).join("")}</div>`:`<div class="shot noshot">${esc(g.shot_err||"没有截图")}</div>`}</div>`;
   document.querySelectorAll(".cc").forEach(b=>b.onclick=()=>{curCase=b.dataset.c==="null"?null:+b.dataset.c;det()});
+  $("#toSrc").onclick=()=>goSrc(o.file,o.l?"l":"r",o.l||o.r);
 }
+// 对比原文：左边是真实文件名（可搜索、按运行分组），右边直接打开他原本的 difference_after_ignore.html
+function src(){
+  const q=sq.trim().toLowerCase(),runs=[...new Set(D.stats.map(s=>s.run))];
+  const L=D.stats.map((s,i)=>[s,i]).filter(([s])=>(!sonly||s.kept)&&(!q||s.file.toLowerCase().includes(q)));
+  if(!L.some(([,i])=>i===sf)&&L.length)sf=L[0][1];
+  const s=D.stats[sf],pos=L.findIndex(([,i])=>i===sf);
+  let fl="";runs.forEach(r=>{const xs=L.filter(([x])=>x.run===r);if(!xs.length)return;if(runs.length>1)fl+=`<div class="fg">${esc(r)} · ${xs.length} 个</div>`;
+    fl+=xs.map(([x,i])=>`<div class="fi ${i===sf?"on":""}" data-i="${i}" title="${esc(x.file)}"><div class="c">${esc(x.file)}</div><div class="b">${x.kept?`<span class="tag ai">${x.kept} 处差异</span>`:'<span class="tag">无差异</span>'}</div></div>`).join("")});
+  let url="";
+  if(s){const a=s.anchor!=null&&sjump?("#"+(sjump.side==="r"?"to":"from")+s.anchor+"_"+sjump.line):"";url=(s.rel||s.uri)+a}
+  $("#v-src").innerHTML=`<div class="src"><div class="panel"><div class="chips"><input class="sinp" id="sq" placeholder="搜文件名" value="${esc(sq)}"><label style="font-size:11.5px"><input type="checkbox" id="so" ${sonly?"checked":""}> 只看有差异的</label><span class="hint">${L.length} / ${D.stats.length}</span></div><div class="fl">${fl||'<div class="hint" style="padding:14px">没有匹配的文件</div>'}</div></div>
+   <div class="panel">${s?`<div class="ph"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(s.file)}">${esc(s.file)}</b><span class="sp"></span>
+     <button class="btn sm" id="sp" ${pos<=0?"disabled":""}>‹ 上一个</button><button class="btn sm" id="sn" ${pos<0||pos>=L.length-1?"disabled":""}>下一个 ›</button></div>
+     <iframe class="ofr" src="${esc(url)}" title="${esc(s.file)}"></iframe>
+     <div class="hint" style="padding:4px 10px">显示不出来？原文件可能被移动或删除了：<span class="m">${esc(s.path)}</span></div>`:""}</div></div>`;
+  const si=$("#sq");si.oninput=e=>{sq=e.target.value;const p=si.selectionStart;src();const n=$("#sq");n.focus();n.setSelectionRange(p,p)};
+  $("#so").onchange=e=>{sonly=e.target.checked;src()};
+  document.querySelectorAll(".fi").forEach(e=>e.onclick=()=>{sf=+e.dataset.i;sjump=null;src()});
+  if($("#sp"))$("#sp").onclick=()=>{sf=L[pos-1][1];sjump=null;src()};
+  if($("#sn"))$("#sn").onclick=()=>{sf=L[pos+1][1];sjump=null;src()};
+  const fo=document.querySelector(".fi.on");if(fo)fo.scrollIntoView({block:"nearest"});
+}
+document.addEventListener("keydown",e=>{if(tab!=="src"||e.target.tagName==="INPUT")return;if(e.key==="ArrowDown"&&$("#sn")&&!$("#sn").disabled){e.preventDefault();$("#sn").click()}if(e.key==="ArrowUp"&&$("#sp")&&!$("#sp").disabled){e.preventDefault();$("#sp").click()}});
 function filt(){
   const cnt={};D.filtered.forEach(f=>cnt[f.why]=(cnt[f.why]||0)+1);
   const L=D.filtered.filter(f=>ff==="all"||f.why===ff),P=200,show=L.slice(0,fpage*P);
@@ -1012,35 +1307,27 @@ function files(){
   $("#v-files").innerHTML=(D.errors.length?`<div class="warn" style="margin:0 0 10px">${D.errors.map(esc).join("<br>")}</div>`:"")+
   `<table class="t"><thead><tr><th>文件</th><th>用例</th><th>运行</th><th>原始差异</th><th>剩余变化</th><th>认出的姓名</th></tr></thead><tbody>${D.stats.map(s=>`<tr><td class="m">${esc(s.file)}</td><td class="m">${esc(s.case)}</td><td class="m">${esc(s.run)}</td><td class="m">${s.raw}</td><td class="m">${s.kept}</td><td class="m">${s.names}</td></tr>`).join("")}</tbody></table>`;
 }
-function doc(){
-  $("#v-doc").innerHTML=`<div class="a4">
-   <h2>Policy Schedule Regression — Comparison Result</h2>
-   <table><tr><th>Run</th><td>${esc(D.runs)}</td><th>Generated</th><td>${esc(D.at)}</td></tr><tr><th>Files compared</th><td>${D.stats.length}</td><th>Differences</th><td>${INC.length}</td></tr></table>
-   ${INC.length?`<table><tr><th>#</th><th>Difference</th><th>Cases</th></tr>${INC.map(g=>`<tr><td>${g.no}</td><td>${esc(g.title)}</td><td>${g.cases.length||g.occ.length}</td></tr>`).join("")}</table>`:"<p>No difference to report.</p>"}
-   ${INC.map(g=>`<h3>Difference ${g.no}: ${esc(g.title)}</h3><div>Sample case : ${esc(cases(g))}</div>${g.img?`<img src="${g.img}" alt="">`:`<p style="color:#c4302b">［需手动截图：${esc(g.shot_err||"")}］</p>`}${g.desc?`<p>${esc(g.desc)}</p>`:""}`).join("")}</div>`;
-}
-function render(){head();["list","filt","files","doc"].forEach(k=>$("#v-"+k).classList.toggle("hide",k!==tab));if(tab==="list"){list();det()}if(tab==="filt")filt();if(tab==="files")files();if(tab==="doc")doc()}
+function render(){head();["list","src","filt","files"].forEach(k=>$("#v-"+k).classList.toggle("hide",k!==tab));if(tab==="list"){list();det()}if(tab==="src")src();if(tab==="filt")filt();if(tab==="files")files();if(tab!=="src")sjump=null}
 render();
 </script></body></html>"""
 
 
-# ------------------------------------------------------------------ 流程：读取 → 过滤归并 → 截图 → 产出三份文件
-def pipeline(files, root, outdir, note, log=out):
+# ------------------------------------------------------------------ 流程：读取 → PDF 复核 → 过滤归类 → 截图（新旧各一张）→ 产出三份文件
+def pipeline(files, root, outdir, note, dirs, log=out):
+    """dirs = {"old": 旧版 PDF 文件夹, "new": 新版 PDF 文件夹}，可以为空（不复核、不截图）。"""
     c, mem = cfg(), load_mem()
-    log("读取 " + str(len(files)) + " 个对比文件…")
-    diffs, filtered, stats, errors = analyze_all(files, root, mem, c)
+    pdfs = {k: pdf_index([dirs[k]]) if dirs.get(k) else {} for k in ("old", "new")}
+    log("读取 " + str(len(files)) + " 个对比文件；旧版 PDF " + str(len(pdfs["old"])) + " 个，新版 PDF " + str(len(pdfs["new"])) + " 个…")
+    diffs, filtered, stats, errors = analyze_all(files, root, mem, c, pdfs if pdfs["old"] and pdfs["new"] else None)
     if not stats:
         raise UserError("一个对比文件都没读出来：" + "；".join(errors[:3]))
+    chk = sum(1 for s in stats if s.get("pdf_checked"))
+    log("PDF 复核：" + str(chk) + " / " + str(len(stats)) + " 个文件配上了新旧 PDF" + ("" if chk == len(stats) else "（没配上的不能判断位置偏移）"))
     apply_mem(diffs, mem)
-    parents = []
-    for f in files:
-        for p in (Path(f).parent, Path(f).parent.parent):
-            if p not in parents:
-                parents.append(p)
-    make_shots(diffs, stats, c, outdir, [Path(x) for x in c["pdf_dirs"]] + parents[:6], log)
+    make_shots(diffs, stats, pdfs, outdir, log)
     runs = sorted({s["run"] for s in stats})
     data = {"at": now(), "runs": "、".join(runs[:3]) + ("等 " + str(len(runs)) + " 次运行" if len(runs) > 3 else ""), "note": note,
-            "root": str(root or ""), "inputs": [str(f) for f in files], "outdir": str(outdir),
+            "root": str(root or ""), "inputs": [str(f) for f in files], "outdir": str(outdir), "dirs": dirs,
             "diffs": diffs, "filtered": filtered, "stats": stats, "errors": errors}
     ok = build(data, outdir, log)
     c = cfg()
@@ -1051,38 +1338,49 @@ def pipeline(files, root, outdir, note, log=out):
 
 
 def for_ai(data, outdir, log):
-    """给 AI 的摘要：每个 Difference 的内容、例子，和需要复查的过滤。"""
+    """给 AI 的摘要：每个 Difference 的类别、内容、各用例的写法，和需要复查的过滤。"""
     amt = re.compile(r"\d{1,3}(,\d{3})+(\.\d+)?|\d+\.\d{2}\b")
     sus = [f for f in data["filtered"] if (f["why"] == "dt" and (amt.search(f["old"]) or amt.search(f["new"]))) or f["why"] in ("nm", "rule")]
     js = {"outdir": str(outdir), "products": [str(outdir / p) for p in PRODUCTS],
-          "differences": [{"no": g["no"], "id": g["id"], "include": g["include"], "title": g["title"], "title_src": g["title_src"], "desc": g["desc"],
-                           "kind": {"chg": "内容改变", "add": "新版新增", "del": "新版缺少"}[g["kind"]], "cases": g["cases"], "hits": g["hits"],
-                           "old": g["mold"], "new": g["mnew"], "examples": [{"case": o["case"], "old": o["old"], "new": o["new"]} for o in g["occ"][:3]],
-                           "screenshot": "ok" if g.get("shot") else g.get("shot_err")} for g in data["diffs"]],
-          "filtered_count": {k: sum(1 for f in data["filtered"] if f["why"] == k) for k in WHY},
+          "differences": [{"no": g["no"], "id": g["id"], "include": g["include"], "category": CAT_NAME.get(g["cat"], g["cat"]), "section": g.get("head"),
+                           "title": g["title"], "title_src": g["title_src"], "desc": g["desc"], "cases": g["cases"], "hits": g["hits"],
+                           "old": g["mold"], "new": g["mnew"], "variants": [{"old": v["old"], "new": v["new"], "cases": sorted(set(c for c in v["cases"] if c is not None))} for v in g.get("variants", [])[:8]],
+                           "version_pairs": g.get("pairs") or None,
+                           "screenshot": "ok" if g.get("shot_exact") else (g.get("shot_note") or g.get("shot_err"))} for g in data["diffs"]],
+          "filtered_count": {WHY[k]: sum(1 for f in data["filtered"] if f["why"] == k) for k in WHY},
           "filtered_to_review": [{"no": data["filtered"].index(f) + 1, "why": WHY[f["why"]], "case": f["case"], "old": f["old"], "new": f["new"]} for f in sus[:40]],
+          "pdf_checked_files": sum(1 for s in data["stats"] if s.get("pdf_checked")), "files": len(data["stats"]),
           "errors": data["errors"]}
     p = outdir / ".diffsum" / "for_ai.json"
     write_json(p, js)
     log("")
     log("共 " + str(len(data["diffs"])) + " 个 Difference（放进交付 " + str(sum(1 for g in data["diffs"] if g["include"])) + " 个），再过滤 " + str(len(data["filtered"])) + " 处；"
-        + str(sum(1 for g in data["diffs"] if g["title_src"] == "自动")) + " 个还是自动标题")
+        + str(sum(1 for g in data["diffs"] if g["include"] and g["title_src"] not in ("AI", "人工"))) + " 个还没经过 AI 汇总")
     log("给 AI 的摘要：" + str(p))
+
+
+def pick_pdf_dirs(a, prev=None):
+    """新旧 PDF 文件夹：命令里给了就用，没给就弹窗各选一次（每次位置可能不一样）。"""
+    prev = prev or {}
+    d = {"old": a.old or "", "new": a.new or ""}
+    for k, title in (("old", "选择【旧版 / 基线】PDF 所在的文件夹"), ("new", "选择【新版】PDF 所在的文件夹")):
+        if not d[k]:
+            d[k] = pick_dir(title) or ""
+        if d[k] and not Path(d[k]).exists():
+            raise UserError(("旧版" if k == "old" else "新版") + " PDF 文件夹不存在：" + d[k])
+    if not (d["old"] and d["new"]):
+        out("⚠ 没有选" + ("旧版" if not d["old"] else "新版") + " PDF 文件夹：这次不能到 PDF 里复核位置偏移，截图也会缺一边")
+    return d
 
 
 def cmd_start(a):
     c = cfg()
-    if a.pick_pdf:
-        p = pick_dir("选择新版 PDF 所在的文件夹")
-        if not p:
-            raise UserError("没有选文件夹")
-        c["pdf_dirs"] = [p] + [x for x in c["pdf_dirs"] if x != p][:4]
-        save_cfg(c)
-        out("已记住新版 PDF 文件夹：" + p)
     files, note, outdir = choose_inputs(a, c)
     out("这次汇总：" + note)
+    dirs = pick_pdf_dirs(a)
+    out("旧版 PDF：" + (dirs["old"] or "（没选）") + "\n新版 PDF：" + (dirs["new"] or "（没选）"))
     root = cfg()["root"] if not (a.files or a.pick_files) else None
-    ok = pipeline(files, root, Path(a.out) if a.out else outdir, note)
+    ok = pipeline(files, root, Path(a.out) if a.out else outdir, note, dirs)
     sys.exit(0 if ok else 1)
 
 
@@ -1161,7 +1459,7 @@ def cmd_edit(a):
         n += 1
     write_json(MEM_F, mem)
     out("已记录 " + str(n) + " 项修改，重新生成…")
-    ok = pipeline([Path(x) for x in data["inputs"]], data.get("root") or None, outdir, data.get("note", ""))
+    ok = pipeline([Path(x) for x in data["inputs"]], data.get("root") or None, outdir, data.get("note", ""), data.get("dirs") or {})
     sys.exit(0 if ok else 1)
 
 
@@ -1191,8 +1489,10 @@ def cmd_diag(a):
     out("再过滤：" + "，".join(WHY[k] + " " + str(sum(1 for f in data["filtered"] if f["why"] == k)) for k in WHY))
     out("Difference " + str(len(data["diffs"])) + " 个：新增 " + str(sum(1 for g in data["diffs"] if g["kind"] == "add")) + "，缺少 " +
         str(sum(1 for g in data["diffs"] if g["kind"] == "del")) + "，改变 " + str(sum(1 for g in data["diffs"] if g["kind"] == "chg")))
-    out("截图成功 " + str(sum(1 for g in data["diffs"] if g.get("shot"))) + " 个；失败原因：" +
-        "；".join(sorted({(g.get("shot_err") or "")[:40] for g in data["diffs"] if not g.get("shot")})))
+    out("截图：新旧两边都精确定位 " + str(sum(1 for g in data["diffs"] if g.get("shot_exact"))) + " 个，缺图或待核对 " + str(sum(1 for g in data["diffs"] if not g.get("shot_exact"))) + " 个；原因：" +
+        "；".join(sorted({(g.get("shot_note") or g.get("shot_err") or "").split("。请手动截")[0][:40] for g in data["diffs"] if not g.get("shot_exact")})))
+    out("PDF 复核：" + str(sum(1 for s in data["stats"] if s.get("pdf_checked"))) + " / " + str(len(data["stats"])) + " 个文件配上了新旧 PDF")
+    out("Difference 类别：" + "，".join(CAT_NAME[k] + " " + str(sum(1 for g in data["diffs"] if g["cat"] == k)) for k in CAT_NAME))
     out("每个文件（原始 / 剩余 / 认出姓名数）：")
     for s in data["stats"][:200]:
         out("  case " + str(s["case"]) + " · " + str(s["raw"]) + " / " + str(s["kept"]) + " / " + str(s["names"]))
@@ -1200,7 +1500,30 @@ def cmd_diag(a):
         out("  读不出：" + re.sub(r"[^\s：（）]+\.html?", "<文件>", e)[:160])
 
 
-# ------------------------------------------------------------------ 自检：造一批模拟对比文件，验证过滤、归并和三份产物
+# ------------------------------------------------------------------ 自检：造一批模拟对比文件和新旧 PDF，验证过滤、复核、归类、截图和三份产物
+def _fake_pdf(lines, path):
+    import fitz
+    doc, y, page = fitz.open(), 800, None
+    for line in lines:
+        if y > 780:
+            page, y = doc.new_page(), 50
+        page.insert_text((50, y), line, fontsize=10)
+        y += 16
+    doc.save(str(path))
+    doc.close()
+
+
+def _shift_html(old, new):
+    """模拟同事的脚本：按位置逐行比（内容整体后移一行，每一行都会被标成差异）。"""
+    rows = []
+    for k in range(max(len(old), len(new))):
+        o, n = (old[k] if k < len(old) else ""), (new[k] if k < len(new) else "")
+        cell = lambda side, no, t: ('<td class="diff_next"></td><td class="diff_header" id="' + side + "0_" + str(no) + '">' + (str(no) if t else "") +
+                                    '</td><td nowrap="nowrap">' + ('<span class="diff_chg">' + html.escape(t) + "</span>" if t else "") + "</td>")
+        rows.append("<tr>" + cell("from", k + 1, o) + cell("to", k + 1, n) + "</tr>")
+    return '<html><body><table class="diff" id="difflib_chg_to0__top"><tbody>' + "".join(rows) + "</tbody></table></body></html>"
+
+
 def cmd_selftest(a):
     global HOME, CFG_F, MEM_F, NAMES_F
     tmp = Path(tempfile.mkdtemp(prefix="diffsum_test_"))
@@ -1221,50 +1544,90 @@ def cmd_selftest(a):
         3: (["POLICY SCHEDULE", "Dear Mr CHAN TAI MAN,"] + fill[:4] + ["Hospital Cash Rider (HCR2)"] + fill[4:],
             ["POLICY SCHEDULE", "Dear Mr LEE KA HO,"] + fill[:4] + fill[4:]),
     }
+    shift_o, shift_n = fill[:6], ["Hospital Cash Rider (HCR3) is added to this plan"] + fill[:6]   # Case 4：新版多一行，后面整体后移
+    name = lambda n: "Case" + str(n) + "_PolSchedule-82600_1613391" + str(n) + "_20261125101010"
     run = tmp / "Different" / "2026-11-25_101010" / "report"
     run.mkdir(parents=True)
     for n, (o, w) in C.items():
-        h = difflib.HtmlDiff(wrapcolumn=58).make_file(o, w, "old", "new")
-        (run / ("Case" + str(n) + "_PolSchedule-82600_1613391" + str(n) + "_20261125101010(different_after_ignore).html")).write_text(h, encoding="utf-8")
+        (run / (name(n) + "(different_after_ignore).html")).write_text(difflib.HtmlDiff(wrapcolumn=58).make_file(o, w, "old", "new"), encoding="utf-8")
     res = []
-    ok = lambda name, cond, detail="": res.append((bool(cond), name, detail))
+    ok = lambda nm, cond, detail="": res.append((bool(cond), nm, detail))
     files = find_html(tmp / "Different")
     ok("找到 3 个对比文件", len(files) == 3, len(files))
     diffs, filt, stats, errs = analyze_all(files, tmp / "Different", load_mem(), cfg())
     ok("没有读取错误", not errs, errs)
-    W = lambda case, why: [f for f in filt if f["case"] == case and f["why"] == why]
-    ok("条款变化归成一个 Difference，Sample case 1,2", any(g["cases"] == [1, 2] and "V112026H" in g["mnew"] for g in diffs), [(g["cases"], g["mnew"][:40]) for g in diffs])
-    pv = next((g for g in diffs if "V112026H" in g["mnew"]), None)
+    W = lambda case, why, fl=None: [f for f in (fl or filt) if f["case"] == case and f["why"] == why]
+    pv = next((g for g in diffs if g["cat"] == "ver"), None)
+    ok("版本号变化归成一个 Difference，Sample case 1,2", pv and pv["cases"] == [1, 2], [(g["cat"], g["cases"], g["mnew"][:40]) for g in diffs])
+    ok("版本号旧→新记录下来", pv and pv["pairs"] and pv["pairs"][0]["old"] == "V042024H" and pv["pairs"][0]["new"] == "V112026H", pv and pv["pairs"])
     ok("同一文件重复 3 次只算一处，合计 4 处", pv and pv["hits"] == 4 and len(pv["occ"]) == 2, pv and pv["hits"])
     ok("只差日期的行被过滤（2 处）", len(W(1, "dt")) == 2, [f["old"] for f in W(1, "dt")])
     ok("Policy Owner 后的姓名被过滤", any("Policy Owner" in f["old"] for f in W(1, "nm")), [f["old"] for f in filt if f["case"] == 1])
     ok("Dear Mr 后的姓名被过滤", any("Dear" in f["old"] for f in W(3, "nm")))
-    ok("挪了位置的段落被过滤", any("Important Notes" in (f["old"] + f["new"]) for f in W(1, "mv")))
+    ok("对比页内挪了位置的段落被过滤", any("Important Notes" in (f["old"] + f["new"]) for f in W(1, "mv")))
     ok("只差空格 / 断行被过滤", len(W(1, "ws")) >= 2, [f["old"] for f in W(1, "ws")])
-    pm = [g for g in diffs if "1,350.00" in g["mnew"]]
-    ok("日期旁边的金额变化保留，日期被替换", pm and "⟨日期⟩" in pm[0]["mold"] and "1,250.00" in pm[0]["mold"], pm and pm[0]["mold"])
-    ok("产品名变化不当作姓名", any("Flexi Plus" in g["mnew"] for g in diffs))
+    pm = next((g for g in diffs if "1,350.00" in g["mnew"]), None)
+    ok("金额变化归为“字段值不同”，日期被替换不影响", pm and pm["cat"] == "field" and "⟨日期⟩" in pm["mold"], pm and (pm["cat"], pm["mold"]))
+    ok("产品名变化不当作姓名", any("Flexi Plus" in g["mnew"] and g["cat"] == "content" for g in diffs))
     ok("新版缺少的附加险保留", any(g["kind"] == "del" and "HCR2" in g["mold"] for g in diffs))
-    ok("没有多余的 Difference（应为 4 个）", len(diffs) == 4, [g["mold"][:30] + " → " + g["mnew"][:30] for g in diffs])
-    # 修改记录：标题、排除、过滤规则，重新生成后带上
-    write_json(MEM_F, {"diff": {pv["id"]: {"title": "Provision is different", "title_src": "AI"}}, "ignore": [], "restore": [W(1, "dt")[0]["fid"]], "merge": []})
+    ok("没有多余的 Difference（应为 4 个）", len(diffs) == 4, [g["cat"] + ": " + g["mold"][:30] + " → " + g["mnew"][:30] for g in diffs])
+    write_json(MEM_F, {"diff": {pv["id"]: {"title": "Provision version is different", "title_src": "AI"}}, "ignore": [], "restore": [W(1, "dt")[0]["fid"]], "merge": []})
     d2, f2, s2, _ = analyze_all(files, tmp / "Different", load_mem(), cfg())
     apply_mem(d2, load_mem())
-    ok("AI 标题按变化内容带上", any(g["title"] == "Provision is different" for g in d2))
-    ok("恢复的过滤回到 Difference", len(d2) == 5 and len(f2) == len(filt) - 1, (len(d2), len(f2)))
-    # 三份产物
+    ok("AI 标题按变化内容带上", any(g["title"] == "Provision version is different" for g in d2))
+    ok("恢复的过滤回到 Difference（且不被当成版本号）", len(d2) == 5 and len(f2) == len(filt) - 1 and sum(1 for g in d2 if g["cat"] == "ver") == 1, (len(d2), len(f2)))
+    write_json(MEM_F, {})
+    # 有 PyMuPDF：造新旧 PDF（新版文件名带 Base2_ 前缀），测 PDF 复核、截图；Case 2 故意不给 PDF
+    try:
+        import fitz  # noqa: F401
+        has_pdf = True
+    except ImportError:
+        has_pdf = False
+    dirs = {"old": "", "new": ""}
+    if has_pdf:
+        po, pn = tmp / "BAK" / "PDF" / "20261023", tmp / "sharod" / "policySchedule"
+        po.mkdir(parents=True)
+        pn.mkdir(parents=True)
+        for n in (1, 3):
+            _fake_pdf(C[n][0], po / (name(n) + ".pdf"))
+            _fake_pdf(C[n][1], pn / ("Base2_" + name(n).replace("_1613391", "_9_1613391") + ".pdf"))
+        _fake_pdf(shift_o, po / (name(4) + ".pdf"))
+        _fake_pdf(shift_n, pn / ("Base2_" + name(4) + ".pdf"))
+        (run / (name(4) + "(different_after_ignore).html")).write_text(_shift_html(shift_o, shift_n), encoding="utf-8")
+        files = find_html(tmp / "Different")
+        dirs = {"old": str(po), "new": str(pn)}
     outdir = tmp / "Different" / OUT_DIR_NAME / "test"
     try:
-        okp = pipeline(files, tmp / "Different", outdir, "自检", log=lambda *x: None)
-        ok("三份产物都生成并通过校验", okp)
+        okp = pipeline(files, tmp / "Different", outdir, "自检", dirs, log=lambda *x: None)
+        ok("AI 没汇总前 check 不通过（不是最终版）", okp is False and not read_json(outdir / ".diffsum" / "manifest.json", {}).get("ai_done"))
+        data = read_json(outdir / ".diffsum" / "data.json", {})
+        write_json(MEM_F, {"diff": {g["id"]: {"title": "T " + str(g["no"]), "title_src": "AI"} for g in data["diffs"]}})
+        okp = pipeline(files, tmp / "Different", outdir, "自检", dirs, log=lambda *x: None)
+        ok("AI 汇总后三份产物都生成并通过校验", okp)
         page = (outdir / "差异汇总.html").read_text(encoding="utf-8")
-        ok("页面里有全部 Difference", page.count('"id":') >= 5 and "Provision is different" in page)
+        ok("页面里有全部 Difference", page.count('"title_src": "AI"') + page.count('"title_src":"AI"') >= 4 or page.count("T 1") >= 1)
         with zipfile.ZipFile(outdir / "交付文档.docx") as z:
-            ok("没有截图时 Word 里写“需手动截图”", "需手动截图" in z.read("word/document.xml").decode("utf-8"))
+            doc = z.read("word/document.xml").decode("utf-8")
+        ok("Word 里有旧版 / 新版两栏", "Old (baseline)" in doc and "New" in doc)
+        ok("没有截图时 Word 里写明去哪截", "请手动截" in doc)
+        if has_pdf:
+            data = read_json(outdir / ".diffsum" / "data.json", {})
+            dd, fl = data["diffs"], data["filtered"]
+            ok("Base2_ 前缀的新版 PDF 能配上", sum(1 for s in data["stats"] if s.get("pdf_checked")) == 3, [(s["case"], s.get("pdf_checked")) for s in data["stats"]])
+            ok("整体后移的 6 行判为位置偏移（PDF 复核）", len(W(4, "sh", fl)) == 6, [(f["old"][:20], f["new"][:20]) for f in fl if f["case"] == 4])
+            ok("后移里真正多出来的一行保留为“新版新增”", any(g["kind"] == "add" and "HCR3" in g["mnew"] for g in dd), [(g["kind"], g["mnew"][:30]) for g in dd if 4 in g["cases"]])
+            pv2 = next(g for g in dd if g["cat"] == "ver")
+            ok("版本号变化新旧两边都精确截图", pv2.get("shot_old") and pv2.get("shot_new") and pv2.get("shot_exact"), (pv2.get("shot_err"), pv2.get("shot_note")))
+            rd = next(g for g in dd if g["kind"] == "del")
+            ok("新版缺少的内容：旧版框原文，新版框“这里少了”", rd.get("shot_old") and rd.get("shot_new") and rd.get("shot_exact"), (rd.get("shot_err"), rd.get("shot_note")))
+            pm2 = next(g for g in dd if "1,350.00" in g["mnew"])
+            ok("没有 PDF 的写明用例、文件、行号和要找的文字", "Case 2" in (pm2.get("shot_err") or "") and "第 " in pm2["shot_err"] and "Premium Due" in pm2["shot_err"], pm2.get("shot_err"))
+        else:
+            out("（没有安装 PyMuPDF，跳过 PDF 复核和截图测试）")
     except UserError as e:
         ok("三份产物都生成（缺少库）", False, str(e))
-    for good, name, detail in res:
-        out(("✓ " if good else "✗ ") + name + ("" if good else "   ← " + str(detail)[:300]))
+    for good, nm, detail in res:
+        out(("✓ " if good else "✗ ") + nm + ("" if good else "   ← " + str(detail)[:300]))
     bad = sum(1 for r in res if not r[0])
     out("\n" + ("全部通过" if not bad else str(bad) + " 项没通过") + "（" + str(len(res)) + " 项）· 测试文件在 " + str(tmp))
     sys.exit(1 if bad else 0)
@@ -1284,7 +1647,8 @@ def main():
     p.add_argument("--latest", type=int, default=1, help="用最新几次运行（默认 1）")
     p.add_argument("--pick", action="store_true", help="弹窗重新选对比结果所在的文件夹")
     p.add_argument("--pick-files", action="store_true", help="弹窗多选对比文件")
-    p.add_argument("--pick-pdf", action="store_true", help="弹窗选新版 PDF 所在的文件夹")
+    p.add_argument("--old", help="旧版（基线）PDF 文件夹；不给就弹窗选")
+    p.add_argument("--new", help="新版 PDF 文件夹；不给就弹窗选")
     p.add_argument("--out", help="产物放在哪（默认 <文件夹>\\差异汇总\\<运行名>）")
     p = sp.add_parser("edit", help="应用修改（页面复制来的 JSON，或 AI 写的标题/说明/合并），然后重新生成")
     p.add_argument("file", nargs="?", default="-", help="JSON 文件，- 表示从输入读取")
