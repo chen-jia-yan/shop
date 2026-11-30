@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import os
 import quopri
 import re
 import html as html_mod
@@ -449,7 +450,7 @@ def parse_html(text: str, res: dict | None = None) -> dict:
 # 所以：可以直接给报告链接（由本机下载原始网页），或另存为“网页，仅 HTML”；两种都能读到脚本里的数据和截图。
 
 SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script>", re.I | re.S)
-ASSIGN_RE = re.compile(r"(?:\bvar|\blet|\bconst|\bwindow\.)\s*([A-Za-z_$][\w$]*)\s*=\s*(?=[\[{])")
+ASSIGN_RE = re.compile(r"(?:\b(?:var|let|const)\s+|\bwindow\.|(?<![\w$.]))([A-Za-z_$][\w$]*)\s*=\s*(?=[\[{])")
 B64_IMG = re.compile(r"data:(image/[\w.+-]+);base64,([A-Za-z0-9+/=\s]{80,})")
 SRC_IN_TEXT = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']""", re.I)
 RAW_B64 = re.compile(r"^(iVBORw0KGgo|/9j/|R0lGOD|Qk)[A-Za-z0-9+/=\s]{200,}$")   # 没有 data: 前缀的 png / jpg / gif / bmp
@@ -480,8 +481,97 @@ def _balanced(s, i):
     return -1
 
 
+JS_ESC = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
+
+
+def _js_string(s, i):
+    """s[i] 是引号，返回 (字符串内容, 结束位置)。"""
+    q, out, j = s[i], [], i + 1
+    while j < len(s):
+        ch = s[j]
+        if ch == "\\" and j + 1 < len(s):
+            n = s[j + 1]
+            if n == "u" and re.match(r"[0-9a-fA-F]{4}", s[j + 2:j + 6]):
+                out.append(chr(int(s[j + 2:j + 6], 16)))
+                j += 6
+                continue
+            if n == "x" and re.match(r"[0-9a-fA-F]{2}", s[j + 2:j + 4]):
+                out.append(chr(int(s[j + 2:j + 4], 16)))
+                j += 4
+                continue
+            out.append(JS_ESC.get(n, "" if n == "\n" else n))
+            j += 2
+            continue
+        if ch == q:
+            return "".join(out), j + 1
+        out.append(ch)
+        j += 1
+    raise ValueError("字符串没有结束")
+
+
+def js_to_json(s):
+    """把 JS 的对象写法（单引号、键不带引号、末尾多逗号、注释、undefined）转成 JSON 再解析。转不了返回 None。"""
+    out, i, n = [], 0, len(s)
+    try:
+        while i < n:
+            ch = s[i]
+            if ch in "\"'`":
+                v, i = _js_string(s, i)
+                out.append(json.dumps(v, ensure_ascii=False))
+            elif s.startswith("//", i):
+                e = s.find("\n", i)
+                i = n if e < 0 else e
+            elif s.startswith("/*", i):
+                e = s.find("*/", i + 2)
+                i = n if e < 0 else e + 2
+            elif ch.isalpha() or ch in "_$":
+                m = re.match(r"[A-Za-z_$][\w$]*", s[i:])
+                w = m.group(0)
+                i += len(w)
+                k = i
+                while k < n and s[k] in " \t\r\n":
+                    k += 1
+                if k < n and s[k] == ":" and out and out[-1] in ("{", ","):
+                    out.append(json.dumps(w))
+                elif w in ("true", "false", "null"):
+                    out.append(w)
+                elif w in ("undefined", "NaN", "Infinity"):
+                    out.append("null")
+                else:
+                    return None    # 变量、函数调用：不是纯数据
+            elif ch in "}]":
+                while out and out[-1] == ",":
+                    out.pop()
+                out.append(ch)
+                i += 1
+            elif ch in " \t\r\n":
+                i += 1
+            else:
+                m = re.match(r"-?(0x[0-9a-fA-F]+|\d+\.?\d*(e[+-]?\d+)?|\.\d+)", s[i:], re.I)
+                if m and ch not in "{[,:":
+                    v = m.group(0)
+                    out.append(str(int(v, 16)) if "x" in v.lower() else ("0" + v if v.startswith(".") else v.rstrip(".")))
+                    i += len(v)
+                else:
+                    out.append(ch)
+                    i += 1
+        return json.loads("".join(out))
+    except (ValueError, IndexError):
+        return None
+
+
+def _load_obj(src):
+    try:
+        return json.loads(src)
+    except ValueError:
+        return js_to_json(src) if len(src) < 60 * 2 ** 20 else None
+
+
+JSON_PARSE_RE = re.compile(r"(?:\b(?:var|let|const)\s+|\bwindow\.)?([A-Za-z_$][\w$]*)\s*=\s*JSON\.parse\(\s*(?=[\"'`])")
+
+
 def script_data(text):
-    """页面脚本里 var x = {...} / [...] 形式的 JSON 数据。"""
+    """页面脚本里的数据：var x = {...} / [...]（JSON 或 JS 对象写法）、x = JSON.parse('...')。"""
     out = []
     for sc in SCRIPT_RE.findall(text):
         if len(sc) < 40:
@@ -491,11 +581,15 @@ def script_data(text):
             e = _balanced(sc, i)
             if e < 0:
                 continue
+            obj = _load_obj(sc[i:e])
+            if obj is not None:
+                out.append((m.group(1), obj))
+        for m in JSON_PARSE_RE.finditer(sc):
             try:
-                obj = json.loads(sc[i:e])
+                v, _ = _js_string(sc, m.end())
+                out.append((m.group(1), json.loads(v)))
             except ValueError:
                 continue
-            out.append((m.group(1), obj))
     return out
 
 
@@ -619,7 +713,10 @@ def resolve_refs(p, base):
 
 def fetch(url, limit=200 * 2 ** 20, timeout=40):
     """本机直接下载（只用 Python 自带的库）。返回 (内容, 类型, 最终地址)。"""
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (TestAnalysisAssistant)"})
+    hd = {"User-Agent": "Mozilla/5.0 (TestAnalysisAssistant)"}
+    if os.environ.get("TA_REPORT_COOKIE"):   # 报告平台要登录时：从浏览器复制 Cookie 放进环境变量（只在本机用，不写进文件）
+        hd["Cookie"] = os.environ["TA_REPORT_COOKIE"].strip()
+    req = urllib.request.Request(url, headers=hd)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = r.read(limit + 1)
@@ -636,14 +733,212 @@ def fetch(url, limit=200 * 2 ** 20, timeout=40):
 
 
 def parse_url(url):
+    """只取一个链接本身（不跟进）。返回 (名称, 内容, 最终地址)。"""
     data, ctype, final = fetch(url)
-    name = Path(urllib.parse.urlparse(final).path).name or "report"
+    text = decode_text(data)
+    if _login_page(text):
+        raise ValueError(LOGIN_MSG)
+    return _url_name(final, ctype), data, final
+
+
+# ---- 链接里没有直接写着用例时，到报告常放数据的地方去找
+FRAME_RE = re.compile(r"""<i?frame\b[^>]*?\bsrc\s*=\s*["']([^"'#]+)["']""", re.I)
+EXT_JS_RE = re.compile(r"""<script\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']""", re.I)
+JSON_REF_RE = re.compile(r"""["'`]([^"'`\s<>()]+?\.json)(?:\?[^"'`\s]*)?["'`]""")
+LIB_JS = re.compile(r"jquery|bootstrap|vue|react|angular|echarts|highcharts|chart\.?js|lodash|moment|axios|polyfill|layui|element|"
+                    r"font|analytics|gtag|baidu|vendor|runtime|chunk-vendors|webpack|require\.js|d3\.|prism|highlight|clipboard", re.I)
+ALLURE_D = re.compile(r"""\bd\(\s*['"]([^'"]+)['"]\s*,\s*['"]([A-Za-z0-9+/=]+)['"]\s*\)""")   # allure --single-file 把数据写成 d('路径','base64')
+LOGIN_MSG = ("链接打开的是登录页，工具拿不到报告（工具不带浏览器的登录状态）。可以：① 设置环境变量 TA_REPORT_COOKIE 后再试（见 README）；"
+             "② 在浏览器里打开报告，另存为“网页，仅 HTML”后导入")
+
+
+def _login_page(text):
+    t = text[:200000]
+    return bool(re.search(r"<input[^>]+type=[\"']?password", t, re.I)) and "<table" not in t.lower() and not script_data(t)
+
+
+def _url_name(final, ctype=""):
+    name = urllib.parse.unquote(Path(urllib.parse.urlparse(final).path).name) or "report"
     if "html" in ctype and not re.search(r"\.(html?|mhtml?)$", name, re.I):
         name += ".html"
+    return name
+
+
+def _dir(final):
+    """报告所在的“文件夹”网址：…/report（没有扩展名、也没有 / 结尾）当作文件夹。"""
+    u = urllib.parse.urlparse(final)
+    if u.query:
+        return final
+    last = u.path.rsplit("/", 1)[-1]
+    return final if final.endswith("/") or "." in last else final + "/"
+
+
+def _has_rows(name, data):
+    try:
+        ts = [t for t in _parse_file(name, data)["tables"] if len(t["rows"]) >= 1]
+    except ValueError:
+        return False
+    # 要像用例列表：认得出“用例编号”和“执行结果”两列（只有汇总表的不算）
+    for t in ts:
+        m = guess_mapping(columns_of(t["rows"]))
+        if m.get("id") and m.get("result"):
+            return True
+    return False
+
+
+def allure_rows(get):
+    """Allure 生成的报告（index.html + data/ 文件夹）。get(相对路径) → bytes 或 None。截图写成 data/attachments/… 留给后面读取。"""
+    raw = get("data/suites.json") or get("data/behaviors.json")
+    if not raw:
+        return None
+    try:
+        tree = json.loads(decode_text(raw))
+    except ValueError:
+        return None
+    uids = []
+
+    def walk(n):
+        if isinstance(n, dict):
+            if n.get("uid") and not n.get("children"):
+                uids.append(n["uid"])
+            for ch in n.get("children") or []:
+                walk(ch)
+    walk(tree)
+    rows = []
+    for uid in list(dict.fromkeys(uids))[:MAX_FETCH]:
+        try:
+            tc = json.loads(decode_text(get("data/test-cases/" + uid + ".json") or b"{}"))
+        except ValueError:
+            continue
+        if not tc:
+            continue
+        atts = []
+
+        def stage(s):
+            for a in (s or {}).get("attachments") or []:
+                if a.get("source") and (str(a.get("type", "")).startswith("image/") or IMG_LINK.search(a["source"])):
+                    atts.append("data/attachments/" + a["source"])
+            for st in (s or {}).get("steps") or []:
+                stage(st)
+        for k in ("beforeStages", "afterStages"):
+            for s in tc.get(k) or []:
+                stage(s)
+        stage(tc.get("testStage"))
+        labels = {l.get("name"): l.get("value") for l in tc.get("labels") or []}
+        rows.append({"name": tc.get("name") or "", "fullName": tc.get("fullName") or "", "testCaseId": tc.get("historyId") or uid,
+                     "status": tc.get("status") or "", "message": tc.get("statusMessage") or "", "trace": tc.get("statusTrace") or "",
+                     "duration(ms)": str((tc.get("time") or {}).get("duration") or ""), "suite": labels.get("suite") or labels.get("parentSuite") or "",
+                     "feature": labels.get("feature") or "", "attachments": "; ".join(atts)})
+    return rows or None
+
+
+def _allure_single(text):
+    m = {k: v for k, v in ALLURE_D.findall(text)} if "d(" in text else {}
+    if "data/suites.json" not in m and "data/behaviors.json" not in m:
+        return None
+    get = lambda p: base64.b64decode(m[p]) if p in m else None
+    rows = allure_rows(get)
+    if rows:   # 截图也在文件里
+        imgs = {}
+        for r in rows:
+            refs = []
+            for x in [x.strip() for x in r["attachments"].split(";") if x.strip()]:
+                if x in m:
+                    key = _next_key(imgs)
+                    imgs[key] = ("image/" + (IMG_LINK.search(x).group(1).lower().replace("jpg", "jpeg") if IMG_LINK.search(x) else "png"), base64.b64decode(m[x]))
+                    refs.append(key)
+                else:
+                    refs.append(x)
+            r["attachments"] = ";".join(refs)
+        return rows, imgs
+    return None
+
+
+def describe(text, url=""):
+    """页面结构的统计（不含用例内容），说明为什么没读到用例。"""
+    low = text.lower()
+    title = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
+    ext = [s for s in EXT_JS_RE.findall(text)]
+    data = script_data(text)
+    arrs = [(name, a) for name, obj in data for a in find_arrays(obj, name)]
+    parts = ["网页 " + str(max(1, len(text) // 1024)) + " KB",
+             "标题“" + html_mod.unescape(re.sub(r"\s+", " ", title.group(1))).strip()[:40] + "”" if title else "没有标题",
+             "表格 " + str(low.count("<table")) + " 个、数据行约 " + str(max(0, low.count("<tr") - low.count("<table"))) + " 行",
+             "页面脚本 " + str(len(SCRIPT_RE.findall(text))) + " 段" + ("，其中数据 " + "、".join(n + "（" + ("数组 " + str(len(a["arr"])) + " 条，字段 " + ", ".join(list(a["arr"][0])[:8]) if a["arr"] else "") + "）" for n, a in arrs[:4]) if arrs else "，没有找到数据"),
+             "外部脚本 " + str(len(ext)) + " 个（" + str(len([s for s in ext if not LIB_JS.search(s)])) + " 个不是常见库）",
+             "框架页 " + str(len(FRAME_RE.findall(text))) + " 个"]
+    hint = []
+    if re.search(r"login|signin|sso|cas/|登录|登入", low[:100000]) and not arrs:
+        hint.append("页面里有“登录”字样，可能跳到了登录页（工具不带浏览器的登录状态）")
+    if len(text) < 20000 and ext and not arrs and "<tr" not in low:
+        hint.append("这是个空壳页面：用例是浏览器打开后再向服务器要的，工具直接下载只能拿到空壳")
+    return "；".join(parts) + ("。" + "；".join(hint) if hint else "")
+
+
+def url_items(url, depth=0, seen=None):
+    """报告链接 → [(名称, 内容, 所在网址)]。页面本身没有用例时，依次到这些地方找：
+    Allure 报告的 data/ 文件夹、框架页（iframe）、页面引用的脚本文件和 .json 文件。都没有就报错，并说明页面里有什么。"""
+    seen = seen if seen is not None else set()
+    seen.add(url)
+    data, ctype, final = fetch(url)
+    seen.add(final)
+    final = _dir(final) if not re.search(r"\.(html?|mhtml?|json|js|xml|csv)$", urllib.parse.urlparse(final).path, re.I) else final
     text = decode_text(data)
-    if re.search(r"<input[^>]+type=[\"']?password", text, re.I) and "<table" not in text.lower() and not script_data(text):
-        raise ValueError("链接打开的是登录页，工具拿不到报告。请在浏览器里打开报告，另存为“网页，仅 HTML”后再导入")
-    return name, data, final
+    name = _url_name(final, ctype)
+    if not ("html" in ctype or re.search(r"\.(html?|mhtml?)$", name, re.I) or re.match(r"^\s*<", text)):
+        return [(name, data, final)]          # json / csv / xml，直接读
+    if _has_rows(name, data):
+        return [(name, data, final)]
+    if _login_page(text):
+        raise ValueError(LOGIN_MSG)
+
+    def get(rel):
+        u = urllib.parse.urljoin(final, rel)
+        try:
+            return fetch(u, timeout=20)[0]
+        except ValueError:
+            return None
+    found = []
+    if re.search(r"allure", text, re.I):
+        rows = allure_rows(get)
+        if rows:
+            return [("Allure 报告.json", json.dumps(rows, ensure_ascii=False).encode("utf-8"), final)]
+    if depth < 2:
+        for src in FRAME_RE.findall(text)[:6]:
+            u = urllib.parse.urljoin(final, html_mod.unescape(src))
+            if u in seen or not u.startswith("http"):
+                continue
+            try:
+                found += url_items(u, depth + 1, seen)
+            except ValueError:
+                continue
+    if found:
+        return found
+    refs = [s for s in EXT_JS_RE.findall(text) if not LIB_JS.search(s)][:15] + JSON_REF_RE.findall(text)[:10]
+    for src in dict.fromkeys(refs):
+        u = urllib.parse.urljoin(final, html_mod.unescape(src))
+        if u in seen or not u.startswith("http"):
+            continue
+        seen.add(u)
+        try:
+            d2, ct2, f2 = fetch(u, timeout=20)
+        except ValueError:
+            continue
+        n2 = _url_name(f2, ct2)
+        if "json" in ct2 or n2.lower().endswith(".json"):
+            item = (n2, d2, final)
+        else:   # 脚本文件：当作页面脚本来找数据
+            item = (n2 + ".html", ("<html><script>\n" + decode_text(d2) + "\n</script></html>").encode("utf-8"), final)
+        if _has_rows(item[0], item[1]):
+            found.append(item)
+    if found:
+        return found
+    try:   # 别处也没有，但页面上有表格：交给用户自己选字段对应
+        if any(t["rows"] for t in _parse_file(name, data)["tables"]):
+            return [(name, data, final)]
+    except ValueError:
+        pass
+    raise ValueError("链接里没有读到用例。" + describe(text, final) + "。可以运行 python scripts\\ta.py probe \"<链接>\" 看详细情况（只输出统计，不含用例内容）")
 
 
 # ---------------------------------------------------------------- 入口
@@ -656,8 +951,11 @@ def _html_with_scripts(text: str, res, kind: str) -> dict:
     except ValueError as e:
         p, err = {"kind": kind, "tables": [], "images": {}}, e
     st = script_tables(text, p["images"])
-    if not p["tables"] and not st:
-        raise err or ValueError("网页里没有找到用例列表")
+    if not any(t["rows"] for t in p["tables"] + st):
+        al = _allure_single(text)
+        if al:   # allure generate --single-file：数据和截图都编码在页面里
+            return {"kind": "Allure 报告（单文件）", "tables": [{"path": "Allure 用例（" + str(len(al[0])) + " 条）", "rows": al[0], "script": True}], "images": al[1]}
+        raise ValueError("网页里没有读到用例。" + describe(text))
     p["tables"] = st + p["tables"]
     if st:
         p["kind"] = kind + " + 脚本数据"
@@ -722,7 +1020,7 @@ def parse_many(files: list[tuple], urls: list[str] | tuple = ()) -> dict:
         if not u:
             continue
         try:
-            items.append(parse_url(u))
+            items += url_items(u)
         except ValueError as e:
             errors.append(u + "：" + str(e))
     for fi, it in enumerate(items, 1):

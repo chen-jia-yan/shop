@@ -241,6 +241,62 @@ def t_store(tmp: Path):
     return st, rid
 
 
+def t_follow(tmp: Path):
+    """报告链接：页面本身没有用例时，到引用的脚本、框架页、Allure 的 data 文件夹里找；都没有时说明页面里有什么。"""
+    import functools
+    import http.server
+    w = tmp / "web"
+    (w / "data").mkdir(parents=True)
+    (w / "vendor").mkdir()
+    (w / "vendor" / "jquery.min.js").write_text("/* lib */", encoding="utf-8")
+    (w / "data" / "report_data.js").write_text("// 报告数据\nwindow.reportData = {total: 2, cases: [\n {caseId: 'A1', result: 'failed', msg: 'Can\\'t find window', screenshot: 'shots/a1.png',},\n"
+                                               " {caseId: 'A2', result: 'passed', msg: undefined, screenshot: ''},\n]};\n", encoding="utf-8")
+    (w / "shots").mkdir()
+    (w / "shots" / "a1.png").write_bytes(PNG)
+    (w / "shell.html").write_text('<html><head><title>回归报告</title><script src="vendor/jquery.min.js"></script><script src="data/report_data.js"></script></head><body><div id="app"></div></body></html>', encoding="utf-8")
+    (w / "frame.html").write_text('<html><body><iframe src="shell.html"></iframe></body></html>', encoding="utf-8")
+    (w / "empty.html").write_text('<html><head><title>平台</title><script src="app.js"></script></head><body><div id="app"></div></body></html>', encoding="utf-8")
+    al = w / "allure"
+    (al / "data" / "test-cases").mkdir(parents=True)
+    (al / "data" / "attachments").mkdir()
+    (al / "index.html").write_text('<html><head><title>Allure Report</title><script src="app.js"></script></head><body></body></html>', encoding="utf-8")
+    (al / "data" / "suites.json").write_text(json.dumps({"uid": "root", "children": [{"name": "s", "uid": "s1", "children": [{"name": "t1", "uid": "u1"}, {"name": "t2", "uid": "u2"}]}]}), encoding="utf-8")
+    tc = lambda uid, st, att: {"uid": uid, "name": "test_" + uid, "fullName": "pkg.test_" + uid, "historyId": "h" + uid, "status": st, "statusMessage": "boom" if st == "failed" else "",
+                               "time": {"duration": 1200}, "labels": [{"name": "suite", "value": "S"}], "testStage": {"steps": [{"attachments": att}]}}
+    (al / "data" / "test-cases" / "u1.json").write_text(json.dumps(tc("u1", "failed", [{"name": "shot", "source": "a1.png", "type": "image/png"}])), encoding="utf-8")
+    (al / "data" / "test-cases" / "u2.json").write_text(json.dumps(tc("u2", "passed", [])), encoding="utf-8")
+    (al / "data" / "attachments" / "a1.png").write_bytes(PNG)
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(w)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:" + str(srv.server_address[1]) + "/"
+    try:
+        check("JS 对象写法也能读", I.js_to_json("{a: 'x\\'y', b: [1, 2,], c: undefined, /* 注释 */ d: true}") == {"a": "x'y", "b": [1, 2], "c": None, "d": True})
+        for page in ("shell.html", "frame.html"):
+            p = I.parse_many([], [base + page])
+            rows = p["tables"][0]["rows"] if p["tables"] else []
+            check("链接 " + page + "：跟到报告脚本里读到用例", len(rows) == 2 and rows[0].get("caseId") == "A1", (p["errors"], [t["path"] for t in p["tables"]]))
+            check("链接 " + page + "：截图按报告位置取到", rows and rows[0].get("截图", rows[0].get("screenshot", "")).startswith("img#"), rows[:1])
+        p = I.parse_many([], [base + "allure/index.html"])
+        rows = p["tables"][0]["rows"] if p["tables"] else []
+        check("链接：Allure 报告", len(rows) == 2 and rows[0]["status"] == "failed" and rows[0]["message"] == "boom", (p["errors"], rows[:1]))
+        check("链接：Allure 截图", rows and rows[0]["attachments"].startswith("img#") and p["images"][rows[0]["attachments"]][1] == PNG, rows[:1])
+        p = I.parse_many([], [base + "empty.html"])
+        check("链接：读不到时说明页面情况", not p["tables"] and p["errors"] and "空壳" in p["errors"][0] and "probe" in p["errors"][0], p["errors"])
+        one = "<html><head><title>Allure Report</title></head><body><script>" + "".join(
+            "d('" + k + "','" + base64.b64encode(v).decode() + "');" for k, v in {
+                "data/suites.json": (al / "data" / "suites.json").read_bytes(), "data/test-cases/u1.json": (al / "data" / "test-cases" / "u1.json").read_bytes(),
+                "data/test-cases/u2.json": (al / "data" / "test-cases" / "u2.json").read_bytes(), "data/attachments/a1.png": PNG}.items()) + "</script></body></html>"
+        p = I.parse_many([("index.html", one.encode("utf-8"))])
+        rows = p["tables"][0]["rows"] if p["tables"] else []
+        check("Allure 单文件报告（含截图）", len(rows) == 2 and rows[0]["attachments"] in p["images"], (p["errors"], rows[:1]))
+    finally:
+        srv.shutdown()
+
+
 def t_report(st, rid):
     """工作区里的自动看图、正常截图，和单文件分析报告。"""
     u1 = next(c["uid"] for c in st.analyzed() if c["id"] == "TC01")
@@ -306,7 +362,7 @@ def t_misc():
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="ta_selftest_"))
     try:
-        for fn in (t_import, t_misc, t_shot, lambda: t_script(tmp)):
+        for fn in (t_import, t_misc, t_shot, lambda: t_script(tmp), lambda: t_follow(tmp)):
             try:
                 fn()
             except Exception:  # noqa: BLE001

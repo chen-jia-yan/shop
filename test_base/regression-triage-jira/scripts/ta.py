@@ -9,6 +9,7 @@
     python scripts/ta.py shots [批次编号] [--all]   要看截图的用例、当前判断、截图完整路径（JSON，给 AI 看图用）
     python scripts/ta.py record ai.json            AI 写入看图结果（obs）和判断（ai），写完重新分析，打印前后变化
     python scripts/ta.py export [批次编号] --out 失败分诊.csv
+    python scripts/ta.py probe 报告链接或文件   读不到用例时排查：只输出结构和统计，不含用例内容
     python scripts/ta.py report [批次编号] [--out 文件] [--open]   生成分析报告：一个 HTML 文件，就是助手页面（数据和截图都在里面），双击打开、可转发
     python scripts/ta.py ocr [--import 结果.ocr.json]   识别还没识别的截图 / 导入手动识别的结果
     python scripts/ta.py check                     改规则或代码后运行：规则写法、纠错样本、基准样本
@@ -25,6 +26,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -184,6 +186,46 @@ def cmd_export(a):
     out = Path(a.out or "失败分诊_" + re.sub(r"[^\w\-]+", "_", r["name"]) + ".csv")
     out.write_text(st.cases_csv(r["id"]), encoding="utf-8")
     print("已导出", out)
+
+
+def cmd_probe(a):
+    """看报告链接 / 文件里有什么，用来排查“读不到用例”。只输出结构和统计（字段名、条数），不输出用例内容，可以发给别人看。"""
+    import ta_import as I
+    for x in a.targets:
+        url = bool(re.match(r"https?://", x, re.I))
+        try:
+            if url:
+                data, ctype, final = I.fetch(x)
+                print("链接：" + ("跳转到了别的地址" + ("（像是登录页）" if re.search(r"login|signin|sso|cas", final, re.I) else "") if final.rstrip("/") != x.rstrip("/") else "没有跳转") +
+                      "；类型 " + (ctype.split(";")[0] or "未知") + "；" + str(max(1, len(data) // 1024)) + " KB；" + ("带了 TA_REPORT_COOKIE" if os.environ.get("TA_REPORT_COOKIE") else "没有设置 TA_REPORT_COOKIE"))
+            else:
+                data, final = Path(x).read_bytes(), str(Path(x).resolve().parent)
+                print("文件：" + str(max(1, len(data) // 1024)) + " KB")
+        except (OSError, ValueError) as e:
+            print("打不开：" + str(e)[:200])
+            continue
+        text = I.decode_text(data)
+        print("  " + I.describe(text).replace("；", "\n  ").replace("。", "\n  "))
+        base = lambda s: (urllib.parse.urlparse(s).path.rsplit("/", 1)[-1] or s)[:40]
+        ext = [base(s) for s in I.EXT_JS_RE.findall(text) if not I.LIB_JS.search(s)]
+        if ext:
+            print("  不是常见库的外部脚本：" + "、".join(ext[:10]))
+        fr = [base(s) for s in I.FRAME_RE.findall(text)]
+        if fr:
+            print("  框架页：" + "、".join(fr[:6]))
+        js = list(dict.fromkeys(base(s) for s in I.JSON_REF_RE.findall(text)))
+        if js:
+            print("  页面里提到的 .json：" + "、".join(js[:10]))
+        try:
+            p = I.parse_many([] if url else [(Path(x).name, data, final)], [x] if url else [])
+        except ValueError as e:
+            p = {"tables": [], "errors": [str(e)]}
+        for t in p["tables"][:5]:
+            m = I.guess_mapping(I.columns_of(t["rows"]))
+            print("  读到：" + re.sub(r"[^\w\s\[\]（）.]", "", t["path"])[:60] + "，" + str(len(t["rows"])) + " 行；字段 " + ", ".join(I.columns_of(t["rows"])[:12]) +
+                  "；自动对应：用例编号=" + (m.get("id") or "无") + "，执行结果=" + (m.get("result") or "无"))
+        for e in p["errors"][:3]:
+            print("  没读到：" + e.split("：", 1)[-1][:300])
 
 
 def cmd_report(a):
@@ -350,6 +392,8 @@ def main():
     p = sp.add_parser("export")
     p.add_argument("run", nargs="?")
     p.add_argument("--out")
+    p = sp.add_parser("probe", help="排查报告读不到用例：只输出结构和统计，不含用例内容")
+    p.add_argument("targets", nargs="+")
     p = sp.add_parser("report")
     p.add_argument("run", nargs="?")
     p.add_argument("--out")
@@ -364,7 +408,7 @@ def main():
     sp.add_parser("check")
     a = ap.parse_args()
     fn = {"open": cmd_open, "shortcut": cmd_shortcut, "analyze": cmd_analyze, "list": cmd_list, "show": cmd_show, "export": cmd_export,
-          "report": cmd_report, "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "check": cmd_check}.get(a.cmd or "open")
+          "report": cmd_report, "probe": cmd_probe, "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "check": cmd_check}.get(a.cmd or "open")
     if not a.cmd:
         a.port, a.no_browser, a.keep, a.bg = 8765, False, False, False
     try:
