@@ -2,7 +2,7 @@
 name: policy-diff-summary
 description: 保单附表（Policy Schedule）回归对比结果汇总。读取多个 different_after_ignore.html，回到新旧 PDF 里复核位置偏移，过滤噪音（位置偏移、日期、姓名、空格断行），按类别（版本号、字段值、格式、条款内容、新增、缺少）归并成 Difference，截新旧对照图，经 AI 归纳后固定产出 差异汇总.html + 交付文档.docx + 交付文档.xlsx。用户说“整理/汇总对比结果”“出交付文档”“看下这批 difference”时使用。
 metadata:
-  version: "3.1.0"
+  version: "3.2.0"
 ---
 
 # 保单附表差异汇总
@@ -43,7 +43,7 @@ python -c "import pathlib,sys;t=pathlib.Path(sys.argv[1]).read_text(encoding='ut
 
 **新旧 PDF 文件夹每次位置可能不一样**：`start` 会依次弹出两个窗口，先选【旧版 / 基线】PDF 文件夹，再选【新版】PDF 文件夹。用户在话里给了路径的，加上 `--old "<旧版文件夹>" --new "<新版文件夹>"`，就不弹窗。新版文件名多了前缀（如 `Base2_`）也能自动配对。
 
-把输出里的“这次汇总：…”“PDF 复核：N / M 个文件配上了新旧 PDF”告诉用户。配不上的文件不能判断位置偏移，会有假差异。
+把输出里的“这次汇总：…”“PDF 复核：N / M 个文件配上了新旧 PDF”告诉用户。配不上的文件不能判断位置偏移，会有假差异。工具按内容配 PDF：先找同一个 Case 的文件，再看对比页里新版那一边的文字能不能在 PDF 里找到，选最吻合的，所以新版文件夹里混着旧版副本也不会配错。输出里有 **“⚠ 旧版和新版配到的是同一份 PDF”** 或 **“可能配错了文件”** 时，必须先告诉用户，请他确认新版 PDF 文件夹后重新运行 `start`，不要接着做第 2 步：这种情况下位置偏移的判断和截图都不可靠。
 
 ## 第 2 步：AI 归纳汇总（必须做，做完才是最终版）
 
@@ -78,6 +78,7 @@ python -c "import pathlib,sys;t=pathlib.Path(sys.argv[1]).read_text(encoding='ut
 运行 `diffsum check`。必须看到 `✓ 产物齐全，已是 AI 汇总后的最终版`；如果看到“还不是最终版”，回到第 2 步补完。通过后，把三个路径原样告诉用户，再用两三句话说明：
 - 一共几个 Difference，各属于哪几类；
 - 哪几个截图要核对（一边没精确定位），哪几个没有截图（详情里写了去哪个文件、第几行、找什么文字）；
+- 数字怎么对上：原始差异处 = 再过滤 + 剩余变化；剩余变化里同样的变化（同一段文字、同一字段、同一种格式、版本号）合并成一个 Difference，AI 再合并一部分。照输出里“原始差异 … = 再过滤 … + 剩余 …”那一行说；
 - 过滤了多少处，其中位置偏移多少（页面“已过滤”里可查）。
 
 `check` 没通过就按提示处理，再重新运行 `start` 或 `edit`，直到通过。不能跳过，也不能用别的文件代替。
@@ -117,7 +118,7 @@ import base64, datetime as _dt, difflib, hashlib, html, json, os, re, sys, tempf
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 HOME = Path.home() / ".diffsum"
 CFG_F, MEM_F, NAMES_F = HOME / "config.json", HOME / "memory.json", HOME / "names.txt"
 OUT_DIR_NAME = "差异汇总"
@@ -529,13 +530,24 @@ def _mask_dates(s):
 
 
 # ------------------------------------------------------------------ 单个文件：找出真变化
-def analyze_file(path, run, mem, c, ft_old=None, ft_new=None):
-    rows, anchor = parse_diff_html(path)
+def _near(T, i, step, n=3):
+    """第 i 行上面（step=-1）或下面（step=1）最近的 n 行非空文字，截图时用来确认位置。"""
+    res, k = [], i + step
+    while 0 <= k < len(T) and len(res) < n:
+        if T[k]:
+            res.append(T[k][:120])
+        k += step
+    return res
+
+
+def analyze_file(path, run, mem, c, ft_old=None, ft_new=None, parsed=None):
+    rows, anchor = parsed or parse_diff_html(path)
     case = case_of(path)
     allt = [seg_text(r[1]) for r in rows] + [seg_text(r[3]) for r in rows]
     names = names_in(allt) | set(global_names())
     polnos = polnos_in(allt) if c.get("mask_policy_no") else set()
     restore, ignore = set(mem.get("restore", [])), set(mem.get("ignore", []))
+    LT, RT = [norm(seg_text(r[1])) for r in rows], [norm(seg_text(r[3])) for r in rows]
     items, prev_r, prev_l, head = [], "", "", ""   # prev_r / prev_l：两边各自的上一行，用来给“缺少的内容”定位；head：所在条款标题
     for i, (ln, lt, rn, rt) in enumerate(rows):
         lx, rx = seg_text(lt), seg_text(rt)
@@ -547,7 +559,8 @@ def analyze_file(path, run, mem, c, ft_old=None, ft_new=None):
             kind = "chg" if lx.strip() and rx.strip() else "del" if lx.strip() else "add" if rx.strip() else None
             if kind:
                 items.append({"i": i, "kind": kind, "l": ln, "r": rn, "old": lx if kind != "add" else "", "new": rx if kind != "del" else "",
-                              "ctx": prev_r, "ctxo": prev_l, "head": head})
+                              "ctx": prev_r, "ctxo": prev_l, "head": head, "pos": round(i / max(1, len(rows)), 4),
+                              "cx": {"bo": _near(LT, i, -1), "ao": _near(LT, i, 1), "bn": _near(RT, i, -1), "an": _near(RT, i, 1)}})
         if rx.strip() and not rm:
             prev_r = rx
         if lx.strip() and not lm:
@@ -574,6 +587,18 @@ def analyze_file(path, run, mem, c, ft_old=None, ft_new=None):
         if len(k) >= 6 and k in pool:
             where = "旧版第 " + str(x["l"]) + " 行" if side == "old" else "新版第 " + str(x["r"]) + " 行"
             done[x["i"]] = ("mv", where + "的内容在" + ("新版" if side == "old" else "旧版") + "另一处出现")
+    # 2b) 短文字（编号“13”“(3)”之类）：同一文件里一处删掉、另一处多出同样的文字，也是挪了位置
+    short = lambda s: 0 < len(nows(s)) < 6
+    pool = {}
+    for x in items:
+        if x["i"] not in done and x["kind"] == "add" and short(x["new"]):
+            pool.setdefault(nows(x["new"]).lower(), []).append(x)
+    for x in items:
+        if x["i"] in done or x["kind"] != "del" or not short(x["old"]) or not pool.get(nows(x["old"]).lower()):
+            continue
+        y = pool[nows(x["old"]).lower()].pop(0)
+        done[x["i"]] = ("mv", "旧版第 " + str(x["l"]) + " 行的“" + nows(x["old"]) + "”在新版第 " + str(y["r"]) + " 行出现（编号等短文字挪了位置）")
+        done[y["i"]] = ("mv", "新版第 " + str(y["r"]) + " 行的“" + nows(y["new"]) + "”在旧版第 " + str(x["l"]) + " 行出现（编号等短文字挪了位置）")
     # 3) 到两份完整 PDF 里复核：对比脚本按位置比，内容挪了位置（分页、空白页、整段后移）也会被标出来
     for x in items:
         if x["i"] in done:
@@ -585,9 +610,11 @@ def analyze_file(path, run, mem, c, ft_old=None, ft_new=None):
         if x["kind"] == "chg":
             if o_in_new and n_in_old:
                 done[x["i"]] = ("sh", "两段文字在对方 PDF 里都能找到，只是位置不同")
-            elif o_in_new:      # 旧版这段新版里还在：真正的变化是新版多了这段
+            elif o_in_new:      # 旧版这段新版里还在：真正的变化是新版多了这段（旧版截图框在这行下面）
+                x["cx"]["bo"] = [norm(x["old"])[:120]] + x["cx"]["bo"][:2]
                 x.update(kind="add", old="", ctxo=x["old"])
             elif n_in_old:      # 新版这段旧版里本来就有：真正的变化是旧版这段没了
+                x["cx"]["bn"] = [norm(x["new"])[:120]] + x["cx"]["bn"][:2]
                 x.update(kind="del", new="", ctx=x["new"])
         elif x["kind"] == "del" and o_in_new:
             done[x["i"]] = ("sh", "这段文字在新版 PDF 里能找到，只是位置不同")
@@ -614,10 +641,11 @@ def analyze_file(path, run, mem, c, ft_old=None, ft_new=None):
         if why and fid in restore:
             why = None
         rec = {"case": case, "file": Path(path).name, "run": run, "l": x["l"], "r": x["r"], "old": x["old"].strip(), "new": x["new"].strip(),
-               "ctx": x["ctx"].strip(), "ctxo": x["ctxo"].strip(), "head": x["head"], "fid": fid}
+               "ctx": x["ctx"].strip(), "ctxo": x["ctxo"].strip(), "head": x["head"], "fid": fid, "kind": x["kind"], "pos": x["pos"]}
         if why:
             filtered.append(dict(rec, why=why[0], detail=why[1]))
             continue
+        rec["cx"] = x["cx"]
         cat, gkey, extra = x["kind"] if x["kind"] != "chg" else "content", key, {}
         if x["kind"] == "chg":
             vo, vn = VER_RE.sub("⟨版本号⟩", mo), VER_RE.sub("⟨版本号⟩", mn)
@@ -655,24 +683,38 @@ def analyze_all(files, root, mem, c, pdfs=None):
         except (ValueError, TypeError):
             run = f.parent.name
         ft_old = ft_new = None
-        if pdfs:
-            st0 = {"pdf_stem": pdf_stem(f), "case": case_of(f)}
-            po, pn = find_pdf(st0, pdfs.get("old") or {}), find_pdf(st0, pdfs.get("new") or {})
-            ft_old, ft_new = pdf_fulltext(po), pdf_fulltext(pn)
         try:
-            found, filt, st = analyze_file(f, run, mem, c, ft_old, ft_new)
+            parsed = parse_diff_html(f)
         except UserError as e:
             errors.append(str(e))
             continue
         except Exception as e:  # 单个文件坏了不影响其他文件
             errors.append(f.name + "：读取失败（" + type(e).__name__ + ": " + str(e)[:120] + "）")
             continue
+        pair = {}
+        if pdfs:
+            st0 = {"pdf_stem": pdf_stem(f), "case": case_of(f)}
+            for side in ("old", "new"):
+                pair[side] = pair_pdf(st0, pdfs.get(side) or {}, _marked_lines(parsed[0], side))
+            po, pn = pair["old"][0], pair["new"][0]
+            fo, fn = pdf_fulltext(po), pdf_fulltext(pn)
+            same = bool(po and pn and (po.resolve() == pn.resolve() or (fo and fo == fn)))
+            ft_old, ft_new = (None, None) if same else (fo, fn)
+        try:
+            found, filt, st = analyze_file(f, run, mem, c, ft_old, ft_new, parsed)
+        except Exception as e:  # 单个文件坏了不影响其他文件
+            errors.append(f.name + "：读取失败（" + type(e).__name__ + ": " + str(e)[:120] + "）")
+            continue
+        if pdfs:
+            low = [n for side, n in (("old", "旧版"), ("new", "新版")) if pair[side][0] and pair[side][1] is not None and pair[side][2] >= 5 and pair[side][1] < 0.3]
+            st.update(po=str(po or ""), pn=str(pn or ""), fit_old=pair["old"][1], fit_new=pair["new"][1], same_pdf=same,
+                      pdf_warn=("旧版和新版配到的是同一份 PDF" if same else "、".join(low) + " PDF 和对比页里这一边的文字大多对不上，可能配错了文件" if low else ""))
         stats.append(st)
         filtered += filt
         for x in found:
             g = groups.setdefault(x["key"], {"id": h8(x["key"]), "key": x["key"], "kind": x["kind"], "cat": x["cat"], "mold": x["mold"], "mnew": x["mnew"],
                                              "hold": x["hold"], "hnew": x["hnew"], "occ": [], "variants": {}, "pairs": {}, "heads": {}})
-            g["occ"].append({k: x[k] for k in ("case", "file", "run", "l", "r", "old", "new", "ctx", "ctxo", "head", "count")})
+            g["occ"].append({k: x.get(k) for k in ("case", "file", "run", "l", "r", "old", "new", "ctx", "ctxo", "head", "count", "kind", "pos", "cx")})
             for k, v in x["variants"].items():
                 g["variants"].setdefault(k, {"old": v[0], "new": v[1], "cases": []})["cases"].append(x["case"])
             if x.get("pair"):
@@ -735,6 +777,36 @@ def find_pdf(stat, idx):
     return idx[max(cand, key=lambda k: difflib.SequenceMatcher(None, re.sub(r"\d+", "", _skey(k)), re.sub(r"\d+", "", s)).ratio())]
 
 
+def _marked_lines(rows, side):
+    """对比页里这一边被标出来的较长的行（只在这一边有），用来确认 PDF 配对对不对。"""
+    k = 1 if side == "old" else 3
+    return [norm(seg_text(r[k])) for r in rows if seg_marked(r[k]) and len(nows(seg_text(r[k]))) >= 15]
+
+
+def _fit(lines, ft):
+    if not ft or not lines:
+        return None
+    return sum(1 for s in lines if nows(s).lower() in ft[0] or nows(_mask_dates(s)).lower() in ft[1]) / len(lines)
+
+
+def pair_pdf(st, idx, lines):
+    """先按文件名找同一个 Case 的 PDF，再看对比页里这一边的文字有几成能在 PDF 里找到，选最吻合的。
+    新版文件名里的保单号、日期常和旧版不同，只看文件名容易配到旧版的副本。返回 (PDF, 吻合度, 用来比的行数)。"""
+    first = find_pdf(st, idx) if idx else None
+    cand = {first} if first else set()
+    if idx and st.get("case") is not None:
+        for k, p in idx.items():
+            m = CASE_PAT.search(_skey(k))
+            if m and int(m.group(1)) == st["case"]:
+                cand.add(p)
+    if not cand:
+        return None, None, 0
+    sample = lines[::max(1, len(lines) // 30)][:30]
+    scored = [((_fit(sample, pdf_fulltext(p)) or 0), p == first, p) for p in cand]
+    best = max(scored, key=lambda x: (x[0], x[1]))
+    return best[2], (best[0] if sample else None), len(sample)
+
+
 def pdf_fulltext(pdf):
     """整份 PDF 的文字连成一串（去掉空格换行、转小写），另存一份把日期替换掉的。"""
     if not pdf:
@@ -765,55 +837,110 @@ def _pdf_lines(page):
     return sorted(lines.values(), key=lambda x: (x[1].y0, x[1].x0))
 
 
-def _score(needle, text):
-    a, b = nows(needle).lower(), nows(text).lower()
+_DL = {}
+
+
+def _doc_lines(pdf, doc):
+    """整份 PDF 按阅读顺序的所有行：(文字, 去空格小写, 页码, 位置)。"""
+    k = str(pdf)
+    if k not in _DL:
+        _DL[k] = [(t, nows(t).lower(), pno, r) for pno in range(doc.page_count) for t, r in _pdf_lines(doc[pno])]
+    return _DL[k]
+
+
+def _sim(a, b):
+    """a（要找的文字，已去空格小写）和 PDF 里一行 b 有多像。"""
     if not a or not b:
         return 0
     if a in b:
-        return 1.0
+        return 1.0 if len(a) >= 4 or len(b) <= len(a) + 2 else 0.5   # “13”这种短文字，整行差不多就是它才算对上，不算“16133912”
     if b in a and len(b) >= 8:
         return 0.6 + 0.4 * len(b) / len(a)
     sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
-    return sm.ratio() if sm.real_quick_ratio() > 0.5 else 0
+    return sm.ratio() if sm.real_quick_ratio() > 0.5 and sm.quick_ratio() > 0.5 else 0
 
 
-def locate(doc, needle, hint):
-    """在整份 PDF 里找和 needle 最像的一行（或相邻两行），返回 (分数, 页码, 位置)。hint 是按行号估算的位置（0~1）。"""
-    best = (0, None, None)
-    for pno in range(doc.page_count):
-        ls = _pdf_lines(doc[pno])
-        cands = list(ls) + [(ls[i][0] + " " + ls[i + 1][0], ls[i][1] | ls[i + 1][1]) for i in range(len(ls) - 1)]
-        for t, r in cands:
-            s = _score(needle, t)
-            if s <= 0:
-                continue
-            s -= 0.05 * abs((pno + 0.5) / doc.page_count - hint)   # 同样像时，选离估算位置近的
-            if s > best[0]:
-                best = (s, pno, r)
+def _ctx(L, jb, ja, bef, aft):
+    """上下文对得上的程度（0~1）：bef 应该在第 jb 行上面（近的在前），aft 在第 ja 行下面。没有上下文返回 None。"""
+    ss = []
+    for lst, k, step in ((bef, jb, -1), (aft, ja, 1)):
+        for t in (lst or [])[:3]:
+            a = nows(t).lower()
+            best, bk = 0, None
+            for m in range(1, 5):
+                q = k + step * m
+                if 0 <= q < len(L):
+                    s = _sim(a, L[q][1])
+                    if s > best:
+                        best, bk = s, q
+            ss.append(best)
+            if bk is not None and best >= 0.6:
+                k = bk
+    return sum(ss) / len(ss) if ss else None
+
+
+def locate(L, needle, bef, aft, hint):
+    """在整份 PDF 的行里找 needle，并用它上下几行确认位置：短文字、重复出现的文字只靠自己会对到别处去。
+    返回 (分数, 行号, 占几行)。hint 是它在对比页里的大致位置（0~1）。"""
+    t = nows(needle or "").lower()
+    best = (0, None, 1)
+    if not t:
+        return best
+    n = len(L)
+    for j in range(n):
+        s1, span = _sim(t, L[j][1]), 1
+        if s1 < 1 and j + 1 < n and L[j + 1][2] == L[j][2]:
+            s2 = _sim(t, L[j][1] + L[j + 1][1])
+            if s2 > s1:
+                s1, span = s2, 2
+        if s1 < 0.5:
+            continue
+        c = _ctx(L, j, j + span - 1, bef, aft)
+        if c is None:
+            s = s1 if len(t) >= 8 else s1 * 0.7
+        else:
+            s = 0.55 * s1 + 0.45 * c if len(t) >= 8 else 0.35 * s1 + 0.65 * c
+        s -= 0.15 * abs(j / max(1, n) - hint)   # 同样像时，选离对比页里位置近的
+        if s > best[0]:
+            best = (s, j, span)
     return best
 
 
-def shoot_side(pdf, needle, missing, png, hint):
-    """在一份 PDF 里定位并截图。missing=True 表示这一边少了这段：在上一行下方画框。
-    定位不到就截估算的整页，不留空。返回 {page, exact, note}。"""
+def shoot_side(pdf, needle, missing, png, hint, bef=None, aft=None):
+    """在一份 PDF 里定位并截图，旧版、新版用各自的上下文定位，保证截的是同一处。
+    missing=True 表示这一边少了这段：找到它上一行，在下面画框。定位不到就截估算的整页，不留空。返回 {page, exact, note}。"""
     import fitz
     doc = fitz.open(str(pdf))
     try:
-        page, box = None, None
-        if needle:
-            s, pno, r = locate(doc, norm(needle), hint)
-            if pno is not None and s >= 0.6:
-                page = doc[pno]
+        L = _doc_lines(pdf, doc)
+        bef, aft = list(bef or []), list(aft or [])
+        below = True
+        if not missing:
+            s, j, span = locate(L, norm(needle or ""), bef, aft, hint)
+        elif bef:
+            s, j, span = locate(L, bef[0], bef[1:], aft, hint)
+        elif aft:
+            (s, j, span), below = locate(L, aft[0], [], aft[1:], hint), False
+        else:
+            s, j, span = locate(L, needle, [], [], hint)
+        page = box = None
+        if j is not None and s >= 0.6:
+            page = doc[L[j][2]]
+            r = L[j][3] if span == 1 else L[j][3] | L[j + 1][3]
+            pr = page.rect
+            if not missing:
                 box = fitz.Rect(r.x0 - 3, r.y0 - 2, r.x1 + 3, r.y1 + 2)
-                if missing:
-                    box = fitz.Rect(page.rect.x0 + 30, r.y1 + 1, page.rect.x1 - 30, r.y1 + 14)
+            elif below:
+                box = fitz.Rect(pr.x0 + 30, r.y1 + 1, pr.x1 - 30, r.y1 + 14)
+            else:
+                box = fitz.Rect(pr.x0 + 30, r.y0 - 14, pr.x1 - 30, r.y0 - 1)
         exact = box is not None
         if not exact:
             page = doc[min(doc.page_count - 1, max(0, int(hint * doc.page_count)))]
         pr = page.rect
         if exact:
             page.draw_rect(box, color=RED, width=1.6)
-            clip = fitz.Rect(pr.x0 + 14, max(pr.y0, box.y0 - 90), pr.x1 - 14, min(pr.y1, box.y1 + 90))
+            clip = fitz.Rect(pr.x0 + 14, max(pr.y0, box.y0 - 150), pr.x1 - 14, min(pr.y1, box.y1 + 150))
         else:
             clip = pr
         pix = page.get_pixmap(matrix=fitz.Matrix(2, 2) if exact else fitz.Matrix(1.3, 1.3), clip=clip)
@@ -847,19 +974,24 @@ def make_shots(diffs, stats, pdfs, outdir, log):
             g.update(rep=rep["case"], shot_err="没有安装 PyMuPDF，不能截图（pip install pymupdf）。请手动截：" + where)
             continue
         best = None
-        for o in order[:6]:
+        for oi, o in enumerate(order[:6]):
             st = by_file.get(o["file"], {"case": o["case"], "pdf_stem": ""})
-            po, pn = find_pdf(st, idx["old"]), find_pdf(st, idx["new"])
+            po = (Path(st["po"]) if st["po"] else None) if "po" in st else find_pdf(st, idx["old"])
+            pn = (Path(st["pn"]) if st["pn"] else None) if "pn" in st else find_pdf(st, idx["new"])
+            if st.get("same_pdf"):
+                pn = None      # 旧版、新版是同一份文件，两边截出来一样，没有意义
             if not (po or pn):
                 continue
-            hint = min(1.0, (o.get("r") or o.get("l") or 1) / max(1, st.get("rows") or 1))
+            hint = o.get("pos") if o.get("pos") is not None else min(1.0, (o.get("r") or o.get("l") or 1) / max(1, st.get("rows") or 1))
+            kind, cx = o.get("kind") or g["kind"], o.get("cx") or {}
             res = {}
-            for side, pdf, needle, missing in (("old", po, o["old"] or o.get("ctxo"), g["kind"] == "add"),
-                                               ("new", pn, o["new"] or o.get("ctx"), g["kind"] == "del")):
+            for side, pdf, needle, missing, bef, aft in (("old", po, o["old"] or o.get("ctxo"), kind == "add", cx.get("bo"), cx.get("ao")),
+                                                         ("new", pn, o["new"] or o.get("ctx"), kind == "del", cx.get("bn"), cx.get("an"))):
                 if not pdf:
                     continue
+                png = sd / (g["id"] + "_" + side + "_" + str(oi) + ".png")   # 每次尝试单独存，最后用得分最高的那次
                 try:
-                    res[side] = dict(shoot_side(pdf, needle, missing, sd / (g["id"] + "_" + side + ".png"), hint), pdf=pdf.name)
+                    res[side] = dict(shoot_side(pdf, needle, missing, png, hint, bef, aft), pdf=pdf.name, png=str(png))
                 except Exception as e:
                     res[side] = {"err": type(e).__name__ + " " + str(e)[:80]}
             ok_sides = [k for k in res if "page" in res[k]]
@@ -876,12 +1008,13 @@ def make_shots(diffs, stats, pdfs, outdir, log):
         for side, name in (("old", "旧版"), ("new", "新版")):
             r = res.get(side) or {}
             if "page" in r:
-                g["shot_" + side] = str(sd / (g["id"] + "_" + side + ".png"))
+                g["shot_" + side] = r["png"]
                 g[side + "_page"], g[side + "_pdf"] = r["page"], r["pdf"]
                 if r.get("note"):
                     notes.append(name + r["note"])
             else:
-                notes.append(name + ("截图出错：" + r["err"] if r.get("err") else "PDF 没找到"))
+                same = side == "new" and by_file.get(o["file"], {}).get("same_pdf")
+                notes.append(name + ("截图出错：" + r["err"] if r.get("err") else "没截：配到的新版 PDF 和旧版是同一份，请重新选新版文件夹" if same else "PDF 没找到"))
         g.update(rep=o["case"], shot_exact=all((res.get(k) or {}).get("exact") for k in ("old", "new")), shot_note="；".join(notes) or None)
     full = sum(1 for g in diffs if g.get("shot_exact"))
     log("截图：" + str(full) + " / " + str(len(diffs)) + " 个 Difference 新旧两边都精确定位" +
@@ -970,40 +1103,65 @@ def _side_cap(g, side):
     return name
 
 
-# ------------------------------------------------------------------ 交付文档：Word（每个 Difference：标题、Sample case、旧版 | 新版截图、说明）
+def same_cases(inc):
+    """所有 Difference 涉及的用例都一样（例如这次只比了一个 Case）：Sample case 每条都一样，只在开头写一次。"""
+    return bool(inc) and len({tuple(g["cases"]) for g in inc}) == 1 and bool(inc[0]["cases"])
+
+
+def _png_size(p):
+    b = Path(p).read_bytes()[16:24]
+    return int.from_bytes(b[:4], "big"), int.from_bytes(b[4:], "big")
+
+
+# ------------------------------------------------------------------ 交付文档：Word（横版，每个 Difference 一页：标题、Sample case、旧版 | 新版截图左右并排、说明）
 def write_docx(path, data, bid):
     from docx import Document
+    from docx.enum.section import WD_ORIENT
     from docx.shared import Cm, Pt, RGBColor
     inc = [g for g in data["diffs"] if g["include"]]
+    one = same_cases(inc)
     d = Document()
     st = d.styles["Normal"]
-    st.font.name, st.font.size = "Calibri", Pt(10.5)
+    st.font.name, st.font.size = "Calibri", Pt(9)
+    for name, size in (("Heading 1", 14), ("Heading 2", 11)):
+        d.styles[name].font.size = Pt(size)
     sec = d.sections[0]
-    sec.left_margin = sec.right_margin = Cm(1.6)
+    sec.orientation = WD_ORIENT.LANDSCAPE
+    sec.page_width, sec.page_height = Cm(29.7), Cm(21)
+    sec.left_margin = sec.right_margin = sec.top_margin = sec.bottom_margin = Cm(1.2)
+    W, H = 13.2, 14.5          # 横版 A4 可用宽 27.3 cm，左右各一张最宽 13.2 cm，最高 14.5 cm：截图加标题、说明正好一页
     d.core_properties.title = "Policy Schedule Comparison Result"
     d.core_properties.comments = "diffsum:" + bid
     d.add_heading("Policy Schedule Regression — Comparison Result", level=1)
-    m = d.add_paragraph(data["runs"] + " · " + str(len(data["stats"])) + " files compared · " + str(len(inc)) + " differences · " + data["at"])
-    m.runs[0].font.size, m.runs[0].font.color.rgb = Pt(9), RGBColor(0x80, 0x86, 0x90)
+    m = d.add_paragraph(data["runs"] + " · " + str(len(data["stats"])) + " files compared · " + str(len(inc)) + " differences" +
+                        (" · Sample case: " + cases_txt(inc[0]) if one else "") + " · " + data["at"])
+    m.runs[0].font.size, m.runs[0].font.color.rgb = Pt(8.5), RGBColor(0x80, 0x86, 0x90)
     if not inc:
         d.add_paragraph("No difference to report: all differences were filtered as noise or excluded.")
-    for g in inc:
-        d.add_heading("Difference " + str(g["no"]) + ": " + g["title"], level=2)
-        d.add_paragraph("Sample case : " + cases_txt(g))
+    for k, g in enumerate(inc):
+        h = d.add_heading("Difference " + str(g["no"]) + ": " + g["title"], level=2)
+        h.paragraph_format.page_break_before = k > 0
+        if not one:
+            d.add_paragraph("Sample case : " + cases_txt(g))
         t = d.add_table(rows=2, cols=2)
         t.style = "Table Grid"
+        t.autofit = False
         for j, side in enumerate(("old", "new")):
-            t.cell(0, j).text = _side_cap(g, side)
-            t.cell(0, j).paragraphs[0].runs[0].font.size = Pt(8.5)
+            for row in (0, 1):
+                t.cell(row, j).width = Cm(13.65)
+            r = t.cell(0, j).paragraphs[0].add_run(_side_cap(g, side))
+            r.bold, r.font.size, r.font.color.rgb = True, Pt(8), RGBColor(0x59, 0x60, 0x6B)
             cell = t.cell(1, j)
-            if g.get("shot_" + side) and Path(g["shot_" + side]).exists():
-                cell.paragraphs[0].add_run().add_picture(g["shot_" + side], width=Cm(8.6))
+            p = g.get("shot_" + side)
+            if p and Path(p).exists():
+                pw, ph = _png_size(p)
+                cell.paragraphs[0].add_run().add_picture(p, width=Cm(min(W, H * pw / max(1, ph))))
             else:
                 r = cell.paragraphs[0].add_run("［需手动截图：" + (g.get("shot_err") or g.get("shot_note") or "没有截图") + "］")
                 r.font.color.rgb, r.font.size = RGBColor(0xC4, 0x30, 0x2B), Pt(9)
         if g.get("shot_note") and (g.get("shot_old") or g.get("shot_new")):
             p = d.add_paragraph().add_run("（" + g["shot_note"] + "）")
-            p.font.size, p.font.color.rgb = Pt(8.5), RGBColor(0xB2, 0x6A, 0x00)
+            p.font.size, p.font.color.rgb = Pt(8), RGBColor(0xB2, 0x6A, 0x00)
         if g["desc"]:
             d.add_paragraph(g["desc"])
     d.save(str(path))
@@ -1014,14 +1172,17 @@ def write_xlsx(path, data, bid):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     inc = [g for g in data["diffs"] if g["include"]]
+    one = same_cases(inc)
     wb = Workbook()
     ws = wb.active
     ws.title = "Differences"
     wb.properties.keywords = "diffsum:" + bid
-    ws.append(["No.", "Difference", "Sample case", "Cases", "Description", "Old (baseline)", "New"])
+    head = ["No.", "Difference"] + ([] if one else ["Sample case", "Cases"]) + ["Description", "Old (baseline)", "New"]
+    cols = "ABCDEFG"[:len(head)]
+    ws.append(head)
     for c in ws[1]:
         c.font, c.fill = Font(bold=True), PatternFill("solid", fgColor="DDE7F5")
-    for k, w in zip("ABCDEFG", (6, 34, 26, 7, 44, 58, 58)):
+    for k, w in zip(cols, [6, 34] + ([] if one else [26, 7]) + [44, 58, 58]):
         ws.column_dimensions[k].width = w
     try:
         from openpyxl.drawing.image import Image as XImg
@@ -1031,11 +1192,12 @@ def write_xlsx(path, data, bid):
     if not inc:
         ws.append(["", "No difference to report"])
     for i, g in enumerate(inc, start=2):
-        ws.append([g["no"], g["title"], cases_txt(g), len(g["cases"]) or len(g["occ"]), g["desc"] + ("\n（" + g["shot_note"] + "）" if g.get("shot_note") else ""), "", ""])
+        ws.append([g["no"], g["title"]] + ([] if one else [cases_txt(g), len(g["cases"]) or len(g["occ"])]) +
+                  [g["desc"] + ("\n（" + g["shot_note"] + "）" if g.get("shot_note") else ""), "", ""])
         for c in ws[i]:
             c.alignment = Alignment(wrap_text=True, vertical="top")
         h = 48
-        for col, side in (("F", "old"), ("G", "new")):
+        for col, side in ((cols[-2], "old"), (cols[-1], "new")):
             p = g.get("shot_" + side)
             if p and Path(p).exists() and XImg:
                 im = XImg(p)
@@ -1130,7 +1292,7 @@ def render_html(data, bid):
             "stats": [_links(s, Path(data["outdir"])) for s in data["stats"]], "errors": data["errors"], "filtered": data["filtered"],
             "diffs": [dict({k: g.get(k) for k in ("id", "no", "kind", "cat", "head", "variants", "pairs", "title", "title_src", "desc", "include", "cases", "hits", "hold", "hnew",
                                                "mold", "mnew", "rep", "shot_err", "shot_note", "shot_exact", "old_page", "old_pdf", "new_page", "new_pdf", "merged")},
-                           occ=g["occ"][:300], img_old=_b64(g["shot_old"]) if g.get("shot_old") else "", img_new=_b64(g["shot_new"]) if g.get("shot_new") else "") for g in data["diffs"]]}
+                           occ=[{k: v for k, v in o.items() if k != "cx"} for o in g["occ"][:300]], img_old=_b64(g["shot_old"]) if g.get("shot_old") else "", img_new=_b64(g["shot_new"]) if g.get("shot_new") else "") for g in data["diffs"]]}
     js = json.dumps(slim, ensure_ascii=False).replace("</", "<\\/")
     return PAGE.replace("__BID__", bid).replace("__DATA__", js)
 
@@ -1227,12 +1389,15 @@ const G=id=>D.diffs.find(g=>g.id===id);
 const cases=g=>g.cases.length?g.cases.join(","):[...new Set(g.occ.map(o=>o.file))].join("、");
 function head(){
   const cnt={};D.filtered.forEach(f=>cnt[f.why]=(cnt[f.why]||0)+1);
+  const kept=D.stats.reduce((a,s)=>a+s.kept,0),mg=D.diffs.reduce((a,g)=>a+(g.merged||[]).length,0),out=D.diffs.length-INC.length;
   $("#meta").textContent=D.runs+" · 生成于 "+D.at;
   $("#stats").innerHTML=`<div class="st"><b>${D.stats.length}</b><span>对比文件</span><div class="sub">${new Set(D.stats.map(s=>s.case)).size} 个用例</div></div>
-   <div class="st"><b>${D.stats.reduce((a,s)=>a+s.raw,0)}</b><span>原始差异处</span></div>
+   <div class="st"><b>${D.stats.reduce((a,s)=>a+s.raw,0)}</b><span>原始差异处</span><div class="sub">= 再过滤 + 剩余变化</div></div>
    <div class="st"><b>${D.filtered.length}</b><span>再过滤</span><div class="sub">${Object.entries(cnt).map(([k,v])=>WHY[k]+" "+v).join(" · ")||"无"}</div></div>
-   <div class="st"><b>${INC.length}</b><span>Difference</span><div class="sub">已写进交付文档</div></div>`;
+   <div class="st"><b>${kept}</b><span>剩余变化（处）</span><div class="sub">同样的变化、同一字段合并成 ${D.diffs.length+mg} 个</div></div>
+   <div class="st"><b>${INC.length}</b><span>Difference</span><div class="sub">${[mg?"AI 又合并了 "+mg+" 个":"",out?out+" 个没放进交付":""].filter(Boolean).join(" · ")||"已写进交付文档"}</div></div>`;
   const w=[];if(D.errors.length)w.push("有 "+D.errors.length+" 个文件没读出来，见“文件”页");
+  const pw=D.stats.filter(s=>s.pdf_warn);if(pw.length)w.push(pw.length+" 个文件的 PDF 可能配错了（"+[...new Set(pw.map(s=>s.pdf_warn))].join("；")+"）：这些文件的位置偏移判断和截图不可靠，请重新运行并确认新旧 PDF 文件夹。见“文件”页");
   const ns=INC.filter(g=>!g.img_old&&!g.img_new).length,na=INC.filter(g=>(g.img_old||g.img_new)&&!g.shot_exact).length;
   if(ns)w.push(ns+" 个 Difference 没有截图（找不到新旧 PDF），详情里写了去哪截");
   if(na)w.push(na+" 个 Difference 有一边没精确定位（截了估算的整页或缺一边），请核对");
@@ -1305,7 +1470,8 @@ function filt(){
 }
 function files(){
   $("#v-files").innerHTML=(D.errors.length?`<div class="warn" style="margin:0 0 10px">${D.errors.map(esc).join("<br>")}</div>`:"")+
-  `<table class="t"><thead><tr><th>文件</th><th>用例</th><th>运行</th><th>原始差异</th><th>剩余变化</th><th>认出的姓名</th></tr></thead><tbody>${D.stats.map(s=>`<tr><td class="m">${esc(s.file)}</td><td class="m">${esc(s.case)}</td><td class="m">${esc(s.run)}</td><td class="m">${s.raw}</td><td class="m">${s.kept}</td><td class="m">${s.names}</td></tr>`).join("")}</tbody></table>`;
+  `<table class="t"><thead><tr><th>文件</th><th>用例</th><th>运行</th><th>原始差异</th><th>剩余变化</th><th>认出的姓名</th><th>配到的旧版 / 新版 PDF</th></tr></thead><tbody>${D.stats.map(s=>`<tr><td class="m">${esc(s.file)}</td><td class="m">${esc(s.case)}</td><td class="m">${esc(s.run)}</td><td class="m">${s.raw}</td><td class="m">${s.kept}</td><td class="m">${s.names}</td>
+   <td class="m">${s.po||s.pn?esc((s.po||"（没配上）").split(/[\\/]/).pop())+(s.fit_old!=null?" · 吻合 "+Math.round(s.fit_old*100)+"%":"")+"<br>"+esc((s.pn||"（没配上）").split(/[\\/]/).pop())+(s.fit_new!=null?" · 吻合 "+Math.round(s.fit_new*100)+"%":""):'<span class="hint">没选 PDF</span>'}${s.pdf_warn?`<br><span style="color:var(--bad)">${esc(s.pdf_warn)}</span>`:""}</td></tr>`).join("")}</tbody></table>`;
 }
 function render(){head();["list","src","filt","files"].forEach(k=>$("#v-"+k).classList.toggle("hide",k!==tab));if(tab==="list"){list();det()}if(tab==="src")src();if(tab==="filt")filt();if(tab==="files")files();if(tab!=="src")sjump=null}
 render();
@@ -1323,6 +1489,13 @@ def pipeline(files, root, outdir, note, dirs, log=out):
         raise UserError("一个对比文件都没读出来：" + "；".join(errors[:3]))
     chk = sum(1 for s in stats if s.get("pdf_checked"))
     log("PDF 复核：" + str(chk) + " / " + str(len(stats)) + " 个文件配上了新旧 PDF" + ("" if chk == len(stats) else "（没配上的不能判断位置偏移）"))
+    same = sum(1 for s in stats if s.get("same_pdf"))
+    if same:
+        log("⚠ " + str(same) + " 个文件的旧版和新版配到的是同一份 PDF（多半是两次选了同一个文件夹，或新版文件夹里放的是旧版的副本）。"
+            "这些文件没做 PDF 复核，也只截了旧版。请确认新版 PDF 文件夹后重新运行 start")
+    low = sum(1 for s in stats if s.get("pdf_warn") and not s.get("same_pdf"))
+    if low:
+        log("⚠ " + str(low) + " 个文件配到的 PDF 和对比页里的文字大多对不上，可能配错了文件，截图可能截错地方（页面“文件”页里能看到配的是哪份）")
     apply_mem(diffs, mem)
     make_shots(diffs, stats, pdfs, outdir, log)
     runs = sorted({s["run"] for s in stats})
@@ -1354,7 +1527,10 @@ def for_ai(data, outdir, log):
     p = outdir / ".diffsum" / "for_ai.json"
     write_json(p, js)
     log("")
-    log("共 " + str(len(data["diffs"])) + " 个 Difference（放进交付 " + str(sum(1 for g in data["diffs"] if g["include"])) + " 个），再过滤 " + str(len(data["filtered"])) + " 处；"
+    kept, mg = sum(s["kept"] for s in data["stats"]), sum(len(g.get("merged") or []) for g in data["diffs"])
+    log("原始差异 " + str(sum(s["raw"] for s in data["stats"])) + " 处 = 再过滤 " + str(len(data["filtered"])) + " 处 + 剩余 " + str(kept) + " 处；剩余的按“同样的变化、同一字段”合并成 "
+        + str(len(data["diffs"]) + mg) + " 个" + ("，AI 又合并了 " + str(mg) + " 个" if mg else ""))
+    log("共 " + str(len(data["diffs"])) + " 个 Difference（放进交付 " + str(sum(1 for g in data["diffs"] if g["include"])) + " 个），"
         + str(sum(1 for g in data["diffs"] if g["include"] and g["title_src"] not in ("AI", "人工"))) + " 个还没经过 AI 汇总")
     log("给 AI 的摘要：" + str(p))
 
@@ -1491,11 +1667,14 @@ def cmd_diag(a):
         str(sum(1 for g in data["diffs"] if g["kind"] == "del")) + "，改变 " + str(sum(1 for g in data["diffs"] if g["kind"] == "chg")))
     out("截图：新旧两边都精确定位 " + str(sum(1 for g in data["diffs"] if g.get("shot_exact"))) + " 个，缺图或待核对 " + str(sum(1 for g in data["diffs"] if not g.get("shot_exact"))) + " 个；原因：" +
         "；".join(sorted({(g.get("shot_note") or g.get("shot_err") or "").split("。请手动截")[0][:40] for g in data["diffs"] if not g.get("shot_exact")})))
-    out("PDF 复核：" + str(sum(1 for s in data["stats"] if s.get("pdf_checked"))) + " / " + str(len(data["stats"])) + " 个文件配上了新旧 PDF")
+    out("PDF 复核：" + str(sum(1 for s in data["stats"] if s.get("pdf_checked"))) + " / " + str(len(data["stats"])) + " 个文件配上了新旧 PDF；旧版新版是同一份 " +
+        str(sum(1 for s in data["stats"] if s.get("same_pdf"))) + " 个，可能配错 " + str(sum(1 for s in data["stats"] if s.get("pdf_warn") and not s.get("same_pdf"))) + " 个")
     out("Difference 类别：" + "，".join(CAT_NAME[k] + " " + str(sum(1 for g in data["diffs"] if g["cat"] == k)) for k in CAT_NAME))
-    out("每个文件（原始 / 剩余 / 认出姓名数）：")
+    pct = lambda v: "-" if v is None else str(round(v * 100)) + "%"
+    out("每个文件（原始 / 剩余 / 认出姓名数 / 旧版吻合 / 新版吻合）：")
     for s in data["stats"][:200]:
-        out("  case " + str(s["case"]) + " · " + str(s["raw"]) + " / " + str(s["kept"]) + " / " + str(s["names"]))
+        out("  case " + str(s["case"]) + " · " + str(s["raw"]) + " / " + str(s["kept"]) + " / " + str(s["names"]) + " / " + pct(s.get("fit_old")) + " / " + pct(s.get("fit_new")) +
+            (" · 同一份 PDF" if s.get("same_pdf") else ""))
     for e in data["errors"]:
         out("  读不出：" + re.sub(r"[^\s：（）]+\.html?", "<文件>", e)[:160])
 
@@ -1577,6 +1756,14 @@ def cmd_selftest(a):
     ok("AI 标题按变化内容带上", any(g["title"] == "Provision version is different" for g in d2))
     ok("恢复的过滤回到 Difference（且不被当成版本号）", len(d2) == 5 and len(f2) == len(filt) - 1 and sum(1 for g in d2 if g["cat"] == "ver") == 1, (len(d2), len(f2)))
     write_json(MEM_F, {})
+    # 编号这种短文字一处删、一处加：判为位置变化
+    sd0 = tmp / "Short"
+    sd0.mkdir()
+    sp = sd0 / "Case9_Short(different_after_ignore).html"
+    sp.write_text(difflib.HtmlDiff().make_file(fill[:3] + ["13"] + fill[3:6], fill[:1] + ["13"] + fill[1:6], "old", "new"), encoding="utf-8")
+    f9, l9, s9 = analyze_file(sp, "r", {}, cfg())
+    ok("编号“13”挪了位置被过滤，不算差异", not f9 and len(l9) == 2 and all(x["why"] == "mv" for x in l9), ([x["mold"] + "→" + x["mnew"] for x in f9], [x["why"] for x in l9]))
+    ok("一次只比一个 Case 时 Sample case 只写一次", same_cases([{"cases": [1]}, {"cases": [1]}]) and not same_cases([{"cases": [1]}, {"cases": [1, 2]}]))
     # 有 PyMuPDF：造新旧 PDF（新版文件名带 Base2_ 前缀），测 PDF 复核、截图；Case 2 故意不给 PDF
     try:
         import fitz  # noqa: F401
@@ -1609,6 +1796,7 @@ def cmd_selftest(a):
         with zipfile.ZipFile(outdir / "交付文档.docx") as z:
             doc = z.read("word/document.xml").decode("utf-8")
         ok("Word 里有旧版 / 新版两栏", "Old (baseline)" in doc and "New" in doc)
+        ok("Word 是横版，旧版、新版左右并排", "landscape" in doc and "<w:tbl>" in doc)
         ok("没有截图时 Word 里写明去哪截", "请手动截" in doc)
         if has_pdf:
             data = read_json(outdir / ".diffsum" / "data.json", {})
@@ -1622,6 +1810,25 @@ def cmd_selftest(a):
             ok("新版缺少的内容：旧版框原文，新版框“这里少了”", rd.get("shot_old") and rd.get("shot_new") and rd.get("shot_exact"), (rd.get("shot_err"), rd.get("shot_note")))
             pm2 = next(g for g in dd if "1,350.00" in g["mnew"])
             ok("没有 PDF 的写明用例、文件、行号和要找的文字", "Case 2" in (pm2.get("shot_err") or "") and "第 " in pm2["shot_err"] and "Premium Due" in pm2["shot_err"], pm2.get("shot_err"))
+            ok("Word 每个 Difference 另起一页", "pageBreakBefore" in doc)
+            # 新旧两次选了同一个文件夹：要认出来，不能拿旧版当新版去过滤
+            _, _, s3, _ = analyze_all(files, tmp / "Different", load_mem(), cfg(), {"old": pdf_index([po]), "new": pdf_index([po])})
+            ok("旧版、新版选了同一个文件夹会提示", all(s.get("same_pdf") and not s.get("pdf_checked") for s in s3 if s.get("po")), [(s["case"], s.get("same_pdf")) for s in s3])
+            # 新版文件夹里同时有旧版副本（同名）和真正的新版（保单号不同）：按内容配到真正的新版
+            mix = tmp / "mix"
+            mix.mkdir()
+            _fake_pdf(C[1][0], mix / (name(1) + ".pdf"))
+            _fake_pdf(C[1][1], mix / (name(1).replace("16133911", "16134034") + ".pdf"))
+            st1 = {"pdf_stem": name(1), "case": 1}
+            pp = pair_pdf(st1, pdf_index([mix]), _marked_lines(parse_diff_html(next(f for f in files if case_of(f) == 1))[0], "new"))
+            ok("同名的旧版副本不会被当成新版", pp[0] and "16134034" in pp[0].name, pp[0] and pp[0].name)
+            # 短文字“13”在保单号、别的行里也有：靠上下文定位到真正那一行
+            lp = tmp / "loc.pdf"
+            filler = ["Filler line number " + str(k) + " of the schedule text" for k in range(60)]
+            _fake_pdf(["Policy No 16133912 issued"] + filler + ["Schedule of Benefits", "13", "Room and Board limit per day"] + filler[:10], lp)
+            r1 = shoot_side(lp, "13", False, tmp / "l1.png", 0.5, ["Schedule of Benefits"], ["Room and Board limit per day"])
+            r2 = shoot_side(lp, None, True, tmp / "l2.png", 0.5, ["Schedule of Benefits", "Filler line number 59 of the schedule text"], ["Room and Board limit per day"])
+            ok("短文字靠上下文定位到同一处（第 2 页）", r1["page"] == 2 and r1["exact"] and r2["page"] == 2 and r2["exact"], (r1, r2))
         else:
             out("（没有安装 PyMuPDF，跳过 PDF 复核和截图测试）")
     except UserError as e:
