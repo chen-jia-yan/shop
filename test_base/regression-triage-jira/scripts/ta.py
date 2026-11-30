@@ -216,10 +216,78 @@ def api_paths(js):
     另外把已知接口 share/class/list 附近的路径字符串也列出来，同一组接口通常写在一起。"""
     bad = lambda p: re.search(r"\.(js|css|png|svg|jpg|gif|vue|less|scss|html?)$|^https?:|^\.\.?/|node_modules", p) or p.count("/") < 1
     out = [p for p in API_STR.findall(js) if not bad(p)]
-    for m in re.finditer(r"share/class/list|class/list", js):
-        seg = js[max(0, m.start() - 3000):m.end() + 3000]
+    for m in re.finditer(r"share/class/list|class/list|api/task/share", js):
+        seg = js[max(0, m.start() - 4000):m.end() + 4000]
         out += [p for p in STR_LIT.findall(seg) if "/" in p and re.match(r"^/?[\w\-{}$]+(/[\w\-{}$.]+)+/?$", p) and not bad(p)]
     return sorted(dict.fromkeys(out), key=lambda p: (not re.search(r"share", p, re.I), not re.search(r"api", p, re.I), p))
+
+
+# 只调用“读”的接口：路径里带这些词的一律不碰
+WRITE_WORD = re.compile(r"delete|remove|del/|update|save|add|create|edit|modify|refresh|run|exec|stop|start|retry|rerun|upload|import|export|send|batch|copy|move|sync|reset|clear|cancel|submit|approve|close", re.I)
+READ_WORD = re.compile(r"list|get|detail|info|log|query|page|tree|result|case|step|record|report", re.I)
+
+
+def _report_params(url):
+    """报告链接里的参数：logIdList 常被编码两次（%255B%2522…），解两次再按 JSON 读。"""
+    q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(url).query, keep_blank_values=True).items()}
+    for k, v in list(q.items()):
+        for _ in range(2):
+            if "%" in v:
+                v = urllib.parse.unquote(v)
+        try:
+            q[k] = json.loads(v) if v[:1] in "[{" else v
+        except ValueError:
+            q[k] = v
+    return q
+
+
+def _tap_try(I, url, apis, limit=24):
+    """TAP 这类分享报告：用链接里的参数，依次只读调用代码里找到的分享接口，看哪个返回用例列表。只输出结构。"""
+    q = _report_params(url)
+    if not q:
+        return
+    root = "{0.scheme}://{0.netloc}".format(urllib.parse.urlparse(url))
+    prefixes = [p.rstrip("/") + "/" for p in apis if re.match(r"^/?api/[\w/-]*share/?$", p)]
+    frags = [p.strip("/") for p in apis if not p.lstrip("/").startswith("api") and p.count("/") <= 3]
+    cands = [p for p in apis if p.lstrip("/").startswith("api") and "${" not in p and not p.endswith("/")]
+    cands += [pre + f for pre in prefixes for f in frags]
+    cands = [("/" + c.lstrip("/")) for c in dict.fromkeys(cands) if READ_WORD.search(c) and not WRITE_WORD.search(c.rsplit("/", 2)[-2] + "/" + c.rsplit("/", 1)[-1])]
+    cands.sort(key=lambda c: (not re.search(r"task/share", c), not re.search(r"case|method|log|result|detail", c, re.I), c))
+    body = {k: v for k, v in q.items() if v not in ("", None)}
+    hd = {"Content-Type": "application/json;charset=UTF-8", "Accept": "application/json"}
+    for k in ("saasId", "timezone"):
+        if q.get(k):
+            hd[k] = str(q[k])
+    print("  用链接里的参数（" + ", ".join(body) + "）只读调用 " + str(min(limit, len(cands))) + " 个接口（共找到 " + str(len(cands)) + " 个候选；不调用增删改、重跑这类接口）：")
+    for c in cands[:limit]:
+        for method in ("POST", "GET"):
+            try:
+                if method == "POST":
+                    data, ct, _ = I.fetch(root + c, timeout=20, method="POST", headers=hd, body=json.dumps(body))
+                else:
+                    data, ct, _ = I.fetch(root + c + "?" + urllib.parse.urlencode({k: (json.dumps(v) if isinstance(v, (list, dict)) else v) for k, v in body.items()}), timeout=20, headers=hd)
+            except ValueError as e:
+                res = str(e)[:40]
+                continue
+            res = None
+            break
+        if res is not None:
+            print("    " + c + "：" + res)
+            continue
+        try:
+            obj = json.loads(I.decode_text(data))
+        except ValueError:
+            print("    " + c + "（" + method + "）：返回的不是 JSON")
+            continue
+        arrs = sorted(I.find_arrays(obj), key=lambda a: -len(a["arr"]))
+        top = ("code=" + str(obj.get("code")) + " " if isinstance(obj, dict) and "code" in obj else "") + (str(obj.get("message") or obj.get("msg") or "")[:30] if isinstance(obj, dict) else "")
+        if not arrs:
+            print("    " + c + "（" + method + "）：" + top + "，没有列表")
+            continue
+        a = arrs[0]
+        rows = [I.flatten(x) for x in a["arr"]]
+        print("    " + c + "（" + method + "）：" + top + " 列表 " + a["path"] + " " + str(len(rows)) + " 条；字段 " + ", ".join(I.columns_of(rows)[:14]) +
+              ("  ← 像用例列表" if I.case_like(rows) else ""))
 
 
 def cmd_probe(a):
@@ -295,12 +363,13 @@ def cmd_probe(a):
                 # 和报告 / 分享页有关的按需加载文件
                 for ch in re.findall(r"""["'`]([\w./-]*?(?:[Ss]hare|[Rr]eport|[Cc]ase|[Ll]og)[\w.-]*\.(?:async|chunk)\.js)["'`]""", js):
                     todo.append(urllib.parse.urljoin(u, ch))
-            apis = sorted(dict.fromkeys(apis), key=lambda p: (not re.search(r"share", p, re.I), not re.search(r"api", p, re.I), p))
+            apis = sorted(dict.fromkeys(apis), key=lambda p: (not re.search(r"task/share", p, re.I), p.lstrip("/").startswith("api"), not re.search(r"share", p, re.I), p))
             print("  查看了 " + str(len(done)) + " 个页面代码文件")
             if apis:
-                print("  代码里像取报告数据的接口路径（" + str(len(apis)) + " 个，和“分享”有关的排前面，最多列 40 个）：")
+                print("  代码里像取报告数据的接口路径（" + str(len(apis)) + " 个；task/share 的、和拼在它后面的路径片段排前面，最多列 40 个）：")
                 for p in apis[:40]:
                     print("    " + p)
+                _tap_try(I, x, apis)
         try:
             p = I.parse_many([] if url else [(Path(x).name, data, final)], [x] if url else [])
         except ValueError as e:
