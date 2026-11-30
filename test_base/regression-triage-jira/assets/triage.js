@@ -20,7 +20,7 @@
   const ST = [["", "全部"], ["sus", "待复核"], ["check", "待人工核查"], ["manual", "人工已改"]];
   function filterCases(v, st) {
     const q = (v.q || "").toLowerCase(); st = st === undefined ? v.st : st;
-    return A.failed(v.run).filter(c => (!q || (c.id + " " + c.name + " " + c.error1 + " " + c.module).toLowerCase().includes(q)) && (!v.sig || c.sig === v.sig) &&
+    return A.failed(v.run).filter(c => (!q || (c.id + " " + c.name + " " + c.error1 + " " + c.module).toLowerCase().includes(q)) && (!v.sig || c.sig === v.sig) && (!v.sg || (c.shotGroup && c.shotGroup.id === v.sg)) &&
       (st === "sus" ? !c.override && c.auto.status === "suspected" : st === "check" ? needCheck(c) : st === "manual" ? !!c.override : true));
   }
   function checkCell(c) {
@@ -43,8 +43,18 @@
     let html = '<div class="card"><div class="form"><label class="fi"><span>批次</span>' + A.runSelect("fRun", v.run, true) + "</label>" +
       '<label class="fi"><span>搜索</span><input class="inp" id="fQ" placeholder="编号 / 名称 / 报错关键字" value="' + esc(v.q || "") + '"></label>' +
       '<div class="chips">' + ST.map(([k, n]) => '<button data-st="' + k + '" class="' + (v.st === k ? "on" : "") + '">' + n + " " + filterCases(v, k).length + "</button>").join("") + "</div>" +
-      '<span class="sp"></span><button class="btn sm" id="bAI">复制复核材料</button><a class="btn sm" href="/api/export/cases.csv' + (v.run ? "?run=" + v.run : "") + '" download>导出 CSV</a></div>' +
-      (v.sig ? '<div class="hint" style="margin-top:6px">只看同一原因：' + esc(list[0] ? causeName(list[0]) : "") + ' <a id="fSigX">显示全部</a></div>' : "") + "</div>";
+      '<span class="sp"></span><button class="btn sm" id="bAI">复制复核材料</button><a class="btn sm" href="/api/export/cases.csv' + (v.run ? "?run=" + v.run : "") + '" download>导出 CSV</a>' + (v.run && !A.SNAP ? '<a class="btn sm" href="/api/report.html?run=' + v.run + '" download title="一个 HTML 文件：就是这个页面，数据和截图都在里面，可以转发">下载分析报告</a>' : "") + '</div>' +
+      (v.sig ? '<div class="hint" style="margin-top:6px">只看同一原因：' + esc(list[0] ? causeName(list[0]) : "") + ' <a id="fSigX">显示全部</a></div>' : "") +
+      (v.sg ? '<div class="hint" style="margin-top:6px">只看截图现象相同的：' + esc(list[0] && list[0].shotGroup ? list[0].shotGroup.label : "") + ' <a id="fSgX">显示全部</a></div>' : "") + "</div>";
+    // 截图现象相同的用例（自动看图分组）：一起看、一起改分类
+    const sgs = {}; A.failed(v.run).forEach(c => { if (c.shotGroup) (sgs[c.shotGroup.id] = sgs[c.shotGroup.id] || []).push(c); });
+    const sgList = Object.values(sgs).sort((a, b) => b.length - a.length);
+    if (sgList.length && !v.sg) html += '<div class="card"><div class="card-h"><b>截图现象相同的用例</b><span class="hint">自动看图分组：同一个弹窗、同一种画面，通常是同一个原因，可以一起处理</span></div>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>截图现象</th><th>用例</th><th>现在的分类</th><th>操作</th></tr></thead><tbody>' +
+      sgList.slice(0, v.sgAll ? 99 : 6).map(cs => { const cats = {}; cs.forEach(c => { cats[c.final] = (cats[c.final] || 0) + 1; });
+        return '<tr><td class="basis">' + esc(cs[0].shotGroup.label) + '</td><td class="nw"><b>' + cs.length + '</b> <span class="hint">' + cs.slice(0, 4).map(c => esc(c.id)).join("、") + (cs.length > 4 ? " 等" : "") + "</span></td><td>" +
+          Object.entries(cats).map(([k, n]) => A.catTag(k) + (Object.keys(cats).length > 1 ? " " + n : "")).join(" ") + '</td><td class="ops nw"><a data-sgv="' + cs[0].shotGroup.id + '">只看这组</a><a data-sge="' + cs[0].shotGroup.id + '">整组改分类</a></td></tr>'; }).join("") +
+      "</tbody></table></div>" + (sgList.length > 6 && !v.sgAll ? '<div style="margin-top:4px"><a id="sgAll">显示全部 ' + sgList.length + " 组</a></div>" : "") + "</div>";
     html += '<div class="card">' + (v.sel.length ? '<div class="selbar"><b>已选 ' + v.sel.length + ' 条</b><button class="btn sm" id="bBatch">批量改分类</button><button class="btn sm" id="bRerun">加入重跑名单</button><button class="btn sm" id="bClr">清空选择</button></div>' : "") +
       '<div class="card-h"><b>失败 ' + list.length + " 条</b><span class=\"sp\"></span><a id=\"fAll\">" + (cats.length && cats.every(k => v.open.includes(k)) ? "全部收起" : "全部展开") + "</a></div>";
     if (!list.length) html += A.emptyBlock("没有符合条件的用例");
@@ -67,6 +77,10 @@
     const apply = () => { v.run = $("#fRun").value; v.q = $("#fQ").value.trim(); A.render(); };
     $("#fRun").onchange = apply; $("#fQ").onchange = apply;
     if ($("#fSigX")) $("#fSigX").onclick = () => { v.sig = ""; A.render(); };
+    if ($("#fSgX")) $("#fSgX").onclick = () => { v.sg = ""; A.render(); };
+    if ($("#sgAll")) $("#sgAll").onclick = () => { v.sgAll = true; A.render(); };
+    $$("[data-sgv]", root).forEach(a => a.onclick = () => { v.sg = a.dataset.sgv; v.sig = ""; v.st = ""; v.open = A.CAT_ORDER.slice(); A.render(); });
+    $$("[data-sge]", root).forEach(a => a.onclick = () => batchDialog((sgs[a.dataset.sge] || []).map(c => c.uid)));
     $$("[data-st]", root).forEach(b => b.onclick = () => { v.st = b.dataset.st; if (v.st) v.open = A.CAT_ORDER.slice(); A.render(); });
     if ($("#fAll")) $("#fAll").onclick = () => { v.open = cats.every(k => v.open.includes(k)) ? [] : cats.slice(); A.render(); };
     $$("tr.crow", root).forEach(tr => tr.onclick = () => { const k = tr.dataset.cat; v.open = v.open.includes(k) ? v.open.filter(x => x !== k) : v.open.concat(k); A.render(); });
@@ -154,7 +168,24 @@
     if (!files.length) return;
     e.preventDefault(); A.addImgs(pasteUid, files);
   });
-  const shotsHtml = (list, del, pre) => list.map((s, i) => '<div class="shot"><img src="' + s.src + '" alt="" data-big="' + s.src + '" title="' + esc(s.name) + '"><div class="hint">' + esc(s.name) + (del ? ' <a data-delshot="' + i + '" class="red">删除</a>' : "") + ' <a href="' + s.src + '" download="' + esc(s.name) + '">下载</a></div></div>').join("");
+  const shotsHtml = (list, del, which) => list.map((s, i) => '<div class="shot"><img src="' + s.src + '" alt="" data-big="' + s.src + '" title="' + esc(s.name) + '"><div class="hint">' + esc(s.name) + (del ? ' <a data-delshot="' + i + '" class="red">删除</a>' : "") + ' <a href="' + s.src + '" download="' + esc(s.name) + '">下载</a>' +
+    ' <a data-base="' + i + '" data-which="' + which + '" title="以后这个用例失败时，拿这张和失败截图对比">设为正常截图</a></div></div>').join("");
+  // 自动看图：失败截图（标出弹窗和变化的地方）+ 正常截图
+  const pct = (a, b) => (100 * a / b).toFixed(2) + "%";
+  function seenHtml(c) {
+    const s = c.seen;
+    if (!s) return c.shots.length ? '<div class="sec"><h5>自动看图</h5><p class="hint">' + (M.ocr ? "截图还没识别完，识别完会自动分析" : "这台电脑不能识别截图（需要 Windows），没有自动看图") + "</p></div>" : "";
+    const d = s.dialog, b = s.base || {}, shot = c.shots[s.shot] || c.shots[c.shots.length - 1];
+    const dShot = d ? c.shots[d.shot] || shot : null;
+    const box = d && dShot === shot ? '<i class="see-box" style="left:' + pct(d.box[0], d.W) + ";top:" + pct(d.box[1], d.H) + ";width:" + pct(d.box[2], d.W) + ";height:" + pct(d.box[3], d.H) + '"></i>' : "";
+    const cells = (b.cells || []).map(([x, y]) => '<i class="see-cell" style="left:' + pct(x, b.gw) + ";top:" + pct(y, b.gh) + ";width:" + pct(1, b.gw) + ";height:" + pct(1, b.gh) + '"></i>').join("");
+    const fig = (src, inner, cap) => '<figure class="see-f"><div class="see-img"><img src="' + src + '" data-big="' + src + '" alt="">' + inner + "</div><figcaption>" + cap + "</figcaption></figure>";
+    return '<div class="sec"><h5>自动看图 <span class="hint n">不用 AI：按截图上文字的位置和画面判断，可能有误</span></h5><div class="verdict info">' + esc(s.summary) +
+      (d && dShot !== shot ? '<div class="hint">弹窗在第 ' + (d.shot + 1) + " 张截图上</div>" : "") + "</div>" +
+      (shot ? '<div class="see2">' + fig(shot.src, box + cells, "失败截图" + (box ? "（红框：找到的弹窗）" : "") + (cells ? "（红色：和正常截图不一样的地方）" : "")) +
+        (b.src ? fig(b.src, "", esc(b.from || "正常") + "截图" + (b.sim != null ? " · 相似度 " + Math.round(b.sim * 100) + "%" : "") + (c.baseline ? ' · <a id="dBaseX">取消人工指定</a>' : ""))
+          : '<div class="see-none">没有正常截图可对比。<br>这个用例以后通过时的截图会自动用来对比；也可以在其他批次的截图上点“设为正常截图”。</div>') + "</div>" : "") + "</div>";
+  }
   function openCase(uid) {
     const c = S.byUid[uid]; if (!c) { A.closeDrawer(); return; }
     pasteUid = uid;
@@ -165,10 +196,11 @@
     let b = '<div class="sec"><h5>判断依据 ' + A.catTag(c.final) + A.statusTag(c) + '<span class="tag gray">' + esc(c.ruleName) + "</span>" + A.planTag(c) + "</h5>" +
       '<div class="verdict' + (sus && !c.override ? " sus" : "") + '"><div class="brief">' + esc(a.brief) + "</div><ul>" + a.why.map(w => "<li>" + esc(w) + "</li>").join("") + "</ul>" + (a.need.length ? "<b>下一步</b><ul>" + a.need.map(w => "<li>" + esc(w) + "</li>").join("") + "</ul>" : "") + '<div class="hint">重跑：' + esc(c.plan.why) + "</div></div></div>";
     if (c.override) b += '<div class="sec"><h5>人工结论 ' + A.catTag(c.override.cat) + '</h5><div class="verdict">' + esc(c.override.reason) + '<div class="hint">' + esc(c.override.at || "") + "；规则原本判为 " + M.CATS[a.cat].name + "</div></div></div>";
-    b += '<div class="sec"><h5>截图' + (c.shots2.length ? "（第 1 次）" : "") + '</h5><div class="shots">' + shotsHtml(c.shots, true) +
+    b += '<div class="sec"><h5>截图' + (c.shots2.length ? "（第 1 次）" : "") + '</h5><div class="shots">' + shotsHtml(c.shots, true, "shots") +
       '<label class="shot add"><input type="file" accept="image/*" multiple id="dShotF" hidden><span>＋ 选择图片<br><small>或 Ctrl+V</small></span></label></div>' +
       (!c.shots.length && c.screenshot ? '<p class="hint">报告里的截图路径：' + esc(c.screenshot) + "</p>" : "") +
-      (c.shots2.length ? '<h5 style="margin-top:8px">截图（第 2 次）</h5><div class="shots">' + shotsHtml(c.shots2, false) + "</div>" : "") + "</div>";
+      (c.shots2.length ? '<h5 style="margin-top:8px">截图（第 2 次）</h5><div class="shots">' + shotsHtml(c.shots2, false, "shots2") + "</div>" : "") + "</div>";
+    b += seenHtml(c);
     if (kind) b += '<div class="sec"><h5>人工核查：' + esc(kind.name) + '</h5><div class="verdict sus"><div>' + esc(kind.what) + '</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px"><select class="sel" id="dData"><option value="">未核查</option>' + Object.entries(kind.options).map(([k, op]) => '<option value="' + k + '"' + (c.dataCheck === k ? " selected" : "") + ">" + esc(op[0]) + " → " + M.CATS[op[1]].name + "</option>").join("") + '</select><input class="inp" id="dNote" placeholder="查了什么、谁查的" value="' + esc(c.dataNote || "") + '"></div><button class="btn sm pri" id="dSave" style="margin-top:6px">保存核查结果</button></div></div>';
     // 证据：完整日志、截图识别文字默认收起
     const evBody = e => e.kind === "shot" && e.src ? '<img class="evimg" src="' + e.src + '" data-big="' + e.src + '" alt="">' : "<pre>" + A.highlight(e.text, hits) + "</pre>";
@@ -189,6 +221,10 @@
     $("#dOver").onclick = () => batchDialog([uid]);
     $("#dShotF").onchange = e => A.addImgs(uid, Array.from(e.target.files));
     $$("[data-delshot]").forEach(x => x.onclick = () => A.act("/api/shots/del", { uid, idx: +x.dataset.delshot }, "已删除"));
+    $$("[data-base]").forEach(x => x.onclick = () => A.act("/api/baseline", { uid, which: x.dataset.which, idx: +x.dataset.base }, "已设为用例 " + c.id + " 的正常截图，失败截图会拿它对比"));
+    if ($("#dBaseX")) $("#dBaseX").onclick = () => A.act("/api/baseline", { uid, clear: true }, "已取消，改用这个用例通过时的截图对比");
+    if (c.shotGroup) $("#dSig").insertAdjacentHTML("afterend", '；<a id="dSg">截图现象相同 ' + c.shotGroup.n + " 条</a>");
+    if ($("#dSg")) $("#dSg").onclick = () => { A.closeDrawer(); A.go("triage", { sg: c.shotGroup.id, sig: "", st: "", run: c.run, open: A.CAT_ORDER.slice() }); };
     $$("[data-big]").forEach(img => img.onclick = () => { A.dialog("截图", '<img src="' + img.dataset.big + '" style="max-width:100%">', [{ t: "关闭" }]); $("#dlg").style.width = "90vw"; });
     if ($("#dSave")) $("#dSave").onclick = () => save({ dataCheck: $("#dData").value || null, dataNote: $("#dNote").value.trim() }, "核查结果已保存");
     if ($("#dRerun")) $("#dRerun").onchange = e => setRerun(c, e.target.value);

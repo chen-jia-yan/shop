@@ -2,9 +2,13 @@
 window.APP = (function () {
   const S = { runs: [], cases: [], drafts: [], rules: {}, custom: [], changelog: [], corrections: [], jira: {}, jiraLog: [], settings: {}, ocr: {}, view: {} };
   const M = {};  // 分类、重跑建议、规则名称等（来自 Python）
+  // 分析报告（ta.py report 生成的单个 HTML 文件）：数据和截图都在文件里，只能查看，不连本机服务
+  const SNAP = window.TA_SNAPSHOT || null;
+  const RO = "这是分析报告，只能查看。要修改，请点右上角“在助手中打开”（先双击桌面的“测试分析助手”），或在终端里告诉 AI 要改什么";
 
   /* ---------- 本机服务 ---------- */
   async function api(path, body) {
+    if (SNAP) throw new Error(RO);
     let r;
     try { r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-TA": "1" }, body: JSON.stringify(body || {}) }); }
     catch (e) { throw new Error("测试分析助手已退出，请双击桌面的“测试分析助手”重新打开"); }
@@ -14,7 +18,7 @@ window.APP = (function () {
   }
   async function refresh(noRender) {
     let st;
-    try { st = await (await fetch("/api/state", { cache: "no-store" })).json(); }
+    try { st = SNAP ? JSON.parse(JSON.stringify(SNAP.state)) : await (await fetch("/api/state", { cache: "no-store" })).json(); }
     catch (e) { toast("测试分析助手已退出，请双击桌面的“测试分析助手”重新打开", true); return; }
     const view = S.view;
     Object.keys(M).forEach(k => delete M[k]); Object.assign(M, st.meta); delete st.meta;
@@ -36,7 +40,7 @@ window.APP = (function () {
   function pollOcr() {
     const bar = $("#ocrBar");
     if (bar) bar.textContent = S.ocr.running ? "⟳ " + (S.ocr.msg || "正在识别截图文字…") : "";
-    if (!S.ocr.running || ocrTimer) return;
+    if (SNAP || !S.ocr.running || ocrTimer) return;
     ocrTimer = setTimeout(async () => {
       ocrTimer = null;
       const o = await (await fetch("/api/ocr", { cache: "no-store" })).json().catch(() => ({}));
@@ -128,7 +132,7 @@ window.APP = (function () {
     { id: "jira", name: "Jira 提报", crumb: "缺陷提报 / Jira 提报", badge: () => S.drafts.filter(d => d.status === "draft").length },
     { grp: "设置" },
     { id: "config", name: "配置", crumb: "设置 / 配置", badge: () => S.corrections.filter(x => !x.test.ok).length },
-  ];
+  ].filter(m => !(SNAP && m.id === "import"));
   const ALIAS = { rerun: ["triage", "rerun"], dispatch: ["triage", "dispatch"], rules: ["config", "rules"], custom: ["config", "custom"], corrections: ["config", "corrections"], changelog: ["config", "changelog"] };
   const SUBS = {}, PAGES = {}, hist = [];
   let open = ["home"], cur = "home";
@@ -197,6 +201,11 @@ window.APP = (function () {
 
   async function init() {
     $("#mask").onclick = closeDrawer; $("#drwX").onclick = closeDrawer; $("#dlgX").onclick = closeDialog;
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") closeDrawer();
+      if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); if (drawerOpen()) closeDrawer(); else back(); }
+    });
+    if (SNAP) return initSnapshot();
     // 告诉本机服务页面还开着；页面全关掉 30 分钟后服务自动退出
     const offline = msg => { if (!$(".offline")) document.body.insertAdjacentHTML("beforeend", '<div class="offline"><div>' + msg + "</div></div>"); };
     const ping = () => fetch("/api/ping", { cache: "no-store" }).then(r => { if (r.ok) { const o = $(".offline"); if (o) { o.remove(); refresh(); } } })
@@ -205,15 +214,26 @@ window.APP = (function () {
     document.addEventListener("visibilitychange", () => { if (!document.hidden) ping(); });
     $("#quitBtn").onclick = () => dialog("退出助手", "关闭本机服务？数据都已保存，下次打开还在。" + (S.ocr.running ? "<br><b>截图文字还在识别，退出后下次打开会接着识别。</b>" : ""),
       [{ t: "取消" }, { t: "退出", pri: true, fn: async () => { await api("/api/quit").catch(() => {}); offline("已退出，可以关闭这个页面"); } }]);
-    document.addEventListener("keydown", e => {
-      if (e.key === "Escape") closeDrawer();
-      if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); if (drawerOpen()) closeDrawer(); else back(); }
-    });
     await refresh(true);
     if (S.settings.seenRules === undefined) await api("/api/settings", { key: "seenRules", value: S.changelog.length }).then(() => { S.settings.seenRules = S.changelog.length; }).catch(() => {});
     render();
   }
+  // 分析报告：标明只能查看；导出 CSV 用文件里带的数据；其他要连服务的操作给出提示
+  async function initSnapshot() {
+    const live = "http://127.0.0.1:" + (SNAP.port || 8765) + "/";
+    $("#quitBtn").remove();
+    $(".head .right").innerHTML = '<span class="snap">分析报告 · ' + esc(SNAP.run) + " · 生成于 " + esc(SNAP.at) + ' · 只能查看</span><a class="btn sm" href="' + live + '" target="_blank" title="要先双击桌面的“测试分析助手”启动；在助手里可以改分类、重跑、提 Jira">在助手中打开</a>';
+    document.addEventListener("click", e => {
+      const a = e.target.closest && e.target.closest('a[href^="/api/"], a[href^="/files/"]');
+      if (!a) return;
+      e.preventDefault();
+      if (a.getAttribute("href").indexOf("/api/export/cases.csv") === 0) download("失败分诊_" + SNAP.run + ".csv", SNAP.csv, "text/csv;charset=utf-8");
+      else toast(RO, true);
+    }, true);
+    await refresh(true);
+    render();
+  }
 
-  return { S, M, api, refresh, act, fileData, fileText, esc, $, $$, highlight, toast, copy, copyRich, showText, download, fetchDownload, now, runName, catTag, statusTag, planTag, caseLabel,
+  return { S, M, SNAP, api, refresh, act, fileData, fileText, esc, $, $$, highlight, toast, copy, copyRich, showText, download, fetchDownload, now, runName, catTag, statusTag, planTag, caseLabel,
     emptyBlock, failed, lastRun, runSelect, catOptions, who, bindGo, noData, dialog, closeDialog, drawer, closeDrawer, drawerOpen, go, back, render, PAGES, composite, init };
 })();

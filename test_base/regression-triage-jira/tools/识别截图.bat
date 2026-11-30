@@ -165,6 +165,39 @@ function JS([string]$s) {
   [void]$sb.Append('"')
   return $sb.ToString()
 }
+# ---------- 画面特征（判断白屏/黑屏、和正常截图对比用）：缩成 64×36 后统计 ----------
+$pxOk = $true
+try { Add-Type -AssemblyName System.Drawing } catch { $pxOk = $false }
+$inv = [Globalization.CultureInfo]::InvariantCulture
+function Px([string]$path) {
+  if (-not $pxOk) { return '' }
+  $src = $null; $bm = $null
+  try {
+    $src = [System.Drawing.Image]::FromFile($path)
+    $bm = New-Object System.Drawing.Bitmap 64, 36
+    $g = [System.Drawing.Graphics]::FromImage($bm)
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBilinear
+    $g.DrawImage($src, 0, 0, 64, 36)
+    $g.Dispose()
+    $cells = New-Object 'double[]' 576
+    $hist = @{}; $sum = 0.0; $sq = 0.0
+    for ($y = 0; $y -lt 36; $y++) {
+      for ($x = 0; $x -lt 64; $x++) {
+        $c = $bm.GetPixel($x, $y)
+        $l = 0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B
+        $sum += $l; $sq += $l * $l
+        $k = (($c.R -shr 5) * 64) + (($c.G -shr 5) * 8) + ($c.B -shr 5)
+        $hist[$k] = 1 + [int]$hist[$k]
+        $cells[([math]::Floor($y / 2) * 32) + [math]::Floor($x / 2)] += $l / 4
+      }
+    }
+    $mean = $sum / 2304
+    $std = [math]::Sqrt([math]::Max(0, $sq / 2304 - $mean * $mean))
+    $dom = (($hist.Values | Measure-Object -Maximum).Maximum) / 2304
+    $hex = -join ($cells | ForEach-Object { '{0:x}' -f [int][math]::Min(15, [math]::Floor($_ / 16)) })
+    return ',"px":{"g":"' + $hex + '","gw":32,"gh":18,"mean":' + ([math]::Round($mean, 1)).ToString($inv) + ',"std":' + ([math]::Round($std, 1)).ToString($inv) + ',"dom":' + ([math]::Round($dom, 3)).ToString($inv) + '}'
+  } catch { return '' } finally { if ($bm) { $bm.Dispose() }; if ($src) { $src.Dispose() } }
+}
 $parts = New-Object System.Collections.ArrayList
 $i = 0; $okN = 0
 foreach ($im in $imgs) {
@@ -196,7 +229,7 @@ foreach ($im in $imgs) {
       if ($lineJ.Count -gt $lineN) { $lineN = $lineJ.Count }
       $langJ += '{"lang":' + (JS $e.tag) + ',"lines":[' + ($lineJ -join ',') + ']}'
     }
-    [void]$parts.Add($head + ',"w":' + $bmp.PixelWidth + ',"h":' + $bmp.PixelHeight + ',"langs":[' + ($langJ -join ',') + ']}')
+    [void]$parts.Add($head + ',"w":' + $bmp.PixelWidth + ',"h":' + $bmp.PixelHeight + (Px $im.path) + ',"langs":[' + ($langJ -join ',') + ']}')
     $okN++
     Write-Host ('  [' + $i + '/' + $imgs.Count + '] ' + $im.name + '：' + $lineN + ' 行文字')
   } catch {
@@ -210,7 +243,7 @@ Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 $first = Get-Item -LiteralPath $paths[0]
 $dir = if ($first.PSIsContainer) { $first.FullName } else { $first.DirectoryName }
 $target = if ($env:TA_OCR_OUT) { $env:TA_OCR_OUT } else { Join-Path $dir '截图识别结果.ocr.json' }
-$json = '{"tool":"ta-ocr","v":1,"created":' + (JS (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) + ',"engine":"Windows.Media.Ocr","langs":[' + ((@($engines | ForEach-Object { JS $_.tag })) -join ',') + '],"source":[' + ((@($paths | ForEach-Object { JS ([IO.Path]::GetFileName($_)) })) -join ',') + '],"images":[' + ($parts -join ",`n") + ']}'
+$json = '{"tool":"ta-ocr","v":2,"created":' + (JS (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) + ',"engine":"Windows.Media.Ocr","langs":[' + ((@($engines | ForEach-Object { JS $_.tag })) -join ',') + '],"source":[' + ((@($paths | ForEach-Object { JS ([IO.Path]::GetFileName($_)) })) -join ',') + '],"images":[' + ($parts -join ",`n") + ']}'
 try { [IO.File]::WriteAllText($target, $json, (New-Object System.Text.UTF8Encoding($false))) }
 catch {
   $target = Join-Path ([Environment]::GetFolderPath('Desktop')) '截图识别结果.ocr.json'

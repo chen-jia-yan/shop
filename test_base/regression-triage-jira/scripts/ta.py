@@ -2,13 +2,14 @@
 
     python scripts/ta.py open                      打开页面（本机服务，只监听 127.0.0.1；已开着时直接打开页面）；--bg 后台启动后立即返回
     python scripts/ta.py shortcut                  在桌面创建快捷方式（双击打开，不出现命令行窗口）
-    python scripts/ta.py analyze 报告.mhtml [...]   导入执行结果、识别截图文字、分析，打印结果
+    python scripts/ta.py analyze 报告链接或文件 [...]   导入执行结果（链接会连截图一起取）、识别截图文字、分析，打印结果
           --name 批次名 --plan 测试计划 --device 设备 --env 环境；--rerun-of <批次编号> 导入重跑结果
     python scripts/ta.py list                      已导入的批次
     python scripts/ta.py show [批次编号] [--json]   失败用例的分析结果（--json 给 AI 或其他程序读取）
     python scripts/ta.py shots [批次编号] [--all]   要看截图的用例、当前判断、截图完整路径（JSON，给 AI 看图用）
     python scripts/ta.py record ai.json            AI 写入看图结果（obs）和判断（ai），写完重新分析，打印前后变化
     python scripts/ta.py export [批次编号] --out 失败分诊.csv
+    python scripts/ta.py report [批次编号] [--out 文件] [--open]   生成分析报告：一个 HTML 文件，就是助手页面（数据和截图都在里面），双击打开、可转发
     python scripts/ta.py ocr [--import 结果.ocr.json]   识别还没识别的截图 / 导入手动识别的结果
     python scripts/ta.py check                     改规则或代码后运行：规则写法、纠错样本、基准样本
 """
@@ -136,7 +137,7 @@ def cmd_analyze(a):
     info = {"name": a.name or "", "plan": a.plan or "", "device": a.device or "", "env": a.env or ""}
     if a.rerun_of:
         info.update(mode="rerun", rerunOf=a.rerun_of)
-    res = st.import_paths([Path(p) for p in a.files], info)
+    res = st.import_paths(list(a.files), info)
     print(res["msg"])
     print(st.ocr_sync())
     if not a.rerun_of:
@@ -185,6 +186,15 @@ def cmd_export(a):
     print("已导出", out)
 
 
+def cmd_report(a):
+    st = T.Store(auto_ocr=False)
+    r = _run(st, a.run)
+    p = st.write_report(r["id"], a.out, _running(8765) or 8765)
+    print("分析报告：" + str(p.resolve()))
+    if a.open:
+        webbrowser.open(p.resolve().as_uri())
+
+
 def _need_look(c):
     """规则没能确认、需要看截图或 AI 补充判断的用例。"""
     a = c["auto"]
@@ -203,7 +213,8 @@ def cmd_shots(a):
         out.append({"uid": c["uid"], "case_id": c["id"], "name": c.get("name"), "category": c["final"], "status": c["auto"]["status"],
                     "rule": E.rule_name(c), "brief": c["auto"]["brief"], "error": (c.get("error") or c.get("stack") or "")[:600],
                     "screenshots": files, "screenshot_in_report": c.get("screenshot") if not files else None,
-                    "obs": c.get("obs"), "ai": c.get("ai"), "ocr_text": (c.get("ocrText") or "")[:600] or None})
+                    "obs": c.get("obs"), "ai": c.get("ai"), "ocr_text": (c.get("ocrText") or "")[:600] or None,
+                    "auto_look": (c.get("seen") or {}).get("summary")})
     print(json.dumps({"run": r["id"], "n": len(out), "obs_kinds": E.OBS_KINDS, "categories": {k: v["name"] for k, v in E.CATS.items()}, "cases": out},
                      ensure_ascii=False, indent=1))
 
@@ -339,6 +350,10 @@ def main():
     p = sp.add_parser("export")
     p.add_argument("run", nargs="?")
     p.add_argument("--out")
+    p = sp.add_parser("report")
+    p.add_argument("run", nargs="?")
+    p.add_argument("--out")
+    p.add_argument("--open", action="store_true", help="生成后用浏览器打开")
     p = sp.add_parser("shots")
     p.add_argument("run", nargs="?")
     p.add_argument("--all", action="store_true", help="包括规则已确认的用例")
@@ -349,7 +364,7 @@ def main():
     sp.add_parser("check")
     a = ap.parse_args()
     fn = {"open": cmd_open, "shortcut": cmd_shortcut, "analyze": cmd_analyze, "list": cmd_list, "show": cmd_show, "export": cmd_export,
-          "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "check": cmd_check}.get(a.cmd or "open")
+          "report": cmd_report, "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "check": cmd_check}.get(a.cmd or "open")
     if not a.cmd:
         a.port, a.no_browser, a.keep, a.bg = 8765, False, False, False
     try:

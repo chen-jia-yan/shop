@@ -327,9 +327,13 @@ def evidence_of(c):
     else:
         add("shot", "截图（路径）", c.get("screenshot"))
     o = c.get("obs") or {}
-    if o.get("kind") or o.get("text"):
+    if o.get("by") == "自动":
+        add("obs", "截图自动分析（不用 AI，按文字位置和画面判断，可能有误）", o.get("summary") or o.get("text"))
+    elif o.get("kind") or o.get("text"):
         add("obs", "截图观察（AI 看图）" if o.get("by") == "AI" else "截图观察（人工记录）", (OBS_KINDS.get(o.get("kind"), "") if o.get("kind") else "") +
             (("；" if o.get("kind") else "") + "截图中的文字：" + o["text"] if o.get("text") else ""))
+    if (c.get("seen") or {}).get("summary") and o.get("by") != "自动":
+        add("see", "截图自动分析（不用 AI，可能有误）", c["seen"]["summary"])
     if c.get("ocrText"):
         add("ocr", "截图文字（自动识别，可能有误）", c["ocrText"])
     if c.get("rerun"):
@@ -671,8 +675,11 @@ def validate_custom(items) -> list[str]:
 
 
 def classify(c, ctx, rules, custom=None):
-    r = _classify(c, ctx, rules, custom)
     o = c.get("obs") or {}
+    seen = c.get("seen") or {}
+    if not (o.get("kind") or o.get("text")) and (seen.get("kind") or seen.get("text")):
+        return _classify_seen(c, ctx, rules, custom, seen)
+    r = _classify(c, ctx, rules, custom)
     # AI 看图写的截图观察：结论因它而变时一律“待复核”，要人打开截图确认
     if o.get("by") == "AI" and (o.get("kind") or o.get("text")):
         r0 = _classify(dict(c, obs=None), ctx, rules, custom)
@@ -680,6 +687,28 @@ def classify(c, ctx, rules, custom=None):
             r.update(status="suspected", why=r["why"] + ["截图观察是 AI 看图写的（" + _s(ev_id(r["ev"], "obs")) + "）；不看截图时判断为：" + RULE_NAMES.get(r0["rule"], r0["rule"])],
                      need=r["need"] + ["打开截图核对 AI 的描述，无误后点“确认 / 改分类”"])
     return r
+
+
+def _classify_seen(c, ctx, rules, custom, seen):
+    """没有人工 / AI 的截图观察时，用自动看图（ta_shot）的结果当作截图观察再判一次。
+    截图证据明确（文字来自找到的弹窗本身，或锁屏 / 黑屏画面）、规则给出确认结论、且和日志不矛盾 → 直接确定；其余“待复核”。"""
+    r0 = _classify(c, ctx, rules, custom)
+    obs = {"kind": seen.get("kind"), "text": seen.get("text"), "by": "自动", "summary": seen.get("summary"), "sim": (seen.get("base") or {}).get("sim")}
+    r1 = _classify(dict(c, obs=obs), ctx, rules, custom)
+    if (r1["cat"], r1["rule"]) == (r0["cat"], r0["rule"]):
+        return r0
+    id_o, was = ev_id(r1["ev"], "obs"), RULE_NAMES.get(r0["rule"], r0.get("ruleName") or r0["rule"])
+    if r0["status"] == "confirmed" and r0["cat"] != "NEEDS_HUMAN":
+        r0["why"] = r0["why"] + ["自动看图提示可能是另一种情况：" + RULE_NAMES.get(r1["rule"], r1.get("ruleName") or r1["rule"]) + "（" + _s(ev_id(r0["ev"], "see")) + "）。日志证据已能确认，保持原判断；如截图与日志矛盾请人工确认"]
+        return r0
+    r1["seen"], r1["flags"] = True, r1["flags"] + ["自动看图"]
+    if seen.get("strong") and r1["status"] == "confirmed":
+        src = "截图里找到了弹窗，文字取自弹窗本身" if seen.get("kind") == "popup" else "截图是锁屏 / 黑屏画面"
+        r1["why"] = r1["why"] + ["依据自动看图（" + _s(id_o) + "）：" + src + "，和日志不矛盾，直接确定。只看日志时判断为：" + was]
+    else:
+        r1.update(status="suspected", ocr=True, why=r1["why"] + ["这个判断用到了自动看图的结果（" + _s(id_o) + "），可能有误；只看日志时判断为：" + was],
+                  need=["打开截图核对自动看图的结果；无误后点“确认 / 改分类”"] + r1["need"])
+    return r1
 
 
 def _classify(c, ctx, rules, custom=None):
@@ -715,6 +744,11 @@ def _classify(c, ctx, rules, custom=None):
 
     T = "“" + re.sub(r"\s+", " ", o["text"])[:60] + "”" if o.get("text") else ""
     k = o["kind"]
+    if o.get("by") == "自动" and k == "normal":
+        return setr("SCRIPT_ISSUE", "suspected", "SHOT-SAME", "自动对比：失败截图和这个用例的正常截图基本一致（相似度 " + str(int(round((o.get("sim") or 0) * 100))) + "%），没有弹窗、没有新出现的文字，页面看起来正常",
+                    ["对照截图核对脚本的定位条件（窗口标题、控件名称、序号）；如果是业务结果不对（例如金额），请改为疑似产品缺陷"])
+    if o.get("by") == "自动" and k == "blank":
+        return setr("ENVIRONMENT", "suspected", "SHOT-BLANK", "自动看图：截图上页面没有显示出内容（白屏、纯色或一直在加载）", ["先重跑：重跑通过 → 环境偶发；重跑仍是空白 → 改为疑似产品缺陷，手工打开同一页面确认能否重现"])
     if k == "normal":
         return setr("SCRIPT_ISSUE", "confirmed", "OBS-OK", "人工看截图：页面正常，要操作的控件就在屏幕上，说明页面和环境没有问题，是脚本没有找到或没有操作到它", ["对照截图核对脚本的定位条件（窗口标题、控件名称、序号），改好后重跑验证"])
     if k == "popup":
@@ -735,7 +769,8 @@ def _classify(c, ctx, rules, custom=None):
 RERUN_GO = {"DSK-NF": "找不到窗口可能是前一步偶发没生效，重跑一次可区分偶发和必现", "SCR1": "找不到元素可能是页面加载慢，重跑一次可区分偶发和定位失效",
             "DSK-VIS": "控件不可见可能是页面没切换完，重跑一次确认", "SYS-EMPTY": "弹窗可能是偶发，重跑一次看是否再出现", "POP1-未知": "对话框可能是偶发，重跑一次确认",
             "POP3": "遮挡多为偶发弹框，重跑一次确认", "POP3-弱": "遮挡多为偶发，重跑一次确认", "AST1": "断言不一致先重跑一次排除偶发；仍失败再提单",
-            "OBS-OTHER": "上一步操作没生效，可能是偶发，重跑一次确认", "OBS-BLANK": "页面没显示出来，先重跑一次排除偶发，仍失败再提单", "OBS-POP": "弹窗多为偶发，重跑一次确认"}
+            "OBS-OTHER": "上一步操作没生效，可能是偶发，重跑一次确认", "OBS-BLANK": "页面没显示出来，先重跑一次排除偶发，仍失败再提单", "OBS-POP": "弹窗多为偶发，重跑一次确认",
+            "SHOT-BLANK": "截图上页面没显示出来，先重跑一次排除环境偶发"}
 
 
 def rerun_plan(c):
@@ -868,7 +903,8 @@ def classify_all(cases, rules, custom=None):
     cross_case(base, rules)
     for c in cases:
         if c.get("failed"):
-            c["auto"]["brief"] = brief(c) + ("（依据截图识别的文字，待确认）" if c["auto"].get("ocr") else "")
+            a = c["auto"]
+            c["auto"]["brief"] = brief(c) + (("（依据自动看图" + ("，待确认）" if a.get("ocr") else "）")) if a.get("seen") else "（依据截图识别的文字，待确认）" if a.get("ocr") else "") * (not c.get("override") and not c.get("aiUsed"))
             c["plan"] = rerun_plan(c)
     return cases
 
@@ -884,6 +920,7 @@ RULE_NAMES = {
     "SCR1": "找不到元素或超时", "SCR2": "定位写法错误", "SCR3": "测试代码错误", "AST1": "断言值不一致", "AST2": "断言失败无数值", "NONE": "无规则命中",
     "OBS-OK": "截图：页面正常", "OBS-POP": "截图：有弹窗", "OBS-POPN": "截图：干扰弹窗", "OBS-POPU": "截图：未知弹窗", "OBS-BLANK": "截图：页面异常",
     "OBS-OTHER": "截图：停在别处", "OBS-DIS": "截图：控件灰色", "OBS-DESK": "截图：桌面不可用",
+    "SHOT-SAME": "自动看图：和正常截图一致", "SHOT-BLANK": "自动看图：页面没显示",
 }
 
 
@@ -955,6 +992,8 @@ def brief(c):
         "OBS-OTHER": lambda: "截图中停在别的窗口/页面，上一步没生效 → 先重跑确认",
         "OBS-DIS": lambda: "截图中控件是灰色不可用 → 需判断是数据、步骤还是系统问题",
         "OBS-DESK": lambda: "截图是锁屏/黑屏/断开画面 → 执行机桌面不可用，环境问题",
+        "SHOT-SAME": lambda: "截图和这个用例的正常截图基本一致，没有弹窗 → 页面正常，疑似脚本没找到控件",
+        "SHOT-BLANK": lambda: "截图上页面没有显示出内容 → 疑似环境偶发，先重跑",
     }
     s = custom_b or (B[a["rule"]]() if a["rule"] in B else (a["why"][0] if a["why"] else ""))
     if a.get("phase") == "verify":

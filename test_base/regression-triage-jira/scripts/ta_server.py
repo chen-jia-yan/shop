@@ -31,7 +31,7 @@ def routes(st: T.Store):
     """POST 接口：路径 → 处理函数(请求 JSON) → 返回 JSON。"""
     by = lambda b: str(b.get("by") or st.settings.get("reviewer") or "")
     return {
-        "/api/parse": lambda b: st.parse([(f["name"], _b64(f["data"])) for f in b.get("files") or []] or [("粘贴内容" + (".html" if b.get("html") else ""), b.get("text", "").encode("utf-8"))]),
+        "/api/parse": lambda b: st.parse([(f["name"], _b64(f["data"])) for f in b.get("files") or []] or ([] if b.get("urls") else [("粘贴内容" + (".html" if b.get("html") else ""), b.get("text", "").encode("utf-8"))]), b.get("urls") or []),
         "/api/parse/preview": lambda b: st.preview(b["token"], int(b.get("table", 0)), b.get("map") or {}),
         "/api/import": lambda b: st.do_import(b["token"], int(b.get("table", 0)), b.get("map") or {}, b.get("info") or {}),
         "/api/run/delete": lambda b: st.delete_run(b["run"]),
@@ -39,6 +39,7 @@ def routes(st: T.Store):
         "/api/shots/add": lambda b: {"n": st.add_shots(b["uid"], b.get("items") or [], b.get("which") or "shots")},
         "/api/shots/del": lambda b: st.del_shots(b["uid"], b.get("idx"), b.get("which") or "shots"),
         "/api/shots/match": lambda b: st.match_shots(b["run"], b.get("items") or []),
+        "/api/baseline": lambda b: st.set_baseline(b["uid"], b.get("which") or "shots", int(b.get("idx") or 0), bool(b.get("clear"))),
         "/api/ocr/run": lambda b: st.ocr_async() or {"ocr": st.ocr_state},
         "/api/ocr/import": lambda b: {"n": st.import_ocr_doc(json.loads(_b64(b["data"]).decode("utf-8-sig")))},
         "/api/rules/save": lambda b: st.save_rules(b.get("rules") or {}, by(b), b.get("note", "")),
@@ -111,6 +112,11 @@ def make_handler(st: T.Store, port: int):
                     rid = (q.get("run") or [None])[0]
                     return self._send(200, st.cases_csv(rid).encode("utf-8"), "text/csv; charset=utf-8",
                                       {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote("失败分诊.csv")})
+                if p == "/api/report.html":
+                    rid = (q.get("run") or [""])[0]
+                    name = "测试分析报告_" + T.safe_name((st.run_of(rid) or {}).get("name") or rid, 60) + ".html"
+                    return self._send(200, st.report_html(rid, port).encode("utf-8"), "text/html; charset=utf-8",
+                                      {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(name)})
                 if p == "/api/rules/file":
                     return self._send(200, st.rules_file.read_bytes(), "application/json; charset=utf-8", {"Content-Disposition": "attachment; filename=rules.json"})
                 if p.startswith("/files/"):

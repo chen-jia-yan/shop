@@ -102,7 +102,7 @@
   function overview(root, v) {
     if (!S.runs.length) {
       root.innerHTML = '<div class="card"><div class="card-h"><b>开始使用</b></div><div class="flow">' +
-        '<div class="step"><h6><span class="n you">1</span>导入执行结果</h6><p>报告网页（.mhtml / .html）、JSON、CSV、JUnit、Allure，或粘贴表格。截图文字自动识别。</p></div>' +
+        '<div class="step"><h6><span class="n you">1</span>导入执行结果</h6><p>粘贴报告链接（截图一起取），或拖入报告网页、JSON、CSV、JUnit、Allure，或粘贴表格。截图文字自动识别。</p></div>' +
         '<div class="step"><h6><span class="n auto">2</span>分析根本原因</h6><p>每条失败用例给出分类、判断依据和重跑建议。</p></div>' +
         '<div class="step"><h6><span class="n you">3</span>复核、重跑、分派、提 Jira</h6><p>在“失败分诊”和“Jira 提报”里完成。</p></div></div>' +
         '<div style="margin-top:10px"><button class="btn pri" data-go="import">去导入数据</button></div></div>';
@@ -160,7 +160,8 @@
       '<label class="fi"><span>导入类型</span><select class="sel" id="iMode"><option value="new">新的执行结果</option><option value="rerun"' + (v.info.mode === "rerun" ? " selected" : "") + (S.runs.length ? "" : " disabled") + ">重跑结果（更新已有批次）</option></select></label>" +
       (v.info.mode === "rerun" ? '<label class="fi"><span>原批次</span>' + A.runSelect("iRerunOf", v.info.rerunOf || A.lastRun()) + "</label>" : "") +
       inp("iName", "批次名称", v.info.name, "默认用文件名") + inp("iPlan", "测试计划", v.info.plan, "TestPlan000015") + inp("iDevice", "执行设备", v.info.device, "RGT_AVD_11") + inp("iEnv", "测试环境", v.info.env, "U401 / SIT") + "</div>" +
-      '<div class="imp2"><div class="drop" id="drop"><b>拖入文件，或 <a id="pick">选择文件</a></b><span class="hint">报告网页（.mhtml / .html）、JSON、CSV、JUnit XML、Allure；可以多选</span><input type="file" id="file" multiple accept=".json,.csv,.tsv,.txt,.xml,.html,.htm,.mhtml,.mht" style="display:none"></div>' +
+      '<div class="urlrow"><input class="inp" id="rUrl" placeholder="粘贴测试报告链接（推荐：报告里的截图会一起取到）；多个链接用空格隔开"><button class="btn sm pri" id="rUrlGo">读取报告</button></div>' +
+      '<div class="imp2"><div class="drop" id="drop"><b>拖入文件，或 <a id="pick">选择文件</a></b><span class="hint">报告网页（另存时选“网页，仅 HTML”，不要选单个文件 .mhtml，否则截图会丢）、JSON、CSV、JUnit XML、Allure；可以多选</span><input type="file" id="file" multiple accept=".json,.csv,.tsv,.txt,.xml,.html,.htm,.mhtml,.mht" style="display:none"></div>' +
       '<div><textarea class="ta" id="paste" rows="4" placeholder="或粘贴：Excel / 报告页面上复制的表格（含表头），或接口返回的 JSON"></textarea><div style="margin-top:6px;display:flex;gap:6px"><button class="btn sm pri" id="pasteGo">解析粘贴内容</button><button class="btn sm" id="pasteClr">清空</button></div></div></div></div>';
     if (v.parsed) html += mapCard(v);
     html += shotCard(v);
@@ -183,6 +184,14 @@
     };
     $("#pasteGo").onclick = () => { const t = $("#paste").value.trim(); if (!t) { A.toast("请先粘贴内容", true); return; } keep(); parse(v, { text: t }, "粘贴内容"); };
     $("#pasteClr").onclick = () => { $("#paste").value = ""; };
+    const goUrl = () => {
+      const us = $("#rUrl").value.split(/\s+/).filter(u => /^https?:\/\//i.test(u));
+      if (!us.length) { A.toast("请粘贴以 http:// 或 https:// 开头的报告链接", true); return; }
+      keep(); A.toast("正在读取报告和截图…");
+      parse(v, { urls: us }, decodeURIComponent(us[0].split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop() || "报告"));
+    };
+    $("#rUrlGo").onclick = goUrl;
+    $("#rUrl").onkeydown = e => { if (e.key === "Enter") goUrl(); };
     if (v.parsed) bindMap(root, v);
     bindShotCard(root, v);
     if (S.runs.length) bindRunTable(root);
@@ -204,6 +213,7 @@
     try {
       const p = await A.api("/api/parse", body);
       if (p.errors.length) A.toast("有 " + p.errors.length + " 个文件无法解析：" + p.errors[0], true);
+      else if ((p.notes || []).length) A.toast(p.notes.join("；"), /丢|没有|不到|失败/.test(p.notes.join("")));
       v.parsed = p; v.table = 0; v.map = p.map;
       if (!v.info.name) v.info.name = String(first || "").replace(/\.[^.]+$/, "");
       await preview(v);

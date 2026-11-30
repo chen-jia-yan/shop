@@ -4,7 +4,8 @@
 文件位置（都在本机）：
     workspace/runs/<批次>/run.json   批次信息和用例（原始字段 + 人工记录）
     workspace/runs/<批次>/shots/     截图
-    workspace/ocr.json              截图文字识别结果（按图片内容 sha256）
+    workspace/ocr.json              截图文字识别结果和画面特征（按图片内容 sha256）
+    workspace/baselines.json        人工指定的正常截图（按用例编号；没指定时用这个用例通过时的截图）
     workspace/drafts.json           Jira 草稿；workspace/jira_log.json 提交记录；workspace/settings.json 个人设置
     config/rules.json               判断规则 + 自定义规则 + 修改记录（团队共用）
     config/corrections.json         纠错样本（团队共用）
@@ -21,12 +22,14 @@ import shutil
 import threading
 import time
 from datetime import datetime
+from html import escape as html_escape
 from pathlib import Path
 
 import ta_engine as E
 import ta_import as I
 import ta_jira as J
 import ta_ocr
+import ta_shot
 
 ROOT = E.ROOT
 CORR_FILE = ROOT / "config" / "corrections.json"
@@ -92,6 +95,7 @@ class Store:
             self.drafts = read_json(self.ws / "drafts.json", [])
             self.jira_log = read_json(self.ws / "jira_log.json", [])
             self.settings = read_json(self.ws / "settings.json", {})
+            self.baselines = read_json(self.ws / "baselines.json", {})
             self.ocr_idx = ta_ocr.load_index(self.ws / "ocr.json")
             self.load_rules()
             self._view = None
@@ -143,6 +147,7 @@ class Store:
             if self._view is not None:
                 return self._view
             cases = []
+            bases = self._baselines()
             for r in self.runs:
                 for s in r["cases"]:
                     c = E.make_case(copy.deepcopy(s), self.rules)
@@ -152,8 +157,10 @@ class Store:
                         t = E.ocr_text([self.ocr_idx.get(x.get("sha")) for x in s.get("shots") or [] if not (self.ocr_idx.get(x.get("sha")) or {}).get("error")])
                         if t:
                             c["ocrText"] = t
+                        self._see(c, bases.get(str(c["id"])))
                     cases.append(c)
             E.classify_all(cases, self.rules, self.custom)
+            ta_shot.groups(cases)
             self._view = cases
             self._by_uid = {c["uid"]: c for c in cases}
             return cases
@@ -162,15 +169,63 @@ class Store:
         self.analyzed()
         return self._by_uid.get(uid)
 
+    # ------------------------------------------------------------ 自动看图（不用 AI，见 ta_shot）
+    def _baselines(self) -> dict:
+        """每个用例编号的正常截图：人工指定的优先，其次是最近一次通过（或重跑通过）时的截图。{用例编号: (批次, 截图, 来源)}"""
+        out = {}
+        for r in self.runs:
+            for s in r["cases"]:
+                if not s.get("failed") and s.get("shots"):
+                    out[str(s["id"])] = (r["id"], s["shots"][-1], "通过时的")
+                elif s.get("rerun") == "pass" and s.get("shots2"):
+                    out[str(s["id"])] = (r["id"], s["shots2"][-1], "重跑通过时的")
+        for k, b in (self.baselines or {}).items():
+            if self.run_of(b.get("run")) and (self.ws / "runs" / b["run"] / "shots" / b.get("file", "")).is_file():
+                out[k] = (b["run"], b, "人工指定的正常")
+        return out
+
+    def _see(self, c, base):
+        idx = self.ocr_idx
+        ok = lambda x: idx.get(x.get("sha")) and not idx[x["sha"]].get("error")
+        shots = [(idx[x["sha"]], idx[x["sha"]].get("px"), {"i": i, "src": x["src"], "name": x.get("name")}) for i, x in enumerate(c["shots"]) if ok(x)]
+        b = None
+        if base and ok(base[1]) and base[1].get("sha") not in {x.get("sha") for x in c["shots"]}:
+            e = idx[base[1]["sha"]]
+            b = (e, e.get("px"), {"src": "/files/" + base[0] + "/" + base[1]["file"], "name": base[1].get("name"), "from": base[2]})
+        seen = ta_shot.observe(shots, b, self.rules)
+        if seen:
+            c["seen"] = seen
+
+    def set_baseline(self, uid, which="shots", idx=0, clear=False) -> dict:
+        """把某张截图设为这个用例编号的正常截图（以后失败时拿来对比）；clear 取消人工指定。"""
+        with self.lock:
+            s = self.stored(uid)
+            if not s:
+                raise UserError("找不到用例")
+            k = str(s["id"])
+            if clear:
+                self.baselines.pop(k, None)
+            else:
+                lst = s.get(which) or []
+                if not 0 <= int(idx) < len(lst):
+                    raise UserError("没有这张截图")
+                x = lst[int(idx)]
+                self.baselines[k] = {"run": s["run"], "file": x["file"], "sha": x.get("sha"), "name": x.get("name"), "at": now()}
+            write_json(self.ws / "baselines.json", self.baselines, 1)
+            self._view = None
+        return {"ok": True}
+
     # ------------------------------------------------------------ 导入
-    def parse(self, files: list[tuple[str, bytes]]) -> dict:
-        p = I.parse_many(files)
+    def parse(self, files: list, urls=()) -> dict:
+        """files：(文件名, 内容[, 所在文件夹或网址])；urls：报告链接，直接去取，报告里引用的截图一起取。"""
+        urls = [u.strip() for u in (urls or []) if u and u.strip()]
+        p = I.parse_many(files, urls)
         if not p["tables"]:
             raise UserError("没有读到任何数据行" + ("：" + p["errors"][0] if p["errors"] else ""))
-        tok = hashlib.sha1((str(time.time()) + str(len(files))).encode()).hexdigest()[:12]
+        tok = hashlib.sha1((str(time.time()) + str(len(files) + len(urls))).encode()).hexdigest()[:12]
         with self.lock:
             self.parsed = {tok: p}  # 只保留最近一次
-        return {"token": tok, "kind": p["kind"], "files": p["files"], "errors": p["errors"], "images": len(p["images"]),
+        return {"token": tok, "kind": p["kind"], "files": p["files"], "errors": p["errors"], "notes": p.get("notes", []), "images": len(p["images"]),
                 "tables": [{"path": (t.get("file", "") + " · " if len(p["files"]) > 1 and t.get("file") else "") + t["path"], "cols": I.columns_of(t["rows"]), "nrows": len(t["rows"])} for t in p["tables"]],
                 "map": I.guess_mapping(I.columns_of(p["tables"][0]["rows"]), self.settings.get("mapping"))}
 
@@ -237,7 +292,10 @@ class Store:
                         s["shots"], s["screenshot"] = self._attach(rid, c["uid"], c["id"], c["screenshot"], images)
                         nshot += 1 if s["shots"] else 0
                     else:
-                        s["screenshot"] = "; ".join(x.strip() for x in c["screenshot"].split(";") if x.strip() and not x.strip().startswith("img#"))
+                        # 通过的用例也保存截图：以后这个用例失败时，拿来和失败截图对比
+                        s["shots"], s["screenshot"] = self._attach(rid, c["uid"], c["id"], c["screenshot"], images)
+                        if not s["shots"]:
+                            s.pop("shots")
                     stored.append(s)
                 r = {"id": rid, "name": info.get("name") or (p["files"][0].rsplit(".", 1)[0] if p["files"] else "批次" + str(len(self.runs) + 1)),
                      "plan": info.get("plan", ""), "device": info.get("device", ""), "env": info.get("env", ""),
@@ -291,9 +349,13 @@ class Store:
         self.save_run(r)
         return {"run": r["id"], "rerun": True, "msg": "已匹配 " + str(hit) + " 条重跑结果：通过 " + str(npass) + " 条，仍失败且同一问题 " + str(same) + " 条，仍失败但报错不同 " + str(diff) + " 条"}
 
-    def import_paths(self, paths: list[Path], info: dict) -> dict:
-        """命令行导入：自动猜字段对应，猜不出必需字段时报错。"""
-        p = self.parse([(Path(x).name, Path(x).read_bytes()) for x in paths])
+    def import_paths(self, paths: list, info: dict) -> dict:
+        """命令行导入：文件或报告链接（http/https）都可以。自动猜字段对应，猜不出必需字段时报错。"""
+        urls = [str(x) for x in paths if re.match(r"https?://", str(x), re.I)]
+        files = [(Path(x).name, Path(x).read_bytes(), str(Path(x).resolve().parent)) for x in paths if str(x) not in urls]
+        p = self.parse(files, urls)
+        for n in p["notes"]:
+            print("  " + n)
         miss = [f["name"] for f in I.FIELDS if f.get("req") and not p["map"].get(f["key"])]
         if miss:
             raise UserError("认不出这些字段：" + "、".join(miss) + "。请用页面导入，手动对应一次（之后会记住）。可用的列：" + "、".join(p["tables"][0]["cols"][:30]))
@@ -390,8 +452,8 @@ class Store:
 
     # ------------------------------------------------------------ 截图文字识别（后台）
     def ocr_files(self):
-        return [self.ws / "runs" / r["id"] / "shots" / x["file"] for r in self.runs for c in r["cases"] if c.get("failed")
-                for k in ("shots", "shots2") for x in c.get(k) or [] if x.get("sha") not in self.ocr_idx]
+        return [self.ws / "runs" / r["id"] / "shots" / x["file"] for r in self.runs for c in r["cases"]
+                for k in ("shots", "shots2") for x in c.get(k) or [] if ta_ocr.stale(self.ocr_idx, x.get("sha"))]
 
     def ocr_async(self):
         if not self.auto_ocr:
@@ -791,6 +853,11 @@ class Store:
                 v["auto"] = {k: a.get(k) for k in ("cat", "status", "rule", "why", "need", "hits", "flags", "brief", "checkKind", "reason", "phase", "ocr", "custom")}
                 v["auto"]["ev"] = [{k: e.get(k) for k in ("id", "kind", "label", "text", "src", "derived")} for e in a["ev"]]
                 v["final"], v["plan"], v["ruleName"], v["aiUsed"] = c["final"], c["plan"], E.rule_name(c), c.get("aiUsed")
+                v["auto"]["seen"] = a.get("seen")
+                if c.get("seen"):
+                    v["seen"] = {k: x for k, x in c["seen"].items() if k != "fp"}
+                v["shotGroup"] = c.get("shotGroup")
+                v["baseline"] = (self.baselines.get(str(c["id"])) or {}).get("at")
             out.append(v)
         return out
 
@@ -810,6 +877,58 @@ class Store:
                 "drafts": [self.draft_view(d) for d in self.drafts], "jira": cfg, "jiraLog": self.jira_log[-100:],
                 "settings": self.settings, "ocr": dict(self.ocr_state),
             }
+
+    # ------------------------------------------------------------ 分析报告（单个 HTML 文件）
+    def report_html(self, rid, port=8765) -> str:
+        """一个批次的分析报告：就是助手页面本身，数据和截图都放进这一个文件，双击就能打开，可以转发。
+        报告只能查看；要改分类、重跑、提 Jira，在助手里操作（报告右上角可以直接打开助手）。"""
+        r = self.run_of(rid)
+        if not r:
+            raise UserError("没有批次 " + str(rid))
+        st = json.loads(json.dumps(self.state(), ensure_ascii=False))
+        st["runs"] = [x for x in st["runs"] if x["id"] == rid]
+        st["cases"] = [c for c in st["cases"] if c.get("run") == rid]
+        st["drafts"] = [d for d in st["drafts"] if d.get("run") == rid]
+        st["jiraLog"], st["ocr"] = [], {}
+        st["settings"] = {"seenRules": len(st["changelog"]), "reviewer": self.settings.get("reviewer", "")}
+        cache = {}
+
+        def inline(src):
+            m = re.fullmatch(r"/files/(R\d+)/([\w.\-]+)", src or "")
+            if not m:
+                return src
+            if src not in cache:
+                f = self.ws / "runs" / m.group(1) / "shots" / m.group(2)
+                mime = next((k for k, v in IMG_EXT.items() if v == f.suffix.lower()), "image/png")
+                cache[src] = "data:" + mime + ";base64," + base64.b64encode(f.read_bytes()).decode() if f.is_file() else ""
+            return cache[src]
+        for c in st["cases"]:
+            for k in ("shots", "shots2"):
+                for x in c.get(k) or []:
+                    x["src"] = inline(x["src"])
+            for e in (c.get("auto") or {}).get("ev") or []:
+                if e.get("src"):
+                    e["src"] = inline(e["src"])
+            if (c.get("seen") or {}).get("base"):
+                c["seen"]["base"]["src"] = inline(c["seen"]["base"].get("src"))
+        snap = {"state": st, "at": now(), "run": r["name"], "csv": self.cases_csv(rid), "port": port}
+        js = lambda s: s.replace("</", "<\\/")
+        page = (ROOT / "assets" / "index.html").read_text(encoding="utf-8")
+        page = page.replace('<link rel="stylesheet" href="app.css">', "<style>\n" + (ROOT / "assets" / "app.css").read_text(encoding="utf-8") + "\n</style>")
+        page = page.replace("<title>测试分析助手</title>", "<title>测试分析报告 · " + html_escape(r["name"]) + "</title>")
+        page = page.replace('<script src="core.js"></script>', "<script>window.TA_SNAPSHOT = " + js(json.dumps(snap, ensure_ascii=False)) + ";</script>\n" + '<script src="core.js"></script>')
+        for name in re.findall(r'<script src="([\w.]+\.js)"></script>', page):
+            page = page.replace('<script src="' + name + '"></script>', "<script>\n" + js((ROOT / "assets" / name).read_text(encoding="utf-8")) + "\n</script>")
+        return page
+
+    def write_report(self, rid, out=None, port=8765) -> Path:
+        r = self.run_of(rid)
+        p = Path(out) if out else self.ws / "reports" / safe_name(r["name"] if r else rid, 60) / "测试分析报告.html"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(self.report_html(rid, port), encoding="utf-8")
+        tmp.replace(p)
+        return p
 
     def cases_csv(self, rid=None) -> str:
         rows = [["批次", "用例编号", "名称", "第几次", "分类", "判定", "规则", "判断依据", "处理方", "重跑建议", "重跑结果", "截图观察", "核查结果", "人工改判原因"]]

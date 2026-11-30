@@ -45,6 +45,12 @@ def save_index(path: Path, idx: dict) -> None:
     tmp.replace(path)
 
 
+def stale(idx: dict, h) -> bool:
+    """还没识别过，或是旧版工具识别的（没有画面特征），要（重新）识别。"""
+    e = idx.get(h)
+    return e is None or (not e.get("error") and e.get("v", 1) < 2)
+
+
 def merge_result(idx: dict, doc: dict) -> int:
     """把 .ocr.json（bat 生成的）并入索引，返回新增张数。"""
     if not isinstance(doc, dict) or doc.get("tool") != "ta-ocr":
@@ -56,7 +62,7 @@ def merge_result(idx: dict, doc: dict) -> int:
             continue
         if h not in idx or idx[h].get("error"):
             n += 1
-        idx[h] = {k: im[k] for k in ("langs", "w", "h", "error") if k in im}
+        idx[h] = dict({k: im[k] for k in ("langs", "w", "h", "px", "error") if k in im}, v=doc.get("v", 1))
     return n
 
 
@@ -73,7 +79,7 @@ def run(files: list[Path], idx_path: Path, log=print) -> dict:
             h = hashlib.sha256(f.read_bytes()).hexdigest()
         except OSError:
             continue
-        if h not in idx:
+        if stale(idx, h):
             todo.append(f)
     if not todo:
         return {"ok": True, "new": 0, "msg": "截图都已识别过"}

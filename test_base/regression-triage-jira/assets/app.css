@@ -404,3 +404,17 @@ table.rt tr.off td { opacity: .5; }
 .kw.del { background: #fef0f0; border-color: #fde2e2; color: #c45656; text-decoration: line-through; }
 .kw.hit { outline: 2px solid #ffd666; }
 @media print { .rt-wrap { max-height: none; overflow: visible; } table.rt tr.rg td { position: static; } }
+.urlrow { display: flex; gap: 6px; margin-bottom: 8px; }
+.urlrow .inp { flex: 1; min-width: 0; }
+
+/* ---------- 自动看图 ---------- */
+.see2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.see-f { margin: 0; border: 1px solid var(--line-2); border-radius: 3px; padding: 3px; background: #fff; }
+.see-img { position: relative; line-height: 0; }
+.see-img img { width: 100%; cursor: zoom-in; }
+.see-box { position: absolute; border: 2px solid var(--err); border-radius: 2px; pointer-events: none; }
+.see-cell { position: absolute; background: rgba(245, 108, 108, .22); pointer-events: none; }
+.see-f figcaption { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.see-none { border: 1px dashed var(--line); border-radius: 3px; color: var(--muted); padding: 10px; display: flex; align-items: center; line-height: 1.6; }
+.head .snap { color: var(--ink-2); }
+.head .right .btn { margin-left: 8px; }

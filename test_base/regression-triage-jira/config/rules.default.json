@@ -40,6 +40,9 @@
     "test_code_paths": ["tests/", "testcases/", "test_", "pages/", "test_case", "system_view", "base_view"],
     "assertion_exceptions": ["AssertionError", "AssertionFailedError", "ComparisonFailure"],
     "expected_actual": ["re:expected[^\\n]{0,80}(actual|but (was|got)|but found)", "re:assert .+ == .+", "re:期望.{0,40}实际", "re:预期.{0,40}实际"],
-    "fail_words": ["failed", "fail", "failure", "error", "broken", "失败", "错误", "不通过", "未通过", "异常"]
+    "fail_words": ["failed", "fail", "failure", "error", "broken", "失败", "错误", "不通过", "未通过", "异常"],
+    "shot_buttons": ["OK", "Cancel", "Yes", "No", "Close", "Retry", "Ignore", "Abort", "Continue", "Apply", "Confirm", "确定", "取消", "确认", "是", "否", "关闭", "重试", "忽略", "继续", "確定", "確認", "關閉"],
+    "shot_loading_marks": ["loading", "please wait", "processing", "加载中", "正在加载", "请稍候", "請稍候", "載入中"],
+    "shot_lock_marks": ["This computer is locked", "Press Ctrl+Alt+Delete", "Ctrl + Alt + Delete", "re:remote desktop .{0,40}(disconnect|ended)", "session has been disconnected", "远程桌面连接已断开", "按 Ctrl+Alt+Delete"]
   }
 }

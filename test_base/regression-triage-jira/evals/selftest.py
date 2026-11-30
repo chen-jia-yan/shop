@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -21,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import ta_engine as E  # noqa: E402
 import ta_import as I  # noqa: E402
 import ta_jira as J  # noqa: E402
+import ta_shot as S  # noqa: E402
 import ta_store as T  # noqa: E402
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==") + b"\0" * 300
@@ -67,6 +69,86 @@ def t_import():
     check("CSV（GBK、引号）", c["tables"][0]["rows"][0]["msg"] == "a,b")
     a = I.parse_file("x.json", json.dumps({"uuid": "u", "name": "n", "status": "failed", "statusDetails": {"message": "m"}, "start": 1700000000000, "stop": 1700000001000}).encode())
     check("Allure", a["tables"][0]["rows"][0]["duration(ms)"] == "1000")
+
+
+def t_script(tmp: Path):
+    """BeautifulReport 这类报告：用例和截图在页面脚本里；另有截图以文件链接给出。"""
+    (tmp / "rep" / "shots").mkdir(parents=True)
+    (tmp / "rep" / "shots" / "b.png").write_bytes(PNG)
+    data = {"testPass": 1, "testResult": [
+        {"className": "las_test_case_all.Las", "methodName": "test_27_TC_LAS_PaidToDateAdvance_01", "description": "提前缴费", "spendTime": "12 s", "status": "失败",
+         "log": [LOCK, '<img src="' + URI + '" width="600">']},
+        {"className": "las_test_case_all.Las", "methodName": "test_28_TC_LAS_Surrender_01", "description": "退保", "spendTime": "8 s", "status": "失败",
+         "log": [DESK], "screenshot": "shots/b.png"},
+        {"className": "las_test_case_all.Las", "methodName": "test_29_TC_LAS_Loan_01", "description": "贷款", "spendTime": "5 s", "status": "成功", "log": ["ok"]}]}
+    page = ("<html><body><table><tr><th>名称</th><th>值</th></tr><tr><td>用例总数</td><td>3</td></tr><tr><td>通过</td><td>1</td></tr><tr><td>失败</td><td>2</td></tr></table>"
+            "<script>var resultData = " + json.dumps(data, ensure_ascii=False) + ";\nfunction show(){}</script></body></html>")
+    (tmp / "rep" / "report.html").write_text(page, encoding="utf-8")
+    p = I.parse_many([("report.html", page.encode("utf-8"), str(tmp / "rep"))])
+    t = p["tables"][0] if p["tables"] else {"rows": []}
+    check("脚本数据：读到用例列表并排在最前", t.get("script") and len(t["rows"]) == 3, [x.get("path") for x in p["tables"]])
+    rows = t["rows"]
+    check("脚本数据：内嵌截图", rows and rows[0].get("截图", "").startswith("img#") and rows[0]["截图"] in p["images"], rows[:1] and rows[0].get("截图"))
+    check("脚本数据：日志去掉图片标签", rows and "<img" not in rows[0].get("log", "") and "Contract is currently used" in rows[0].get("log", ""))
+    check("链接形式的截图按报告位置读取", len(rows) > 1 and rows[1].get("截图", "").startswith("img#") and p["images"].get(rows[1]["截图"], (0, b""))[1] == PNG, rows[1:2] and rows[1].get("截图"))
+    check("链接截图有提示", any("取到 1 张" in n for n in p["notes"]), p["notes"])
+    m = I.guess_mapping(I.columns_of(rows))
+    check("BeautifulReport 字段对应", m.get("id") == "methodName" and m.get("result") == "status" and m.get("name") == "description" and m.get("screenshot") == "截图", m)
+    mh = ("MIME-Version: 1.0\r\nSnapshot-Content-Location: http://127.0.0.1:9/report.html\r\nContent-Type: multipart/related; boundary=\"B\"\r\n\r\n--B\r\nContent-Type: text/html\r\n\r\n"
+          "<table><tr><th>id</th><th>result</th></tr><tr><td>A1</td><td>failed</td></tr><tr><td>A2</td><td>passed</td></tr></table>\r\n--B--\r\n")
+    q = I.parse_many([("r.mhtml", mh.encode())])
+    check("MHTML 没截图时提示改用链接", any("报告链接" in n for n in q["notes"]), q["notes"])
+    try:
+        I.parse_url("http://127.0.0.1:9/report.html")
+        check("打不开的链接要报错", False)
+    except ValueError as e:
+        check("打不开的链接要报错", "打不开链接" in str(e), e)
+
+
+def _ocr(lines, w=1920, h=1080, px=None):
+    o = {"w": w, "h": h, "v": 2, "langs": [{"lang": "en-US", "lines": [{"t": t, "b": b} for t, b in lines]}]}
+    if px:
+        o["px"] = px
+    return o
+
+
+PAGE = [("File Edit View Help", [10, 5, 300, 20]), ("Policy Maintenance", [20, 60, 400, 24]), ("Policy No 12345678", [20, 100, 380, 22])]
+DLG = [("Warning", [760, 420, 120, 22]), ("Contract is currently used by other user", [700, 460, 520, 22]), ("OK", [930, 520, 60, 24])]
+GRID = lambda ch: {"g": ch * 576, "gw": 32, "gh": 18, "mean": 128, "std": 40, "dom": 0.3}
+
+
+def t_shot():
+    """自动看图（不用 AI）：弹窗、白屏、和正常截图对比、证据明确才直接定结论、同类截图分组。"""
+    rules = E.default_rules()
+    d = S.find_dialog(_ocr(PAGE + DLG), rules)
+    check("自动看图：找到弹窗", d and d["title"] == "Warning" and "currently used by other user" in d["text"] and d["buttons"] == ["OK"], d)
+    check("自动看图：页面上没有按钮就不算弹窗", S.find_dialog(_ocr(PAGE), rules) is None)
+    st, _ = S.screen_state(_ocr([]), {"g": "f" * 576, "gw": 32, "gh": 18, "mean": 250, "std": 2, "dom": 0.98}, rules)
+    check("自动看图：白屏", st == "white", st)
+    st, _ = S.screen_state(_ocr([("Loading...", [900, 500, 120, 20])]), GRID("8"), rules)
+    check("自动看图：加载中", st == "loading", st)
+    cmp = S.compare(_ocr(PAGE + [("Contract is currently used by other user", [700, 460, 520, 22])]), GRID("8"), _ocr(PAGE), GRID("8"))
+    check("自动看图：和正常截图对比", cmp["sim"] == 1.0 and cmp["newText"] == ["Contract is currently used by other user"], cmp)
+
+    def case(uid, seen, err="ElementNotFoundError: {'title': 'Contract Change', 'control_type': 'Window'}"):
+        c = E.make_case({"uid": uid, "run": "R1", "seq": int(uid.split("#")[1]), "id": "TC" + uid.split("#")[1], "result": "Failed", "error": err, "failed": True}, rules)
+        c["seen"] = seen
+        return c
+    sn = lambda o, px=None, base=None: S.observe([(o, px, {"i": 0, "src": "x"})], base, rules)
+    cs = [case("R1#1", sn(_ocr(PAGE + DLG))), case("R1#2", sn(_ocr(PAGE + DLG))),
+          case("R1#3", sn(_ocr(PAGE + [("Contract is currently used by other user", [700, 460, 520, 22])]), GRID("8"), (_ocr(PAGE), GRID("8"), {"src": "y", "from": "通过时的"}))),
+          case("R1#4", sn(_ocr([]), {"g": "f" * 576, "gw": 32, "gh": 18, "mean": 250, "std": 2, "dom": 0.98})),
+          case("R1#5", sn(_ocr(PAGE + DLG)), "Traceback (most recent call last):\n  File \"x.py\", line 1, in t\nConnectionResetError: An existing connection was forcibly closed by the remote host")]
+    E.classify_all(cs, rules)
+    S.groups(cs)
+    a1 = cs[0]["auto"]
+    check("自动看图：弹窗文字命中清单、和日志不矛盾 → 直接确定", cs[0]["final"] == "TEST_DATA" and a1["status"] == "confirmed" and "自动看图" in a1["flags"], (cs[0]["final"], a1["status"], a1["rule"], a1["flags"]))
+    check("自动看图：证据写进依据", any("自动看图" in w for w in a1["why"]) and any(e["kind"] == "obs" and "弹窗" in e["text"] for e in a1["ev"]), a1["why"])
+    check("自动看图：只靠新出现的文字 → 待复核", cs[2]["final"] == "TEST_DATA" and cs[2]["auto"]["status"] == "suspected", (cs[2]["final"], cs[2]["auto"]["status"]))
+    check("自动看图：白屏 → 疑似环境、建议重跑", cs[3]["auto"]["rule"] == "SHOT-BLANK" and cs[3]["final"] == "ENVIRONMENT" and cs[3]["plan"]["b"] == "go", (cs[3]["auto"]["rule"], cs[3]["plan"]))
+    check("自动看图：日志已确认时以日志为准", cs[4]["final"] == "ENVIRONMENT" and cs[4]["auto"]["status"] == "confirmed", (cs[4]["final"], cs[4]["auto"]["rule"]))
+    g = cs[0].get("shotGroup")
+    check("自动看图：同一个弹窗归成一组", g and g["n"] == 3 and cs[1].get("shotGroup", {}).get("id") == g["id"] and cs[4].get("shotGroup", {}).get("id") == g["id"], g)
 
 
 def t_store(tmp: Path):
@@ -159,6 +241,28 @@ def t_store(tmp: Path):
     return st, rid
 
 
+def t_report(st, rid):
+    """工作区里的自动看图、正常截图，和单文件分析报告。"""
+    u1 = next(c["uid"] for c in st.analyzed() if c["id"] == "TC01")
+    sha = st.stored(u1)["shots"][0]["sha"]
+    st.ocr_idx[sha] = _ocr(PAGE + DLG)
+    st._view = None
+    c1 = st.case(u1)
+    check("工作区：识别结果出来后自动看图", (c1.get("seen") or {}).get("dialog") and "找到弹窗" in c1["seen"]["summary"], c1.get("seen"))
+    st.set_baseline(u1, "shots", 0)
+    v1 = next(c for c in st.cases_view() if c["uid"] == u1)
+    check("工作区：设为正常截图", v1.get("baseline") and (st.ws / "baselines.json").exists(), v1.get("baseline"))
+    st.set_baseline(u1, clear=True)
+    page = st.report_html(rid)
+    m = re.search(r"window.TA_SNAPSHOT = (.*?);</script>", page, re.S)
+    snap = json.loads(m.group(1)) if m else {}
+    shots = [x["src"] for c in (snap.get("state") or {}).get("cases", []) for x in c.get("shots") or []]
+    check("分析报告：数据和截图都在文件里", m and shots and all(s.startswith("data:image/") for s in shots) and "<script src=" not in page and "<link rel" not in page, shots[:1])
+    check("分析报告：只含这个批次", {c["run"] for c in snap["state"]["cases"]} == {rid} and len(snap["state"]["runs"]) == 1)
+    p = st.write_report(rid)
+    check("分析报告：固定位置", p.name == "测试分析报告.html" and p.exists(), p)
+
+
 def t_server(st, rid):
     import ta_server
     srv, port = ta_server.serve(st, 18765)
@@ -202,14 +306,15 @@ def t_misc():
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="ta_selftest_"))
     try:
-        for fn in (t_import, t_misc):
+        for fn in (t_import, t_misc, t_shot, lambda: t_script(tmp)):
             try:
                 fn()
             except Exception:  # noqa: BLE001
-                fails.append(fn.__name__ + " 出错：\n" + traceback.format_exc())
+                fails.append(getattr(fn, "__name__", "t_script") + " 出错：\n" + traceback.format_exc())
         try:
             st, rid = t_store(tmp)
             t_server(st, rid)
+            t_report(st, rid)
         except Exception:  # noqa: BLE001
             fails.append("工作区/服务 出错：\n" + traceback.format_exc())
     finally:
