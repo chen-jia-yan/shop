@@ -188,11 +188,51 @@ def cmd_export(a):
     print("已导出", out)
 
 
+def _probe_json(I, data):
+    """接口返回的 JSON：列出里面的列表、条数、字段名，和自动对应结果（不输出内容）。"""
+    try:
+        obj = json.loads(I.decode_text(data))
+    except ValueError:
+        print("  不是 JSON")
+        return
+    if isinstance(obj, dict):
+        print("  最外层字段：" + ", ".join(list(obj)[:12]) + ("（code=" + str(obj.get("code")) + "）" if "code" in obj else ""))
+    arrs = I.find_arrays(obj)
+    if not arrs:
+        print("  里面没有列表")
+    for a in sorted(arrs, key=lambda a: -len(a["arr"]))[:6]:
+        rows = [I.flatten(x) for x in a["arr"]]
+        m = I.guess_mapping(I.columns_of(rows))
+        print("  列表 " + a["path"] + "：" + str(len(rows)) + " 条；字段 " + ", ".join(I.columns_of(rows)[:15]) +
+              "；自动对应：用例编号=" + (m.get("id") or "无") + "，执行结果=" + (m.get("result") or "无") + "；" + ("像用例列表" if I.case_like(rows) else "不像用例列表"))
+
+
+API_STR = re.compile(r"""["'`](/[\w\-./{}$]*?(?:report|share|case|result|log|task|execut|record|detail)[\w\-./{}$]*)["'`]""", re.I)
+
+
 def cmd_probe(a):
-    """看报告链接 / 文件里有什么，用来排查“读不到用例”。只输出结构和统计（字段名、条数），不输出用例内容，可以发给别人看。"""
+    """看报告链接 / 文件 / cURL 里有什么，用来排查“读不到用例”。只输出结构和统计（字段名、条数、接口路径），不输出用例内容，可以发给维护人看。"""
     import ta_import as I
     for x in a.targets:
         url = bool(re.match(r"https?://", x, re.I))
+        try:
+            text0 = Path(x).read_text(encoding="utf-8-sig", errors="replace") if not url and Path(x).is_file() and Path(x).stat().st_size < 2 ** 20 else ""
+        except OSError:
+            text0 = ""
+        if re.match(r"^\s*curl(\.exe)?\s", text0, re.I):
+            c = I.parse_curl(text0)
+            if not c:
+                print("cURL：看不懂这段命令（请用“复制为 cURL (bash)”）")
+                continue
+            print("cURL：" + c["method"] + " " + urllib.parse.urlparse(c["url"]).path + "；请求头 " + ", ".join(c["headers"])[:200] + ("；带请求体" if c["body"] else ""))
+            try:
+                data, ctype, _ = I.fetch(c["url"], method=c["method"], headers=c["headers"], body=c["body"])
+            except ValueError as e:
+                print("  打不开：" + str(e)[:200])
+                continue
+            print("  返回 " + (ctype.split(";")[0] or "未知类型") + "，" + str(max(1, len(data) // 1024)) + " KB")
+            _probe_json(I, data)
+            continue
         try:
             if url:
                 data, ctype, final = I.fetch(x)
@@ -204,18 +244,32 @@ def cmd_probe(a):
         except (OSError, ValueError) as e:
             print("打不开：" + str(e)[:200])
             continue
+        if re.match(r"^\s*[\[{]", I.decode_text(data[:200])):
+            _probe_json(I, data)
+            continue
         text = I.decode_text(data)
         print("  " + I.describe(text).replace("；", "\n  ").replace("。", "\n  "))
         base = lambda s: (urllib.parse.urlparse(s).path.rsplit("/", 1)[-1] or s)[:40]
-        ext = [base(s) for s in I.EXT_JS_RE.findall(text) if not I.LIB_JS.search(s)]
+        ext = [s for s in I.EXT_JS_RE.findall(text) if not I.LIB_JS.search(s)]
         if ext:
-            print("  不是常见库的外部脚本：" + "、".join(ext[:10]))
+            print("  不是常见库的外部脚本：" + "、".join(base(s) for s in ext[:10]))
         fr = [base(s) for s in I.FRAME_RE.findall(text)]
         if fr:
             print("  框架页：" + "、".join(fr[:6]))
-        js = list(dict.fromkeys(base(s) for s in I.JSON_REF_RE.findall(text)))
-        if js:
-            print("  页面里提到的 .json：" + "、".join(js[:10]))
+        # 单页应用：在它的脚本里找像“报告 / 用例 / 日志”接口的路径，方便找到真正取数据的那个请求
+        if url and ext:
+            apis = []
+            for s in ext[:8]:
+                try:
+                    js = I.decode_text(I.fetch(urllib.parse.urljoin(final, s), timeout=20)[0])
+                except ValueError:
+                    continue
+                apis += [p for p in API_STR.findall(js) if len(p) <= 120 and not re.search(r"\.(js|css|png|svg|jpg|vue)$", p, re.I)]
+            apis = list(dict.fromkeys(apis))
+            if apis:
+                print("  脚本里像取报告数据的接口路径（" + str(len(apis)) + " 个，最多列 25 个）：")
+                for p in apis[:25]:
+                    print("    " + p)
         try:
             p = I.parse_many([] if url else [(Path(x).name, data, final)], [x] if url else [])
         except ValueError as e:
@@ -223,9 +277,9 @@ def cmd_probe(a):
         for t in p["tables"][:5]:
             m = I.guess_mapping(I.columns_of(t["rows"]))
             print("  读到：" + re.sub(r"[^\w\s\[\]（）.]", "", t["path"])[:60] + "，" + str(len(t["rows"])) + " 行；字段 " + ", ".join(I.columns_of(t["rows"])[:12]) +
-                  "；自动对应：用例编号=" + (m.get("id") or "无") + "，执行结果=" + (m.get("result") or "无"))
+                  "；自动对应：用例编号=" + (m.get("id") or "无") + "，执行结果=" + (m.get("result") or "无") + "；" + ("像用例列表" if I.case_like(t["rows"]) else "不像用例列表"))
         for e in p["errors"][:3]:
-            print("  没读到：" + e.split("：", 1)[-1][:300])
+            print("  没读到：" + e.split("：", 1)[-1][:160])
 
 
 def cmd_report(a):

@@ -160,7 +160,7 @@
       '<label class="fi"><span>导入类型</span><select class="sel" id="iMode"><option value="new">新的执行结果</option><option value="rerun"' + (v.info.mode === "rerun" ? " selected" : "") + (S.runs.length ? "" : " disabled") + ">重跑结果（更新已有批次）</option></select></label>" +
       (v.info.mode === "rerun" ? '<label class="fi"><span>原批次</span>' + A.runSelect("iRerunOf", v.info.rerunOf || A.lastRun()) + "</label>" : "") +
       inp("iName", "批次名称", v.info.name, "默认用文件名") + inp("iPlan", "测试计划", v.info.plan, "TestPlan000015") + inp("iDevice", "执行设备", v.info.device, "RGT_AVD_11") + inp("iEnv", "测试环境", v.info.env, "U401 / SIT") + "</div>" +
-      '<div class="urlrow"><b class="urlh">报告链接</b><input class="inp" id="rUrl" placeholder="粘贴测试报告链接（推荐：报告里的截图会一起取到）；多个链接用空格隔开"><button class="btn sm pri" id="rUrlGo">读取报告</button></div>' +
+      '<div class="urlrow"><b class="urlh">报告链接</b><textarea class="ta" id="rUrl" rows="1" placeholder="粘贴测试报告链接，或开发者工具里“复制为 cURL”的整段命令（平台打开后才加载用例时用这个，见右边“怎么复制”）"></textarea><button class="btn sm pri" id="rUrlGo">读取报告</button><a id="rUrlHow" class="nw">怎么复制 cURL</a></div>' +
       '<div class="imp2"><div class="drop" id="drop"><b>拖入文件，或 <a id="pick">选择文件</a></b><span class="hint">报告网页（另存时选“网页，仅 HTML”，不要选单个文件 .mhtml，否则截图会丢）、JSON、CSV、JUnit XML、Allure；可以多选</span><input type="file" id="file" multiple accept=".json,.csv,.tsv,.txt,.xml,.html,.htm,.mhtml,.mht" style="display:none"></div>' +
       '<div><textarea class="ta" id="paste" rows="4" placeholder="或粘贴：Excel / 报告页面上复制的表格（含表头），或接口返回的 JSON"></textarea><div style="margin-top:6px;display:flex;gap:6px"><button class="btn sm pri" id="pasteGo">解析粘贴内容</button><button class="btn sm" id="pasteClr">清空</button></div></div></div></div>';
     if (v.parsed) html += mapCard(v);
@@ -182,16 +182,23 @@
       const h = e.clipboardData && e.clipboardData.getData("text/html");
       if (h && /<table/i.test(h)) { e.preventDefault(); keep(); parse(v, { text: h, html: true }, "粘贴的网页表格"); }
     };
-    $("#pasteGo").onclick = () => { const t = $("#paste").value.trim(); if (!t) { A.toast("请先粘贴内容", true); return; } keep(); parse(v, { text: t }, "粘贴内容"); };
+    $("#pasteGo").onclick = () => { const t = $("#paste").value.trim(); if (!t) { A.toast("请先粘贴内容", true); return; } keep(); if (/^curl(\.exe)?\s/i.test(t)) { A.toast("正在按 cURL 向平台取数据…"); parse(v, { urls: [t] }, "接口导入"); } else parse(v, { text: t }, "粘贴内容"); };
     $("#pasteClr").onclick = () => { $("#paste").value = ""; };
     const goUrl = () => {
-      const us = $("#rUrl").value.split(/\s+/).filter(u => /^https?:\/\//i.test(u));
-      if (!us.length) { A.toast("请粘贴以 http:// 或 https:// 开头的报告链接", true); return; }
+      const raw = $("#rUrl").value.trim();
+      const isCurl = /^curl(\.exe)?\s/i.test(raw);
+      const us = isCurl ? [raw] : raw.split(/\s+/).filter(u => /^https?:\/\//i.test(u));
+      if (!us.length) { A.toast("请粘贴以 http:// 或 https:// 开头的报告链接，或以 curl 开头的命令", true); return; }
       keep(); A.toast("正在读取报告和截图…");
-      parse(v, { urls: us }, decodeURIComponent(us[0].split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop() || "报告"));
+      parse(v, { urls: us }, isCurl ? "接口导入" : decodeURIComponent(us[0].split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop() || "报告"));
     };
     $("#rUrlGo").onclick = goUrl;
-    $("#rUrl").onkeydown = e => { if (e.key === "Enter") goUrl(); };
+    $("#rUrl").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !/^curl/i.test($("#rUrl").value.trim())) { e.preventDefault(); goUrl(); } };
+    $("#rUrl").oninput = e => { e.target.rows = /^curl/i.test(e.target.value.trim()) ? 4 : 1; };
+    $("#rUrlHow").onclick = () => A.dialog("接口导入：复制 cURL", "<p style=\"margin-top:0\">有的测试平台（例如 TAP）打开报告链接后，用例是页面再向服务器要的，直接读链接只能拿到空壳。这时把那个请求复制给助手：</p><ol style=\"line-height:1.9;padding-left:18px\">" +
+      "<li>在浏览器里打开报告，按 <b>F12</b> 打开开发者工具，选 <b>网络（Network）</b>，再选 <b>Fetch/XHR</b></li><li>按 <b>F5</b> 刷新页面，左边会列出页面发出的请求</li>" +
+      "<li>逐个点开，看右边的 <b>预览（Preview）</b>：找到里面是用例列表（用例名、结果、报错）的那一个</li><li>在它上面 <b>右键 → 复制 → 复制为 cURL (bash)</b></li>" +
+      "<li>回到助手，粘贴到“报告链接”框，点 <b>读取报告</b></li></ol><p class=\"hint\">cURL 里带着你的登录凭证，只在本机用来取数据和截图，不会保存到任何文件；也不要把它发给别人。凭证过期（读不到或提示登录）时，刷新报告页后重新复制。</p>", [{ t: "知道了" }]);
     if (v.parsed) bindMap(root, v);
     bindShotCard(root, v);
     if (S.runs.length) bindRunTable(root);

@@ -270,6 +270,33 @@ def t_follow(tmp: Path):
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
+
+        def do_POST(self):   # 模拟平台接口：要带 token，返回用例列表（截图要带同样的 token 才能取）
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if self.headers.get("X-Token") != "t0k" or body.get("reportId") != "r1":
+                self.send_response(401)
+                self.end_headers()
+                return
+            out = json.dumps({"code": 0, "data": {"menus": [{"id": 1, "name": "m", "status": 1, "path": "/a", "permission": "x", "url": "/a"}] * 3,
+                                                  "list": [{"caseId": "T1", "caseName": "保单查询", "status": "FAIL", "errorMsg": "Contract is currently used by other user", "screenshotUrl": "/img/t1.png"},
+                                                           {"caseId": "T2", "caseName": "退保", "status": "PASS", "errorMsg": "", "screenshotUrl": ""}]}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        def do_GET(self):
+            if self.path.startswith("/img/"):
+                ok = self.headers.get("X-Token") == "t0k"
+                self.send_response(200 if ok else 401)
+                self.send_header("Content-Type", "image/png")
+                self.end_headers()
+                if ok:
+                    self.wfile.write(PNG)
+                return
+            return super().do_GET()
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(w)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = "http://127.0.0.1:" + str(srv.server_address[1]) + "/"
@@ -285,7 +312,7 @@ def t_follow(tmp: Path):
         check("链接：Allure 报告", len(rows) == 2 and rows[0]["status"] == "failed" and rows[0]["message"] == "boom", (p["errors"], rows[:1]))
         check("链接：Allure 截图", rows and rows[0]["attachments"].startswith("img#") and p["images"][rows[0]["attachments"]][1] == PNG, rows[:1])
         p = I.parse_many([], [base + "empty.html"])
-        check("链接：读不到时说明页面情况", not p["tables"] and p["errors"] and "空壳" in p["errors"][0] and "probe" in p["errors"][0], p["errors"])
+        check("链接：读不到时说明页面情况", not p["tables"] and p["errors"] and "空壳" in p["errors"][0] and "cURL" in p["errors"][0], p["errors"])
         one = "<html><head><title>Allure Report</title></head><body><script>" + "".join(
             "d('" + k + "','" + base64.b64encode(v).decode() + "');" for k, v in {
                 "data/suites.json": (al / "data" / "suites.json").read_bytes(), "data/test-cases/u1.json": (al / "data" / "test-cases" / "u1.json").read_bytes(),
@@ -293,6 +320,20 @@ def t_follow(tmp: Path):
         p = I.parse_many([("index.html", one.encode("utf-8"))])
         rows = p["tables"][0]["rows"] if p["tables"] else []
         check("Allure 单文件报告（含截图）", len(rows) == 2 and rows[0]["attachments"] in p["images"], (p["errors"], rows[:1]))
+        api = base + "api/report/detail"
+        bash = "curl '" + api + "' \\\n  -H 'Accept: application/json' \\\n  -H 'X-Token: t0k' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\"reportId\":\"r1\"}' \\\n  --compressed"
+        c = I.parse_curl(bash)
+        check("cURL（bash）读懂", c and c["method"] == "POST" and c["headers"].get("X-Token") == "t0k" and json.loads(c["body"]) == {"reportId": "r1"}, c)
+        cmd = "curl ^\"" + api + "^\" ^\n  -H ^\"X-Token: t0k^\" ^\n  --data-raw ^\"^{^\\^\"reportId^\\^\":^\\^\"r1^\\^\"^}^\""
+        c2 = I.parse_curl(cmd)
+        check("cURL（cmd）读懂", c2 and c2["headers"].get("X-Token") == "t0k" and c2["body"] == '{"reportId":"r1"}', c2)
+        p = I.parse_many([], [bash])
+        rows = p["tables"][0]["rows"] if p["tables"] else []
+        check("接口导入：用例列表排在最前、菜单配置不当成用例", len(rows) == 2 and rows[0].get("caseId") == "T1", (p["errors"], [t["path"] for t in p["tables"]]))
+        check("接口导入：截图带着同样的凭证取到", rows and rows[0].get("截图", "").startswith("img#") and p["images"][rows[0]["截图"]][1] == PNG, rows[:1])
+        m = I.guess_mapping(I.columns_of(rows))
+        check("接口导入：字段对应", m.get("id") == "caseId" and m.get("result") == "status" and m.get("name") == "caseName", m)
+        I.HOST_HEADERS.clear()
     finally:
         srv.shutdown()
 

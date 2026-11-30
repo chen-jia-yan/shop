@@ -350,9 +350,12 @@ class Store:
         return {"run": r["id"], "rerun": True, "msg": "已匹配 " + str(hit) + " 条重跑结果：通过 " + str(npass) + " 条，仍失败且同一问题 " + str(same) + " 条，仍失败但报错不同 " + str(diff) + " 条"}
 
     def import_paths(self, paths: list, info: dict) -> dict:
-        """命令行导入：文件或报告链接（http/https）都可以。自动猜字段对应，猜不出必需字段时报错。"""
+        """命令行导入：文件、报告链接（http/https），或存着 cURL 命令的文本文件（接口导入）。自动猜字段对应，猜不出必需字段时报错。"""
         urls = [str(x) for x in paths if re.match(r"https?://", str(x), re.I)]
-        files = [(Path(x).name, Path(x).read_bytes(), str(Path(x).resolve().parent)) for x in paths if str(x) not in urls]
+        curl = lambda x: Path(x).suffix.lower() in (".txt", ".sh", ".cmd", ".bat", "") and Path(x).stat().st_size < 2 ** 20 and re.match(r"^\s*curl(\.exe)?\s", Path(x).read_text(encoding="utf-8-sig", errors="replace"), re.I)
+        rest = [x for x in paths if str(x) not in urls]
+        urls += [Path(x).read_text(encoding="utf-8-sig", errors="replace") for x in rest if curl(x)]
+        files = [(Path(x).name, Path(x).read_bytes(), str(Path(x).resolve().parent)) for x in rest if not curl(x)]
         p = self.parse(files, urls)
         for n in p["notes"]:
             print("  " + n)

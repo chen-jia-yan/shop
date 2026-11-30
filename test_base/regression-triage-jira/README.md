@@ -25,6 +25,8 @@
 
 
 链接读不到用例时：工具会自动到报告常放数据的地方找（页面引用的脚本文件、.json、框架页、Allure 的 data 文件夹），还没有就会说明页面里有什么。运行 `python scripts\ta.py probe "<报告链接>"` 可以看详细情况，输出只有结构和统计（字段名、条数），不含用例内容，可以发给维护人。报告平台要登录时：在浏览器打开报告，按 F12 →“网络”→ 点第一个请求 → 复制请求头里的 Cookie，在命令行里 `set TA_REPORT_COOKIE=<复制的内容>` 后，在同一个窗口运行 `python scripts\ta.py open` 或 `analyze`（只在本机内存里用，不写进文件；Cookie 等同登录凭证，不要发给别人）。
+
+**接口导入（TAP 这类平台）**：报告链接打开后用例才从服务器加载的（工具读链接只拿到 1 KB 的空壳），在浏览器打开报告 → F12 →“网络”→ 选 Fetch/XHR → F5 刷新 → 找到预览里是用例列表的那个请求 → 右键 → 复制 → 复制为 cURL (bash)，粘贴到助手“数据导入”的“报告链接”框，点“读取报告”。截图会带着同样的凭证一起取。命令行：把 cURL 存成 `tap.txt`，运行 `python scripts\ta.py analyze tap.txt`；排查用 `python scripts\ta.py probe tap.txt`（只输出列表、条数、字段名）。cURL 里有登录凭证，只在本机内存里用，不保存、不要发给别人。
 报告平台只有链接时：在“数据导入”里粘贴链接，点“读取报告”，用例和截图一起取（命令行：`python scripts\ta.py analyze "<报告链接>"`）。链接要登录、工具打不开时：在 Edge 打开报告，按 Ctrl+S，保存类型选“网页，仅 HTML (*.htm;*.html)”，再导入这个 .html。不要选“网页，单个文件 (*.mhtml)”：MHTML 会去掉页面脚本，BeautifulReport 这类报告的截图存在脚本里，会丢。
 
 ## 提交 Jira 需要的环境变量

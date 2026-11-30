@@ -711,12 +711,19 @@ def resolve_refs(p, base):
     return len(ok), len(bad)
 
 
-def fetch(url, limit=200 * 2 ** 20, timeout=40):
+# 从 cURL 带来的请求头（登录凭证等），按网站记在内存里，同一网站的截图也带上；不写进任何文件
+HOST_HEADERS: dict = {}
+KEEP_HEADERS = re.compile(r"^(cookie|authorization|x-[\w-]+|token|access-token|saasid|tenant[\w-]*|referer|origin|accept-language|timezone)$", re.I)
+
+
+def fetch(url, limit=200 * 2 ** 20, timeout=40, method=None, headers=None, body=None):
     """本机直接下载（只用 Python 自带的库）。返回 (内容, 类型, 最终地址)。"""
     hd = {"User-Agent": "Mozilla/5.0 (TestAnalysisAssistant)"}
     if os.environ.get("TA_REPORT_COOKIE"):   # 报告平台要登录时：从浏览器复制 Cookie 放进环境变量（只在本机用，不写进文件）
         hd["Cookie"] = os.environ["TA_REPORT_COOKIE"].strip()
-    req = urllib.request.Request(url, headers=hd)
+    hd.update(HOST_HEADERS.get(urllib.parse.urlparse(url).netloc, {}))
+    hd.update(headers or {})
+    req = urllib.request.Request(url, headers=hd, data=body.encode("utf-8") if isinstance(body, str) else body, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = r.read(limit + 1)
@@ -730,6 +737,111 @@ def fetch(url, limit=200 * 2 ** 20, timeout=40):
     if len(data) > limit:
         raise ValueError("文件太大（超过 " + str(limit // 2 ** 20) + " MB）：" + url)
     return data, ctype, final
+
+
+# ---- 接口导入：浏览器开发者工具里“复制为 cURL”，粘贴进来就能按同样的方式向平台要用例数据
+def _shell_words(s):
+    """按 bash 或 Windows cmd 的写法拆开 cURL 命令。"""
+    s = re.sub(r"\\\r?\n|\^\r?\n|`\r?\n", " ", s.strip())     # 续行符
+    if re.search(r'\^"', s):                                 # cmd 版：^" ^\ ^^ ^% 等转义
+        s = re.sub(r"\^(.)", r"\1", s)
+    out, cur, i, q = [], [], 0, None
+    has = False
+    while i < len(s):
+        ch = s[i]
+        if q == "'":
+            if ch == "'":
+                q = None
+            else:
+                cur.append(ch)
+        elif q == '"':
+            if ch == "\\" and i + 1 < len(s) and s[i + 1] in '"\\$`':
+                cur.append(s[i + 1])
+                i += 1
+            elif ch == '"':
+                q = None
+            else:
+                cur.append(ch)
+        elif ch == "$" and s[i + 1:i + 2] == "'":                 # $'...'（带转义）
+            j, buf = i + 2, []
+            while j < len(s) and s[j] != "'":
+                if s[j] == "\\" and j + 1 < len(s):
+                    buf.append({"n": "\n", "t": "\t", "r": "\r"}.get(s[j + 1], s[j + 1]))
+                    j += 2
+                    continue
+                buf.append(s[j])
+                j += 1
+            cur.append("".join(buf))
+            has, i = True, j
+        elif ch in "'\"":
+            q, has = ch, True
+        elif ch.isspace():
+            if cur or has:
+                out.append("".join(cur))
+                cur, has = [], False
+        elif ch == "\\" and i + 1 < len(s):
+            cur.append(s[i + 1])
+            i += 1
+        else:
+            cur.append(ch)
+        i += 1
+    if cur or has:
+        out.append("".join(cur))
+    return out
+
+
+def parse_curl(text):
+    """cURL 命令 → {url, method, headers, body}。看不懂返回 None。"""
+    w = _shell_words(text)
+    if not w or not re.match(r"^curl(\.exe)?$", w[0], re.I):
+        return None
+    url, method, headers, body = None, None, {}, None
+    i = 1
+    while i < len(w):
+        a = w[i]
+        nxt = w[i + 1] if i + 1 < len(w) else ""
+        if a in ("-H", "--header"):
+            k, _, v = nxt.partition(":")
+            headers[k.strip()] = v.strip()
+            i += 2
+        elif a in ("-b", "--cookie"):
+            headers["Cookie"] = nxt
+            i += 2
+        elif a in ("-X", "--request"):
+            method = nxt.upper()
+            i += 2
+        elif a in ("-d", "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode"):
+            body = nxt if body is None else body + "&" + nxt
+            i += 2
+        elif a in ("-u", "--user", "-A", "--user-agent", "-e", "--referer", "-o", "--output", "--max-time", "-m", "--connect-timeout"):
+            if a in ("-e", "--referer"):
+                headers["Referer"] = nxt
+            i += 2
+        elif a.startswith("-"):
+            i += 1                                              # --compressed、-k、--insecure 等
+        else:
+            url = url or a
+            i += 1
+    if not url or not re.match(r"https?://", url, re.I):
+        return None
+    return {"url": url, "method": method or ("POST" if body is not None else "GET"),
+            "headers": {k: v for k, v in headers.items() if k.lower() not in ("content-length", "accept-encoding", "host", "connection")}, "body": body}
+
+
+def curl_items(text):
+    """用 cURL 命令向平台要数据。登录凭证只放在内存里，截图也带着同样的凭证去取。"""
+    c = parse_curl(text)
+    if not c:
+        raise ValueError("看不懂这段 cURL。请在开发者工具里右键这个请求 → 复制 → 复制为 cURL (bash)，整段粘贴")
+    host = urllib.parse.urlparse(c["url"]).netloc
+    HOST_HEADERS[host] = {k: v for k, v in c["headers"].items() if KEEP_HEADERS.match(k)}
+    data, ctype, final = fetch(c["url"], method=c["method"], headers=c["headers"], body=c["body"])
+    text2 = decode_text(data)
+    if not re.match(r"^\s*[\[{]", text2):
+        if _login_page(text2) or "<html" in text2[:500].lower():
+            raise ValueError("接口返回的是网页不是数据，多半是登录已过期：在浏览器里刷新报告页，重新复制 cURL")
+        raise ValueError("接口返回的不是 JSON（" + (ctype.split(";")[0] or "未知类型") + "）")
+    return [(_url_name(final).rsplit(".", 1)[0] + ".json", data, final)]
 
 
 def parse_url(url):
@@ -748,6 +860,8 @@ JSON_REF_RE = re.compile(r"""["'`]([^"'`\s<>()]+?\.json)(?:\?[^"'`\s]*)?["'`]"""
 LIB_JS = re.compile(r"jquery|bootstrap|vue|react|angular|echarts|highcharts|chart\.?js|lodash|moment|axios|polyfill|layui|element|"
                     r"font|analytics|gtag|baidu|vendor|runtime|chunk-vendors|webpack|require\.js|d3\.|prism|highlight|clipboard", re.I)
 ALLURE_D = re.compile(r"""\bd\(\s*['"]([^'"]+)['"]\s*,\s*['"]([A-Za-z0-9+/=]+)['"]\s*\)""")   # allure --single-file 把数据写成 d('路径','base64')
+CURL_HELP = ("这类平台是打开页面后才向服务器要用例数据的，请用“接口导入”：在浏览器打开报告 → F12 → 网络（Network）→ 选 Fetch/XHR → 刷新页面 → "
+             "找到返回用例列表的那个请求 → 右键 → 复制 → 复制为 cURL (bash) → 粘贴到助手“数据导入”的“报告链接”框（或粘贴框），点读取")
 LOGIN_MSG = ("链接打开的是登录页，工具拿不到报告（工具不带浏览器的登录状态）。可以：① 设置环境变量 TA_REPORT_COOKIE 后再试（见 README）；"
              "② 在浏览器里打开报告，另存为“网页，仅 HTML”后导入")
 
@@ -778,12 +892,27 @@ def _has_rows(name, data):
         ts = [t for t in _parse_file(name, data)["tables"] if len(t["rows"]) >= 1]
     except ValueError:
         return False
-    # 要像用例列表：认得出“用例编号”和“执行结果”两列（只有汇总表的不算）
-    for t in ts:
-        m = guess_mapping(columns_of(t["rows"]))
-        if m.get("id") and m.get("result"):
-            return True
-    return False
+    return any(case_like(t["rows"]) for t in ts)
+
+
+ROUTE_KEYS = {"permission", "permissions", "component", "path", "url", "api", "icon", "meta", "redirect", "router", "route", "menu", "auth", "hidden"}
+RESULT_WORD = re.compile(r"pass|fail|error|skip|broken|success|succeed|ok|timeout|block|通过|失败|成功|跳过|异常|错误|阻塞|超时", re.I)
+
+
+def case_like(rows) -> bool:
+    """像不像用例列表：认得出用例编号和执行结果，执行结果的值像“通过 / 失败”，还有名称或报错等字段；前端的菜单、路由配置不算。"""
+    if not rows:
+        return False
+    cols = columns_of(rows)
+    m = guess_mapping(cols)
+    if not (m.get("id") and m.get("result")):
+        return False
+    if len({c.lower().split(".")[-1] for c in cols} & ROUTE_KEYS) >= 2:
+        return False
+    if not any(m.get(k) for k in ("error", "stack", "name", "duration", "start", "screenshot")):
+        return False
+    vals = [str(r.get(m["result"]) or "") for r in rows[:200]]
+    return sum(1 for v in vals if RESULT_WORD.search(v)) >= max(1, len(vals) // 2)
 
 
 def allure_rows(get):
@@ -934,11 +1063,11 @@ def url_items(url, depth=0, seen=None):
     if found:
         return found
     try:   # 别处也没有，但页面上有表格：交给用户自己选字段对应
-        if any(t["rows"] for t in _parse_file(name, data)["tables"]):
+        if any(t["rows"] and (not t.get("script") or case_like(t["rows"])) for t in _parse_file(name, data)["tables"]):
             return [(name, data, final)]
     except ValueError:
         pass
-    raise ValueError("链接里没有读到用例。" + describe(text, final) + "。可以运行 python scripts\\ta.py probe \"<链接>\" 看详细情况（只输出统计，不含用例内容）")
+    raise ValueError("链接里没有读到用例。" + describe(text, final) + "。" + CURL_HELP)
 
 
 # ---------------------------------------------------------------- 入口
@@ -1005,7 +1134,8 @@ def _parse_file(name: str, data: bytes | str) -> dict:
         arrs = find_arrays(obj)
         if not arrs and isinstance(obj, dict):
             return {"kind": "JSON", "tables": [{"path": "(根)", "rows": [flatten(obj)]}], "images": {}}
-        return {"kind": "JSON", "tables": [{"path": a["path"], "rows": [allure_row(x) if is_allure(x) else flatten(x) for x in a["arr"]]} for a in arrs], "images": {}}
+        imgs = {}
+        return {"kind": "JSON", "tables": [{"path": a["path"], "rows": pull_images([allure_row(x) if is_allure(x) else flatten(x) for x in a["arr"]], imgs)} for a in arrs], "images": imgs}
     kind = "表格（制表符）" if n.endswith(".tsv") or "\t" in text else "CSV"
     return {"kind": kind, "tables": [{"path": "表格", "rows": parse_delimited(text)}], "images": {}}
 
@@ -1020,9 +1150,9 @@ def parse_many(files: list[tuple], urls: list[str] | tuple = ()) -> dict:
         if not u:
             continue
         try:
-            items += url_items(u)
+            items += curl_items(u) if re.match(r"^\s*curl(\.exe)?\s", u, re.I) else url_items(u)
         except ValueError as e:
-            errors.append(u + "：" + str(e))
+            errors.append(("cURL" if re.match(r"^\s*curl", u, re.I) else u) + "：" + str(e))
     for fi, it in enumerate(items, 1):
         name, data, base = it[0], it[1], (it[2] if len(it) > 2 else None)
         try:
@@ -1049,5 +1179,5 @@ def parse_many(files: list[tuple], urls: list[str] | tuple = ()) -> dict:
     if len(items) > 1 and len(tables) == len(items):
         tables = [{"file": str(len(items)) + " 个文件", "path": "合并", "rows": [r for t in tables for r in t["rows"]]}]
     has_img = lambda t: any("img#" in str(r.get("截图") or "") for r in t["rows"][:50])
-    tables = sorted([t for t in tables if t["rows"]], key=lambda t: (-len(t["rows"]), not has_img(t), not t.get("script")))
+    tables = sorted([t for t in tables if t["rows"]], key=lambda t: (not case_like(t["rows"]), -len(t["rows"]), not has_img(t), not t.get("script")))
     return {"kind": "、".join(kinds), "files": [f[0] for f in items], "tables": tables, "images": images, "errors": errors, "notes": notes}
