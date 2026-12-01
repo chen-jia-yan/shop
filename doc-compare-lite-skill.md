@@ -2,7 +2,7 @@
 name: policy-diff-summary
 description: 保单附表（Policy Schedule）回归对比结果汇总。读取多个 different_after_ignore.html，回到新旧 PDF 里复核位置偏移，过滤噪音（位置偏移、日期、姓名、空格断行），按类别（版本号、字段值、格式、条款内容、新增、缺少）归并成 Difference，截新旧对照图，经 AI 归纳后固定产出 差异汇总.html + 交付文档.docx + 交付文档.xlsx。用户说“整理/汇总对比结果”“出交付文档”“看下这批 difference”时使用。
 metadata:
-  version: "3.2.0"
+  version: "3.2.1"
 ---
 
 # 保单附表差异汇总
@@ -21,11 +21,13 @@ metadata:
 
 ## 第 0 步：准备工具（每次开始都做，一条命令）
 
-把本文件末尾的代码写到 `~/.diffsum/diffsum.py`（把路径换成本文件的实际路径）：
+把本文件末尾的代码写到 `~/.diffsum/diffsum.py`（把路径换成本文件的实际路径）。**原样复制这条命令，不要自己改写提取方式**：
 
 ```bash
-python -c "import pathlib,sys;t=pathlib.Path(sys.argv[1]).read_text(encoding='utf-8');s=t.split('# ==== DIFFSUM_TOOL_BEGIN ====')[-1].split('# ==== DIFFSUM_TOOL_END ====',1)[0];p=pathlib.Path.home()/'.diffsum'/'diffsum.py';p.parent.mkdir(exist_ok=True);p.write_text(s,encoding='utf-8');print(p)" "<本 SKILL.md 的路径>"
+python -c "import pathlib,sys;t=pathlib.Path(sys.argv[1]).read_text(encoding='utf-8-sig');b='# ==== DIFFSUM_'+'TOOL_BEGIN ====';e='# ==== DIFFSUM_'+'TOOL_END ====';s=t.rsplit(b,1)[-1].split(e,1)[0].lstrip('\r\n');ok=b in t and len(s)>50000 and 'def main' in s;p=pathlib.Path.home()/'.diffsum'/'diffsum.py';p.parent.mkdir(exist_ok=True);ok and p.write_text(s,encoding='utf-8');print(('OK '+str(p)+' '+str(len(s))+' 字符') if ok else '提取失败：没找到完整的工具代码（取到 '+str(len(s))+' 字符），请确认路径是这份 SKILL.md');sys.exit(0 if ok else 1)" "<本 SKILL.md 的路径>"
 ```
+
+必须看到 `OK … 字符`（10 万字符左右）才算成功。显示“提取失败”，或者后面 `diffsum` 命令一点输出都没有，就是工具文件没写对：重新原样运行上面这条命令。
 
 直接进入第 1 步。`start` 提示缺少 Python 库时，征得用户同意后运行 `pip install pymupdf python-docx openpyxl pillow`，再重新运行 `start`。（`selftest` 是给技能维护人用的，正常使用不要跑。）
 
@@ -118,7 +120,7 @@ import base64, datetime as _dt, difflib, hashlib, html, json, os, re, sys, tempf
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "3.2.0"
+VERSION = "3.2.1"
 HOME = Path.home() / ".diffsum"
 CFG_F, MEM_F, NAMES_F = HOME / "config.json", HOME / "memory.json", HOME / "names.txt"
 OUT_DIR_NAME = "差异汇总"
