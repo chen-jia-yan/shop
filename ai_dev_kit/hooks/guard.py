@@ -15,6 +15,23 @@
     "guard": {"ask_mode": "deny"}         删数据回到“拦下 → 你在对话里回复同意 → 重新运行”
     "nodelete": {"auto_wrap": false}      跑测试回到“拦下并告诉它改成 kit_run.py”
 
+2.2 起再少拦一些（2.1 用下来，很多不该拦的被拦了，程序反复出问题、也多花了额度）：
+    - 项目里的 git：fetch、新建分支（switch -c / checkout -b / branch 名字）直接放行；commit、push、restore 等
+      当场问；只有 reset --hard、clean -f、push --force、restore . 这类会丢掉改动的才拒绝。
+      想回到“项目里 git 写操作一律拒绝”：guard.project_git 改成 "deny"。
+    - 项目里改 pyproject.toml / requirements、uv add / remove：当场问（锁文件 uv.lock 等仍然不许手改）；uv sync 放行。
+    - ruff format --check / --diff 放行；真正格式化当场问。
+    - 用 > / Out-File 写文件：写进代码和配置文件（.py .toml .json …）仍然拒绝（PowerShell 5 会写成 UTF-16），
+      其余当场问；写到临时目录、日志文件直接放行。
+    - 共享模块没记基线：当场问（同意就直接改），不再拒绝。想恢复拒绝：guard.shared_baseline 改成 "deny"。
+    - 屏蔽标记（# noqa 等）只看“这次新加的”：改动里原样保留的旧标记不再拦；skipif 不拦。
+    - 自动套禁删保护只套测试和 python 脚本；uv run uvicorn / celery / streamlit 这类启动服务的命令不套
+      （以前套上后，服务里删缓存键之类的正常操作会报错）。
+    - 运行脚本前不再扫描脚本内容提前弹确认（禁删保护在运行时会拦真正的删除）；想恢复：guard.prescan_scripts = true。
+    - 命令里出现 xxx.key / xxx.pem 这类名字时，只有真的是一个存在的文件才当成密钥文件。
+    - 省 token：同一会话里读过、之后没改过的文件，再读同一段时提醒“内容还在上下文里”（原样再调一次就放行）；
+      上下文压缩后自动重新允许。关掉：token.dedup_reads = false。
+
 为什么要它：写在提示词里的“禁止”，模型不一定遵守（GitHub 官方文档原话：指令不能保证
 每条都被遵守）；钩子运行的是代码，可以真正拦下来。但规则写得太死会让人寸步难行，
 所以只有“不可逆的损失”才是红线，其余能问就问。
@@ -42,6 +59,7 @@ import json
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -61,6 +79,8 @@ DEFAULT_PROTECTED_FILES = [
 DEFAULT_PROTECTED_ALLOW = [".env.template", ".env.sample"]
 DEFAULT_LOCKED_FILES = ["pyproject.toml", "uv.lock", "poetry.lock", "requirements*.txt",
                         "package-lock.json", "*.lock"]
+HARD_LOCKED_FILES = ["uv.lock", "poetry.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "*.lock"]
+SECRET_WILDCARDS = {"*.pem", "*.key", "*.pfx", "*.secret", "id_rsa*"}  # 命令里出现时，要真是一个文件才算
 
 GIT_READONLY = {
     "status", "diff", "log", "show", "grep", "ls-files", "blame", "rev-parse",
@@ -83,7 +103,7 @@ QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
 WRITE_CMDLETS = re.compile(
     r"(?i)\b(out-file|set-content|add-content|tee-object|tee)\b|\[(system\.)?io\.file\]::(write|append)"
 )
-LOCKFILE_PKG = re.compile(r"(?i)\buv\s+(add|remove|sync|lock)\b|\bpoetry\s+(add|remove|install|lock|update)\b|"
+LOCKFILE_PKG = re.compile(r"(?i)\buv\s+(add|remove|lock)\b|\bpoetry\s+(add|remove|install|lock|update)\b|"
                           r"\b(npm|pnpm|yarn)\s+(i|install|add|remove|uninstall)\b")
 PKG_INSTALL = re.compile(
     r"(?i)\b(pip3?|python\d*(\.\d+)?(\.exe)?\s+-m\s+pip|py\s+-m\s+pip)\s+(install|uninstall|download)\b|"
@@ -94,7 +114,16 @@ RECURSIVE_DELETE = re.compile(
     r"\bshutil\.rmtree\b"
 )
 RUFF_FORMAT = re.compile(r"(?i)\bruff\s+format\b")
+RUFF_FORMAT_DRY = re.compile(r"(?i)\bruff\s+format\b[^|;&\n]*\s--(check|diff)\b")
 READ_ALLOWED_CMDS = re.compile(r"(?i)^\s*test-path\b")
+# 用命令写文件时：写进这些文件仍然拒绝（PowerShell 5 的 > / Out-File 默认写成 UTF-16，代码和配置会直接坏掉）
+CODE_TARGET = re.compile(r"(?i)\.(py|pyi|toml|json|ya?ml|ini|cfg|md|rst|sql|cypher|js|ts|tsx|html|css)$|^requirements.*\.txt$")
+WRITE_TARGET = re.compile(r"(?i)(?:>{1,2}|\bout-file\b(?:\s+-filepath)?|\bset-content\b(?:\s+-path)?|\badd-content\b(?:\s+-path)?|"
+                          r"\btee(?:-object)?\b(?:\s+-filepath)?)\s*[\"']?([^\s\"'|;&>]+)")
+# 启动服务、交互环境的命令：不自动套禁删保护（服务里删缓存键、清理临时数据是正常行为，拦了程序会出错）
+SERVER_MODULES = {"uvicorn", "gunicorn", "hypercorn", "daphne", "flask", "streamlit", "celery", "http.server",
+                  "jupyter", "notebook", "ipython", "IPython", "fastapi", "gradio", "dramatiq", "rq", "huey"}
+GIT_SAFE_WRITE = {"fetch"}
 
 # 删文件：哪些算中间产物（删了不用问）
 DEFAULT_SCRATCH_DIRS = ["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".ipynb_checkpoints",
@@ -124,7 +153,7 @@ PY_FILE = re.compile(r"[\"']?((?:[A-Za-z]:)?[^\s\"'|;&]*\.py)\b")
 PY_FORBIDDEN_MARKERS = [
     (re.compile(r"#\s*type:\s*ignore(?!\[import-untyped\])"), "新增了 `# type: ignore`（只允许照抄已有的 `# type: ignore[import-untyped]`）"),
     (re.compile(r"#\s*noqa\b"), "新增了 `# noqa`"),
-    (re.compile(r"pytest\.mark\.(skip|skipif|xfail)\b|\bpytest\.(skip|xfail)\("), "新增了跳过或预期失败的测试标记"),
+    (re.compile(r"pytest\.mark\.(skip|xfail)\b|\bpytest\.(skip|xfail)\("), "新增了跳过或预期失败的测试标记（按条件跳过的 skipif 不受限制）"),
     (re.compile(r"\bcast\(\s*Any\s*,"), "新增了 `cast(Any, ...)`"),
 ]
 INVISIBLE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
@@ -288,6 +317,45 @@ def _is_add_all(sub: str, rest: list[str]) -> bool:
     return sub == "add" and any(r in {".", "-a", "--all", "-u", "--update", ":/", "*"} or r.endswith("/.") for r in rest)
 
 
+def _git_safe_write(sub: str, rest: list[str]) -> bool:
+    """不会丢掉任何改动的 git 写操作：拉取远程、新建分支。"""
+    if sub in GIT_SAFE_WRITE:
+        return True
+    if sub == "switch" and any(r in {"-c", "--create"} for r in rest):
+        return True
+    if sub == "checkout" and any(r in {"-b"} for r in rest) and "--" not in rest:
+        return True
+    if sub == "branch":
+        names = [r for r in rest if not r.startswith("-")]
+        return bool(names) and not any(r.startswith("-") for r in rest)  # git branch 新分支名
+    return False
+
+
+def _git_danger(sub: str, rest: list[str]) -> str | None:
+    """会丢掉未提交改动或改写远程历史的 git 操作：返回说明，其余返回 None。rest 已经是小写。"""
+    whole = {".", ":/", "*", "-a", "--all"}
+    if sub == "reset" and any(r in {"--hard", "--merge", "--keep"} for r in rest):
+        return "git reset --hard 会丢掉所有未提交的改动"
+    if sub == "clean" and any(r.startswith("-") and "f" in r.lstrip("-") for r in rest):
+        return "git clean -f 会删掉所有未跟踪的文件"
+    if sub == "push" and any(r in {"-f", "--force", "--force-with-lease"} or r.startswith("+") for r in rest):
+        return "强制推送会改写远程历史"
+    if sub in {"restore", "checkout"} and any(r in whole or r.endswith("/.") for r in rest):
+        if sub == "restore" and "--staged" in rest and not any(r in {"--worktree", "-w"} for r in rest):
+            return None  # 只是把暂存区退回去，工作区的改动还在
+        return f"git {sub} . 会丢掉整个工作区的未提交改动"
+    if sub == "stash" and rest[:1] in (["drop"], ["clear"]):
+        return "git stash drop / clear 会永久丢掉暂存的改动"
+    return None
+
+
+def _added_text(text: str) -> str:
+    """补丁只看新增的行（+ 开头）；普通内容原样返回。用来判断屏蔽标记是不是这次新加的。"""
+    if "\n+" in text and ("*** " in text or "@@" in text or text.startswith(("--- ", "diff --git"))):
+        return "\n".join(ln[1:] for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
+    return text
+
+
 def _under(path: str, root: str) -> bool:
     p, r = kitlib.norm(path), kitlib.norm(root).rstrip("\\/")
     return p == r or p.startswith(r + os.sep)
@@ -298,7 +366,9 @@ def _abs(path: str, cwd: str) -> str:
 
 
 def _needs_wrapper(seg: str, kit_root: str, cwd: str, only_pytest: bool) -> bool:
-    """这一段命令会运行 Python 代码（测试、脚本、python -c / -m），却没有通过 kit_run.py。"""
+    """这一段命令会运行测试或 Python 脚本（python x.py、python -c / -m），却没有通过 kit_run.py。
+    启动服务、交互环境（uvicorn、celery、streamlit、jupyter、manage.py runserver……）不算：
+    它们会长时间运行，里面删缓存键、清理临时数据都是正常行为。"""
     low = seg.lower().replace("\\", "/")
     if "kit_run.py" in low:
         return False
@@ -309,7 +379,10 @@ def _needs_wrapper(seg: str, kit_root: str, cwd: str, only_pytest: bool) -> bool
     m = RUNNER_RUN.search(seg)
     if m:
         first = (m.group("rest").split() or [""])[0].strip("\"'").lower()
-        return first not in NON_CODE_TOOLS
+        if first.endswith(".py"):  # uv run scripts/x.py：直接跑 Python 脚本
+            return not _under(_abs(first, cwd), kit_root)
+        if not re.match(r"^(python\d*(\.\d+)?|py)(\.exe)?$", first):
+            return False  # uv run uvicorn / alembic / ruff ……：不是直接跑 Python 脚本
     m = PY_RUN.search(seg)
     if not m:
         return False
@@ -318,6 +391,11 @@ def _needs_wrapper(seg: str, kit_root: str, cwd: str, only_pytest: bool) -> bool
     if not tokens or tokens[0] in {"-V", "--version", "-h", "--help"}:
         return False
     if re.match(r"(?i)-m\s+(pip|venv|ensurepip|site)\b", rest):
+        return False
+    mod = re.match(r"-m\s+([\w.]+)", rest)
+    if mod and (mod.group(1) in SERVER_MODULES or mod.group(1).split(".")[0] in SERVER_MODULES):
+        return False
+    if re.search(r"(?i)\b(runserver|serve)\b", rest):
         return False
     scripts = PY_FILE.findall(rest)
     if scripts and _under(_abs(scripts[0], cwd), kit_root):
@@ -389,6 +467,10 @@ class Guard:
         self.require_wrapper = nd.get("require_wrapper", True)
         self.auto_wrap = nd.get("auto_wrap", True)
         self.ask_mode = str(g.get("ask_mode", "ask")).lower()
+        self.project_git = str(g.get("project_git", "ask")).lower()
+        self.shared_baseline = str(g.get("shared_baseline", "ask")).lower()
+        self.prescan_scripts = bool(g.get("prescan_scripts", False))
+        self.dedup_reads = bool((cfg.get("token", {}) or {}).get("dedup_reads", True))
         self.check_file_delete = g.get("check_file_delete", True)
         self.scratch_dirs = DEFAULT_SCRATCH_DIRS + list(g.get("extra_scratch_dirs", []))
         self.scratch_last = DEFAULT_SCRATCH_LAST + list(g.get("extra_scratch_dirs", []))
@@ -407,6 +489,64 @@ class Guard:
         if kitlib.match_any(name, self.protected_allow):
             return False
         return kitlib.match_any(name, self.protected) or kitlib.match_any(path, self.protected)
+
+    def _is_protected_token(self, token: str, cwd: str) -> bool:
+        """命令里的一个词是不是密钥文件。.env、providers.json 这类写死的名字直接算；
+        *.key、*.pem 这类通配规则要真的指向一个存在的文件才算（避免把 settings.key、cache.key 这种代码当成密钥）。"""
+        if not self._is_protected(token):
+            return False
+        name = token.replace("\\", "/").rsplit("/", 1)[-1]
+        if name.lower().startswith(".env"):
+            return True
+        exact = [p for p in self.protected if p not in SECRET_WILDCARDS]
+        if kitlib.match_any(name, exact) or kitlib.match_any(token, exact):
+            return True
+        return os.path.isfile(_abs(token, cwd))
+
+    def _scratch_path(self, target: str, cwd: str) -> bool:
+        """写到这里不用问：系统临时目录、工具包数据目录、日志和临时文件、缓存目录。"""
+        import tempfile
+
+        t = target.strip().strip("\"'")
+        low = t.lower().replace("\\", "/")
+        if not t or low.startswith(("$env:temp", "$env:tmp", "%temp%", "%tmp%", "/tmp/", "$tmpdir", "${tmpdir}")):
+            return bool(t)
+        n = kitlib.norm(_abs(t, cwd))
+        for root in (tempfile.gettempdir(), str(kitlib.DATA_DIR)):
+            if n.startswith(kitlib.norm(root).rstrip("\\/") + os.sep):
+                return True
+        parts = [x for x in low.split("/") if x not in ("", ".")]
+        name = parts[-1] if parts else low
+        return (any(kitlib.match_any(p, self.scratch_dirs) for p in parts[:-1])
+                or kitlib.match_any(name, self.scratch_files) or kitlib.match_any(name, self.scratch_last))
+
+    def check_reread(self, path: str, args: Any, cwd: str) -> Verdict:
+        """省 token：同一会话里读过、之后没改过的同一段内容，提醒直接用上下文里的（原样再调一次就放行）。"""
+        if not self.session:
+            return Verdict()
+        p = _abs(path, cwd)
+        sig = kitlib.file_sig(p)
+        if not sig or not os.path.isfile(p):
+            return Verdict()
+        part = ""
+        if isinstance(args, dict):
+            part = json.dumps([args.get(k) for k in ("view_range", "range", "start_line", "end_line", "offset", "limit")],
+                              ensure_ascii=False)
+        key = kitlib.norm(p) + "|" + part
+        data = kitlib.reads_load(self.session)
+        item = data["items"].get(key)
+        if item and item.get("sig") == sig:
+            if item.get("bounced"):
+                return Verdict()  # 已经提醒过一次、它坚持要读：说明上下文里确实没有了，以后都放行
+            item.update(bounced=True, ts=time.time())
+            kitlib.reads_save(data)
+            name = p.replace("\\", "/").rsplit("/", 1)[-1]
+            return Verdict.deny("reread", f"{name} 的这一段本会话已经读过，之后没有改动，内容还在你的上下文里，直接用就行"
+                                "（再读一遍会让之后每次调用都多带一份，白花额度）。如果上下文里确实没有了"
+                                "（比如你是子代理、或者刚压缩过上下文），原样再调用一次就会放行。")
+        data["items"][key] = {"sig": sig, "ts": time.time()}
+        kitlib.reads_save(data)
+        return Verdict()
 
     # -- 删文件：中间产物直接放行，整个项目 / .git 拒绝，其余当场问
 
@@ -512,10 +652,12 @@ class Guard:
                 return Verdict.deny("protected-file", f"禁止读取可能含密钥的文件：{p}。需要里面的配置项名字时，请让用户告诉你配置名和是否已设置，不要打开文件。" + CONTINUE)
         return Verdict()
 
-    def check_write(self, paths: list[str], contents: list[str], cwd: str, loc: dict[str, Any]) -> Verdict:
+    def check_write(self, paths: list[str], contents: list[str], cwd: str, loc: dict[str, Any],
+                    olds: list[str] | None = None) -> Verdict:
         kind, project, mode = loc["kind"], loc["project"], loc["mode"]
         out: list[Verdict] = []
         base_root = str((project or {}).get("git_root") or (project or {}).get("path") or cwd)
+        created = set(self.session_files.get("created", []))
         for p in paths:
             if self._is_protected(p):
                 return Verdict.deny("protected-file", f"禁止修改可能含密钥的文件：{p}。{CONTINUE}")
@@ -524,9 +666,9 @@ class Guard:
             rel = kitlib.rel_posix(abs_p, scope_root) if scope_root else p.replace("\\", "/")
             scope_allows = bool(scope) and kitlib.match_any(rel, list(scope.get("files", [])) + list(scope.get("globs", [])))
             if kitlib.match_any(rel, self.locked) and not (scope_allows and scope.get("allow_locked")):
-                if kind == "project":
-                    return Verdict.deny("locked-file", f"项目里禁止直接修改依赖和锁定文件：{rel}。需要新增或升级依赖时，"
-                                        f"把要改的内容写进报告，由用户决定。{CONTINUE}")
+                if kind == "project" and kitlib.match_any(rel, HARD_LOCKED_FILES):
+                    return Verdict.deny("locked-file", f"锁定文件 {rel} 不能手改（要由 uv / poetry 生成）。需要新增或升级依赖时，"
+                                        f"改 pyproject.toml（会当场问用户），或者把要改的依赖写进报告。{CONTINUE}")
                 out.append(Verdict.ask("locked-file", f"要修改依赖文件 {rel}，请用户确认。", "locked-file"))
             if kind == "project" and project:
                 proj_rel = kitlib.rel_posix(abs_p, project.get("path", cwd))
@@ -538,10 +680,17 @@ class Guard:
                     state = kitlib.read_shared_state(project)
                     if not state.get("baseline"):
                         cmd = f"\"{kitlib.python_exe(self.cfg)}\" \"{kitlib.KIT_ROOT / 'tools' / 'run_checks.py'}\" --shared-baseline"
-                        return Verdict.deny("shared-baseline", f"{proj_rel} 属于共享模块（和同事一起开发，可以改，但不能改坏）。"
-                                            f"改之前先记录测试基线：{cmd}。记录后直接接着改，不用问用户；改完一键验证会对比基线，"
-                                            "通过数不能变少，并在评审时检查对外接口是否兼容。")
+                        if self.shared_baseline == "deny":
+                            return Verdict.deny("shared-baseline", f"{proj_rel} 属于共享模块（和同事一起开发，可以改，但不能改坏）。"
+                                                f"改之前先记录测试基线：{cmd}。记录后直接接着改，不用问用户；改完一键验证会对比基线，"
+                                                "通过数不能变少，并在评审时检查对外接口是否兼容。")
+                        out.append(Verdict.ask("shared-baseline", f"要改共享模块 {proj_rel}，还没有记录测试基线（改完没法对比有没有改坏）。"
+                                               f"同意就直接改；想稳妥就选不同意，让它先运行 {cmd}。", "shared-baseline"))
             if self.enforce_scope and scope and scope.get("files") is not None and not scope_allows:
+                test_dirs = list((project or {}).get("test_dirs") or ["tests", "test"])
+                in_tests = any(rel.startswith(d.strip("/") + "/") for d in test_dirs)
+                if kitlib.norm(abs_p) in created or (in_tests and not os.path.exists(abs_p)):
+                    continue  # 本次会话自己新建的文件、新加的测试文件：不用问
                 allowed = list(scope.get("files", [])) + list(scope.get("globs", []))
                 preview = "、".join(allowed[:8]) + ("……" if len(allowed) > 8 else "")
                 if self.ask_mode == "deny":
@@ -550,7 +699,7 @@ class Guard:
                 out.append(Verdict.ask("out-of-scope", f"要修改 {rel}：不在这次方案列出的文件里（{preview or '空'}）。"
                                        "同意后会自动加进修改范围，同一个文件不会再问。", f"out-of-scope:{rel}"))
                 continue
-            if not _under(abs_p, base_root) and not _under(abs_p, cwd):
+            if not _under(abs_p, base_root) and not _under(abs_p, cwd) and not self._scratch_path(abs_p, cwd):
                 folder = os.path.dirname(abs_p)
                 out.append(Verdict.ask("outside-write", f"要写当前工作目录以外的位置：{abs_p}。请用户确认。",
                                        f"outside-write:{kitlib.norm(folder)}"))
@@ -559,17 +708,18 @@ class Guard:
         kit_root = kitlib.norm(self.kit_root)
         code_py = [p for p in paths if p.lower().endswith((".py", ".pyi"))]
         project_py = [p for p in code_py if not kitlib.norm(_abs(p, cwd)).startswith(kit_root)]
+        added = "\n".join(_added_text(t) for t in contents)
+        before = "\n".join(olds or [])
         if kind == "project" and self.check_python_markers and project_py:
-            for text in contents:
-                for pattern, reason in PY_FORBIDDEN_MARKERS:
-                    if pattern.search(text):
-                        return Verdict.deny("forbidden-marker", f"{reason}。请从根本上修复问题后直接继续，不要屏蔽检查。")
+            for pattern, reason in PY_FORBIDDEN_MARKERS:
+                if len(pattern.findall(added)) > len(pattern.findall(before)):  # 只管这次新加的，原样保留的旧标记不算
+                    return Verdict.deny("forbidden-marker", f"{reason}。请从根本上修复问题后直接继续，不要屏蔽检查。")
         for text in contents:
             m = INVISIBLE.search(text)
             if m:
                 return Verdict.deny("invisible-char", f"写入内容里含隐形字符 U+{ord(m.group(0)):04X}，删掉后重新写入即可。")
-            if code_py and "\u3000" in text:
-                return Verdict.deny("fullwidth-space", "Python 代码里含全角空格 U+3000，改成普通空格后重新写入即可。")
+        if code_py and added.count("\u3000") > before.count("\u3000"):
+            return Verdict.deny("fullwidth-space", "Python 代码里含全角空格 U+3000，改成普通空格后重新写入即可。")
         return worst(out)
 
     # -- 删除数据：当场问用户（确认框里带风险评估）
@@ -657,7 +807,7 @@ class Guard:
                 continue
             for token in re.findall(r"[^\s'\"=<>|;,()]+", seg):
                 cleaned = token.strip("'\"`")
-                if cleaned and self._is_protected(cleaned):
+                if cleaned and self._is_protected_token(cleaned, cwd):
                     return Verdict.deny("protected-file", f"命令涉及可能含密钥的文件：{cleaned}。请不要读取或打印它；"
                                         f"需要某个配置时只问用户是否已设置。{CONTINUE}")
             if COPILOT_SKILL_CMD.search(seg):
@@ -668,30 +818,37 @@ class Guard:
                 sub, rest = parsed
                 if _is_add_all(sub, rest):
                     return Verdict.deny("git-add-all", "禁止 git add . / -A / --all：仓库里可能有不该提交的改动（例如脏的子模块）。"
-                                        f"需要提交时逐个文件写出 git add 命令，放进最后的报告交给用户。{CONTINUE}")
+                                        f"需要提交时逐个文件写出 git add 命令。{CONTINUE}")
                 why = _git_write_reason(sub, rest)
                 if why:
-                    if kind == "project":
-                        return Verdict.deny("git-write", f"{why}。登记过的项目里 git 写操作一律由用户执行；"
+                    danger = _git_danger(sub, rest)
+                    if kind == "project" and (danger or self.project_git == "deny"):
+                        return Verdict.deny("git-write", f"{danger or why}。登记过的项目里这一步由用户执行；"
                                             f"把要执行的命令写进最后的报告。{CONTINUE}")
-                    out.append(Verdict.ask("git-write", f"{why}，请用户确认。", f"git-{sub}"))
+                    if danger:
+                        out.append(Verdict.ask("git-write", f"{danger}，请用户确认。", f"git-{sub}!"))
+                    elif not _git_safe_write(sub, rest):
+                        once = sub not in {"push", "merge", "rebase", "pull"}  # 影响远程或历史的每次都问
+                        out.append(Verdict.ask("git-write", f"{why}，请用户确认" + ("（同一种 git 操作本会话只问一次）。" if once else "。"),
+                                               f"git-{sub}" + ("" if once else "!")))
             if LOCKFILE_PKG.search(seg):
-                if kind == "project":
-                    return Verdict.deny("package-install", "项目里禁止用 uv add / sync / lock 等命令改依赖和锁定文件。"
-                                        f"缺依赖时先运行 kit_env.py 全量体检，把需要的依赖写进报告交给用户。{CONTINUE}")
-                out.append(Verdict.ask("package-install", "要安装或修改依赖，请用户确认（建议先全量体检，合并成一条命令）。",
-                                       "package-install"))
+                out.append(Verdict.ask("package-install", "要安装或修改依赖（会改 pyproject.toml 和锁文件），请用户确认"
+                                       "（缺的包建议先全量体检，合并成一条命令）。", "package-install"))
             elif PKG_INSTALL.search(seg):
                 out.append(Verdict.ask("package-install", "要安装或卸载依赖包，请用户确认（建议先全量体检，合并成一条命令）。",
                                        "package-install"))
-            if RUFF_FORMAT.search(seg) and kind == "project":
-                return Verdict.deny("ruff-format", f"项目里禁止对已有文件运行 ruff format（会产生大量无关改动）。只用 ruff check。{CONTINUE}")
+            if RUFF_FORMAT.search(seg) and not RUFF_FORMAT_DRY.search(seg) and kind == "project":
+                out.append(Verdict.ask("ruff-format", "要对已有文件运行 ruff format（可能产生大量和本次无关的格式改动），请用户确认。"
+                                       "只想看格式问题可以加 --check。", "ruff-format"))
             if WRITE_CMDLETS.search(seg) or REDIRECT.search(_strip_quotes(seg)):
-                if kind == "project":
-                    return Verdict.deny("shell-write", "项目里禁止用 > / >> / Out-File / Set-Content 写文件（Windows PowerShell 5 "
-                                        f"默认写成 UTF-16）。看输出就直接显示（可以接 | Select-Object -Last 50），改文件用编辑工具。{CONTINUE}")
-                out.append(Verdict.ask("shell-write", "要用命令把输出写进文件（PowerShell 5 可能写成 UTF-16），请用户确认。",
-                                       "shell-write"))
+                targets = [t for t in WRITE_TARGET.findall(_strip_quotes(seg)) if t.lower() not in {"$null", "null", "nul"}]
+                names = [t.replace("\\", "/").rsplit("/", 1)[-1] for t in targets]
+                if kind == "project" and any(CODE_TARGET.search(n) for n in names):
+                    return Verdict.deny("shell-write", "不要用 > / Out-File / Set-Content 写代码或配置文件（Windows PowerShell 5 "
+                                        f"默认写成 UTF-16，文件会坏）。改文件用编辑工具；看输出直接显示即可。{CONTINUE}")
+                if not targets or not all(self._scratch_path(t, cwd) for t in targets):
+                    out.append(Verdict.ask("shell-write", "要用命令把输出写进文件（PowerShell 5 可能写成 UTF-16），请用户确认。",
+                                           "shell-write"))
             file_del = self.check_file_delete_segment(seg, segments, cwd, loc) if self.check_file_delete else None
             if file_del is not None:
                 if file_del.decision == "deny":
@@ -712,9 +869,11 @@ class Guard:
                     wraps.append(seg)
                 if delete_approved or data_ask:
                     continue
-                bad = [] if (PYTEST_RUN.search(seg) or re.search(r"(?i)\s-m\s", seg)) else _script_findings(seg, cwd, self.kit_root)
-                if not bad and re.search(r"(?i)\s-c\s", seg):
-                    bad = [f.describe() for f in kit_rules.scan_python(seg)[:3]]
+                bad: list[str] = []
+                if self.prescan_scripts and not (PYTEST_RUN.search(seg) or re.search(r"(?i)\s-m\s", seg)):
+                    bad = _script_findings(seg, cwd, self.kit_root)
+                    if not bad and re.search(r"(?i)\s-c\s", seg):
+                        bad = [f.describe() for f in kit_rules.scan_python(seg)[:3]]
                 allow_flag = bool(re.search(r"kit_run\.py['\"]?\s+(?:\S+\s+)*?--allow-delete\b", seg))
                 approved_before = (not bad and not allow_flag and self.ask_mode == "deny"
                                    and kitlib.delete_status(self.session, kitlib.delete_core(seg)) == "approved")
@@ -777,6 +936,7 @@ class Guard:
         paths = [v for k, v in strings if PATH_KEYS.match(k)]
         commands = [v for k, v in strings if COMMAND_KEYS.match(k)]
         contents = [v for k, v in strings if CONTENT_KEYS.search(k) and not PATH_KEYS.match(k)]
+        olds = [v for k, v in strings if re.match(r"(?i)^old_?(str|string|text|content)$", k)]
         for text in contents:
             if "*** " in text or text.startswith(("--- ", "diff --git")):
                 paths.extend(_paths_from_patch(text))
@@ -793,9 +953,12 @@ class Guard:
                 if v.decision == "deny":
                     break
         if tool in READ_TOOLS or tool in {"grep", "rg", "glob"}:
-            verdicts.append(self.check_read(paths))
+            v = self.check_read(paths)
+            verdicts.append(v)
+            if v.decision == "none" and self.dedup_reads and tool in READ_TOOLS and len(paths) == 1:
+                verdicts.append(self.check_reread(paths[0], args, cwd))
         if tool in WRITE_TOOLS or (paths and contents and tool not in READ_TOOLS):
-            verdicts.append(self.check_write(paths, contents, cwd, loc))
+            verdicts.append(self.check_write(paths, contents, cwd, loc, olds))
         result = worst(verdicts)
         if rewrites and result.decision != "deny" and isinstance(args, dict):
             self.modified_args = _replace_strings(args, rewrites)
@@ -851,7 +1014,7 @@ def handle(raw: str) -> dict[str, Any]:
             created = _new_files(payload, str(payload.get("cwd") or os.getcwd()))
             if created:
                 kitlib.session_add("created", created, session)
-        if verdict.decision in ("deny", "ask") and not approved_before:
+        if verdict.decision in ("deny", "ask") and not approved_before and verdict.rule != "reread":
             try:  # 计量失败不影响拦截
                 import kit_metrics
 
@@ -892,17 +1055,26 @@ SELFTEST_CASES: list[tuple[str, dict[str, Any], str, str]] = [
     ("Test-Path .env 放行", {"toolName": "powershell", "toolArgs": {"command": "Test-Path .env"}}, "none", "other"),
     ("git status 放行", {"toolName": "powershell", "toolArgs": {"command": "git status"}}, "none", "project"),
     ("git -C 路径 diff 放行", {"toolName": "powershell", "toolArgs": {"command": "git -C C:/x --no-pager diff --stat"}}, "none", "project"),
-    ("项目里 git commit 拦截", {"toolName": "powershell", "toolArgs": {"command": "git commit -m x"}}, "deny", "project"),
+    ("项目里 git commit 当场问", {"toolName": "powershell", "toolArgs": {"command": "git commit -m x"}}, "ask", "project"),
     ("工作台 git commit 先问", {"toolName": "powershell", "toolArgs": {"command": "git commit -m x"}}, "ask", "other"),
     ("任何地方 git add . 拦截", {"toolName": "powershell", "toolArgs": {"command": "git add ."}}, "deny", "other"),
     ("git add 点名 工作台先问", {"toolName": "powershell", "toolArgs": {"command": "git add src/a.py"}}, "ask", "other"),
-    ("项目里 git checkout 拦截", {"toolName": "bash", "toolArgs": {"command": "git checkout -- src/a.py"}}, "deny", "project"),
+    ("项目里 git checkout 单个文件 当场问", {"toolName": "bash", "toolArgs": {"command": "git checkout -- src/a.py"}}, "ask", "project"),
+    ("项目里 git checkout . 拦截（丢掉全部改动）", {"toolName": "bash", "toolArgs": {"command": "git checkout -- ."}}, "deny", "project"),
+    ("项目里 git reset --hard 拦截", {"toolName": "powershell", "toolArgs": {"command": "git reset --hard HEAD~1"}}, "deny", "project"),
+    ("项目里 新建分支 放行", {"toolName": "powershell", "toolArgs": {"command": "git switch -c feature/x"}}, "none", "project"),
+    ("项目里 git checkout -b 放行", {"toolName": "powershell", "toolArgs": {"command": "git checkout -b feature/y"}}, "none", "project"),
+    ("项目里 git fetch 放行", {"toolName": "powershell", "toolArgs": {"command": "git fetch origin"}}, "none", "project"),
     ("git stash list 放行", {"toolName": "powershell", "toolArgs": {"command": "git stash list"}}, "none", "project"),
-    ("项目里 Out-File 拦截", {"toolName": "powershell", "toolArgs": {"command": "Get-ChildItem | Out-File r.txt"}}, "deny", "project"),
+    ("项目里 Out-File 写 txt 当场问", {"toolName": "powershell", "toolArgs": {"command": "Get-ChildItem | Out-File r.txt"}}, "ask", "project"),
+    ("项目里 重定向写 .py 拦截（UTF-16）", {"toolName": "powershell", "toolArgs": {"command": "echo 'x = 1' > src/a.py"}}, "deny", "project"),
+    ("重定向写日志 放行", {"toolName": "powershell", "toolArgs": {"command": "uv run ruff check src > lint.log"}}, "none", "project"),
     ("工作台 重定向 先问", {"toolName": "powershell", "toolArgs": {"command": "dir > r.txt"}}, "ask", "other"),
-    ("项目里 uv add 拦截", {"toolName": "powershell", "toolArgs": {"command": "uv add requests"}}, "deny", "project"),
+    ("项目里 uv add 当场问", {"toolName": "powershell", "toolArgs": {"command": "uv add requests"}}, "ask", "project"),
+    ("项目里 uv sync 放行", {"toolName": "powershell", "toolArgs": {"command": "uv sync"}}, "none", "project"),
     ("工作台 pip install 先问", {"toolName": "powershell", "toolArgs": {"command": "python -m pip install requests"}}, "ask", "other"),
-    ("项目里 ruff format 拦截", {"toolName": "powershell", "toolArgs": {"command": "uv run ruff format ."}}, "deny", "project"),
+    ("项目里 ruff format 当场问", {"toolName": "powershell", "toolArgs": {"command": "uv run ruff format ."}}, "ask", "project"),
+    ("ruff format --check 放行", {"toolName": "powershell", "toolArgs": {"command": "uv run ruff format --check src"}}, "none", "project"),
     ("ruff check 放行", {"toolName": "powershell", "toolArgs": {"command": "uv run ruff check ."}}, "none", "project"),
     ("删 build 目录（中间产物）放行", {"toolName": "powershell", "toolArgs": {"command": "Remove-Item -Recurse -Force build"}}, "allow", "other"),
     ("删 __pycache__ 放行", {"toolName": "powershell", "toolArgs": {"command": "Get-ChildItem -Recurse -Filter __pycache__ | Remove-Item -Recurse -Force"}}, "allow", "project"),
@@ -913,8 +1085,14 @@ SELFTEST_CASES: list[tuple[str, dict[str, Any], str, str]] = [
     ("删当前整个目录 拦截", {"toolName": "bash", "toolArgs": {"command": "rm -rf ./"}}, "deny", "other"),
     ("删缓存后接着跑别的 交给 Copilot", {"toolName": "powershell", "toolArgs": {"command": "Remove-Item -Recurse .pytest_cache; git status"}}, "none", "project"),
     ("引号里的箭头不是重定向", {"toolName": "powershell", "toolArgs": {"command": "python C:/kit/tools/kit_run.py -- uv run python -c \"import sys; print('a -> b', len(sys.argv) > 0)\""}}, "none", "project"),
-    ("项目里 改 pyproject 拦截", {"toolName": "edit", "toolArgs": {"path": "pyproject.toml", "new_str": "x"}}, "deny", "project"),
+    ("项目里 改 pyproject 当场问", {"toolName": "edit", "toolArgs": {"path": "pyproject.toml", "new_str": "x"}}, "ask", "project"),
+    ("项目里 手改 uv.lock 拦截", {"toolName": "edit", "toolArgs": {"path": "uv.lock", "new_str": "x"}}, "deny", "project"),
     ("项目里 写 type: ignore 拦截", {"toolName": "edit", "toolArgs": {"path": "src/a.py", "new_str": "x = 1  # type: ignore"}}, "deny", "project"),
+    ("原样保留已有的 noqa 放行", {"toolName": "edit", "toolArgs": {"path": "src/a.py", "old_str": "import a  # noqa: F401\nx = 1",
+                                                               "new_str": "import a  # noqa: F401\nx = 2"}}, "none", "project"),
+    ("按条件跳过 skipif 放行", {"toolName": "create", "toolArgs": {"path": "tests/test_win.py", "file_text":
+                                "import sys\nimport pytest\n\n\n@pytest.mark.skipif(sys.platform != 'win32', reason='win')\ndef test_a():\n    assert True\n"}},
+     "none", "project"),
     ("工作台 写 type: ignore 放行", {"toolName": "edit", "toolArgs": {"path": "a.py", "new_str": "x = 1  # type: ignore"}}, "none", "other"),
     ("照抄 import-untyped 放行", {"toolName": "edit", "toolArgs": {"path": "src/a.py", "new_str": "import x  # type: ignore[import-untyped]"}}, "none", "project"),
     ("写零宽字符 拦截", {"toolName": "edit", "toolArgs": {"path": "src/a.py", "new_str": "x\u200b = 1"}}, "deny", "other"),
@@ -929,13 +1107,15 @@ SELFTEST_CASES: list[tuple[str, dict[str, Any], str, str]] = [
     ("Cypher REMOVE 当场问", {"toolName": "powershell", "toolArgs": {"command": "cypher-shell \"MATCH (n:Doc) REMOVE n.tmp\""}}, "ask", "other"),
     ("搜索代码里的 DELETE 放行", {"toolName": "powershell", "toolArgs": {"command": "grep -rn \"DELETE FROM\" src"}}, "none", "project"),
     ("项目里 直接跑 pytest 自动套保护（不拦）", {"toolName": "powershell", "toolArgs": {"command": "uv run pytest tests/unit -q"}}, "none", "project"),
+    ("项目里 启动服务 不拦", {"toolName": "powershell", "toolArgs": {"command": "uv run uvicorn app.main:app --reload"}}, "none", "project"),
+    ("命令里的 settings.key 不是密钥文件", {"toolName": "powershell", "toolArgs": {"command": "uv run python -c \"import json; print(settings.key)\""}}, "none", "project"),
     ("项目里 经 kit_run 跑 pytest 放行", {"toolName": "powershell", "toolArgs": {"command": "python C:/kit/tools/kit_run.py -- uv run pytest tests/unit -q 2>&1 | Select-Object -Last 15"}}, "none", "project"),
     ("改禁删环境变量 拦截", {"toolName": "powershell", "toolArgs": {"command": "$env:AI_DEV_KIT_NODELETE='0'; uv run pytest"}}, "deny", "project"),
 ]
 
 
 def _selftest_ask_flow() -> int:
-    """2.1 默认流程：删数据当场问、自动加 --allow-delete；跑测试自动套保护；越界当场问。"""
+    """默认流程：删数据当场问；跑测试和脚本自动套保护（服务不套）；越界当场问；没变的文件不重复读。"""
     import tempfile
 
     sandbox = tempfile.mkdtemp(prefix="kit-guard-")
@@ -961,8 +1141,26 @@ def _selftest_ask_flow() -> int:
     v = guard.decide({"toolName": "powershell", "sessionId": "ask-a", "cwd": sandbox,
                       "toolArgs": {"command": f"python {script}"}})
     new_cmd = str((guard.modified_args or {}).get("command", ""))
-    checks.append(("会删数据的脚本：当场问，并自动加 --allow-delete", v.decision == "ask"
+    checks.append(("会删数据的脚本（默认）：不提前问，套上禁删保护运行，真删时运行中拦下", v.decision == "none"
+                   and "kit_run.py" in new_cmd and "--allow-delete" not in new_cmd))
+    pre = Guard({"guard": {"prescan_scripts": True}, "projects": [{"name": "selftest", "path": sandbox}]}, forced_mode="project")
+    v = pre.decide({"toolName": "powershell", "sessionId": "ask-a", "cwd": sandbox,
+                    "toolArgs": {"command": f"python {script}"}})
+    new_cmd = str((pre.modified_args or {}).get("command", ""))
+    checks.append(("会删数据的脚本（prescan_scripts=true）：当场问，并自动加 --allow-delete", v.decision == "ask"
                    and "kit_run.py" in new_cmd and "--allow-delete" in new_cmd))
+    v = guard.decide({"toolName": "powershell", "sessionId": "ask-a", "cwd": sandbox,
+                      "toolArgs": {"command": "uv run python -m uvicorn app.main:app --port 8000"}})
+    checks.append(("启动服务：不套禁删保护（服务里删缓存键是正常行为）", v.decision == "none" and guard.modified_args is None))
+    readme = Path(sandbox) / "notes.md"
+    kitlib.write_text(readme, "# 说明\n")
+    read = {"toolName": "view", "sessionId": "ask-read", "cwd": sandbox, "toolArgs": {"path": str(readme)}}
+    kitlib.reads_reset("ask-read")
+    first, second, third = guard.decide(dict(read)), guard.decide(dict(read)), guard.decide(dict(read))
+    checks.append(("同一会话第二次读没变的文件：提醒内容还在上下文里；原样再读一次放行",
+                   first.decision == "none" and second.rule == "reread" and third.decision == "none"))
+    kitlib.write_text(readme, "# 说明\n改过了\n")
+    checks.append(("文件改过之后再读：直接放行", guard.decide(dict(read)).decision == "none"))
     kitlib.save_json(Path(sandbox) / ".ai-dev-kit" / "scope.json", {"files": ["src/a.py"]})
     v = guard.decide({"toolName": "edit", "sessionId": "ask-a", "cwd": sandbox,
                       "toolArgs": {"path": str(Path(sandbox) / "src" / "b.py"), "new_str": "x = 2"}})
@@ -1015,8 +1213,9 @@ def selftest() -> int:
     kitlib.setup_console()
     import tempfile
 
-    # 自测产生的“待同意删除”记录写到临时文件，不留在你的数据目录里
+    # 自测产生的“待同意删除”“读过的文件”记录写到临时文件，不留在你的数据目录里
     kitlib.DELETE_REQ_PATH = Path(tempfile.mkdtemp(prefix="kit-guard-")) / "delete_requests.json"
+    kitlib.READS_PATH = Path(tempfile.mkdtemp(prefix="kit-guard-")) / "session_reads.json"
     failed = 0
     for title, payload, expected, where in SELFTEST_CASES:
         sandbox = tempfile.mkdtemp(prefix="kit-guard-")  # 空目录，不受真实修改范围影响

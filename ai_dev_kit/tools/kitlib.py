@@ -403,6 +403,11 @@ def nodelete_env(base: dict[str, str] | None = None, allow_delete: bool = False)
     env["PYTHONPATH"] = os.pathsep.join(parts)
     env["AI_DEV_KIT_NODELETE"] = "1"
     env["AI_DEV_KIT_HOME"] = str(DATA_DIR)
+    try:  # 松紧：standard（默认，只拦批量删数据）/ strict（2.1 的做法），见 runtime/kit_nodelete.py
+        level = str((load_config().get("nodelete", {}) or {}).get("level", "standard")).lower()
+    except Exception:
+        level = "standard"
+    env["AI_DEV_KIT_NODELETE_LEVEL"] = "strict" if level == "strict" else "standard"
     if allow_delete:
         env["AI_DEV_KIT_ALLOW_DELETE"] = "1"
     else:
@@ -645,6 +650,44 @@ def session_add(kind: str, paths: list[str], session_id: str = "") -> None:
             items.append(n)
     data[kind] = items[-500:]
     save_json(SESSION_FILES_PATH, data)
+
+
+# ---------------------------------------------------------------- 本次会话读过的文件（省 token：没变的不重复读）
+#
+# 守卫在模型要读文件时查这里：同一会话里读过、文件从那以后没变过（修改时间和大小都一样），
+# 内容就还在上下文里，再读一遍只会让之后每一次调用多带一份。上下文被压缩（/compact）后清空。
+
+READS_PATH = DATA_DIR / "session_reads.json"
+
+
+def file_sig(path: Path | str) -> str:
+    """文件的“版本”：修改时间 + 大小。读不到返回空字符串。"""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return ""
+    return f"{int(st.st_mtime_ns)}:{st.st_size}"
+
+
+def reads_load(session_id: str) -> dict[str, Any]:
+    data = load_json(READS_PATH, {}) or {}
+    if data.get("session") != session_id:
+        data = {"session": session_id, "items": {}}
+    data.setdefault("items", {})
+    return data
+
+
+def reads_save(data: dict[str, Any]) -> None:
+    items = data.get("items", {})
+    if len(items) > 400:
+        keep = sorted(items, key=lambda k: float(items[k].get("ts", 0)))[-300:]
+        data["items"] = {k: items[k] for k in keep}
+    save_json(READS_PATH, data)
+
+
+def reads_reset(session_id: str = "") -> None:
+    """上下文被压缩或新会话开始：之前读过的内容已经不在上下文里了。"""
+    save_json(READS_PATH, {"session": session_id, "items": {}})
 
 
 # ---------------------------------------------------------------- 共享模块（和同事一起开发的代码）

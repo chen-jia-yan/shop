@@ -7,8 +7,10 @@
     userPromptSubmitted   一轮开始；上一轮结束到现在 = 等你回复的时间
     postToolUse           工具调用次数；skill / task 调用记为“用到的能力”
     subagentStart/Stop    代理调用次数和耗时
-    agentStop             一轮结束：AI 干活的时间；从 transcriptPath 读真实 token，读不到就按字数估算并标“估算”
+    agentStop             一轮结束：AI 干活的时间；从 transcriptPath 读真实 token，读不到就按字数估算并标“估算”；
+                          累计估算这个对话的上下文有多长，超过 token.context_warn（默认 6 万）时提醒换对话
     notification          需要你确认 / 回答时，机器人亮“该你了”
+    preCompact            上下文被压缩：长度估算按两成重新算
 
 token 估算方法：中文约 1.5 字 1 个 token，英文和代码约 4 个字符 1 个 token。只用来看趋势，不是账单。
 
@@ -235,9 +237,17 @@ def record(event: str, payload: dict[str, Any], cwd: str = "") -> dict[str, Any]
         day["recent"] = (day.get("recent", []) + [{
             "ts": now, "sec": round(dur, 1), "tokens": tin + tout, "est": est,
             "project": sess.get("project", ""), "head": sess.get("prompt_head", "")}])[-RECENT_KEEP:]
-        sess.update(turn_start=0, turn_chars=0, waiting_since=now)
-        info = {"sec": dur, "tokens": tin + tout, "est": est}
-        _alert("turn_done", "这一轮做完了，该你看结果了", sid)
+        # 对话越长，之后每一次调用要重新发送的内容就越多：粗略累计这个会话的上下文大小，超过阈值就提醒换对话
+        ctx_chars = int(sess.get("ctx_chars", 0)) + int(sess.get("turn_chars", 0))
+        ctx = estimate_tokens("x" * ctx_chars) if ctx_chars else 0
+        sess.update(turn_start=0, turn_chars=0, waiting_since=now, ctx_chars=ctx_chars, ctx_tokens=ctx)
+        info = {"sec": dur, "tokens": tin + tout, "est": est, "ctx": ctx}
+        warn = int((cfg.get("token", {}) or {}).get("context_warn", 60000))
+        if warn and ctx >= warn:
+            _alert("turn_done", f"这一轮做完了。对话已经很长（约 {fmt_tok(ctx)}），之后每一步都要重新带上这些内容："
+                                "让它写交接（kit_handoff.py save）后开新对话，或者先输入 /compact", sid)
+        else:
+            _alert("turn_done", "这一轮做完了，该你看结果了", sid)
     elif event == "notification":
         ntype = str(payload.get("notification_type") or "")
         if ntype in ("permission_prompt", "elicitation_dialog"):
@@ -252,6 +262,7 @@ def record(event: str, payload: dict[str, Any], cwd: str = "") -> dict[str, Any]
         day["env_hints"] += 1
     elif event == "compact":
         day["compactions"] += 1
+        sess["ctx_chars"] = int(int(sess.get("ctx_chars", 0)) * 0.2)  # 压缩后大约只剩摘要
     elif event == "session_end":
         state.pop(sid, None)
 
@@ -354,6 +365,17 @@ def last_turn(data: dict[str, Any]) -> dict[str, Any]:
     """最近一轮的记录（没有时返回空字典）。"""
     recent = list(data.get("recent", []))
     return dict(recent[-1]) if recent else {}
+
+
+def current_context() -> dict[str, Any]:
+    """最近活动的会话估算的上下文大小，以及提醒阈值（面板顶部的“对话长度”条用）。"""
+    state = kitlib.load_json(STATE_PATH, {}) or {}
+    live = [v for v in state.values() if isinstance(v, dict)]
+    if not live:
+        return {}
+    sess = max(live, key=lambda v: float(v.get("seen", 0)))
+    warn = int((kitlib.load_config().get("token", {}) or {}).get("context_warn", 60000))
+    return {"tokens": int(sess.get("ctx_tokens", 0)), "warn": warn, "project": sess.get("project", "")}
 
 
 def fmt_sec(sec: float) -> str:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 from typing import Callable
@@ -127,16 +128,20 @@ def _t_assess() -> None:
     expect("只读查询" in high.render(), "风险评估里应当建议先做只读计数")
 
 
-@case("守卫：共享模块没记基线时拦下，记了基线后放行，例外文件直接放行")
+@case("守卫：共享模块没记基线时当场问（shared_baseline=deny 时拦下），记了基线后放行，例外文件直接放行")
 def _t_shared_area() -> None:
     import guard
 
     root = Path(tempfile.mkdtemp())
     proj = {"name": "p", "path": str(root), "shared": ["src/qa/**"], "shared_allow": ["src/qa/browse.py"]}
     g = guard.Guard({"guard": {}, "projects": [proj]}, forced_mode="project")
+    strict = guard.Guard({"guard": {"shared_baseline": "deny"}, "projects": [proj]}, forced_mode="project")
     edit = {"toolName": "edit", "toolArgs": {"path": str(root / "src" / "qa" / "x.py"), "new_str": "y = 2"}, "cwd": str(root)}
     allow = {"toolName": "edit", "toolArgs": {"path": str(root / "src" / "qa" / "browse.py"), "new_str": "y = 2"}, "cwd": str(root)}
-    expect(g.decide(dict(edit)).rule == "shared-baseline", "没记基线时应当拦下")
+    v = g.decide(dict(edit))
+    expect(v.rule == "shared-baseline" and v.decision == "ask", f"没记基线时应当当场问：{v}")
+    v = strict.decide(dict(edit))
+    expect(v.rule == "shared-baseline" and v.decision == "deny", f"shared_baseline=deny 时应当拦下：{v}")
     expect(g.decide(dict(allow)).decision == "none", "例外文件应当直接放行")
     kitlib.save_json(kitlib.shared_state_path(proj), {"baseline": {"passed": 3, "failed": 0}})
     expect(g.decide(dict(edit)).decision == "none", "记了基线后应当放行")
@@ -374,7 +379,9 @@ def _t_catalog() -> None:
     names = {i["name"] for i in items}
     expect({"kit-debug-bug", "kit-data-safety", "kit-env-fix", "kit-skill-lab"} <= names, f"能力目录缺少技能：{names}")
     hit = kit_catalog.match("为什么报错", items)
-    expect(hit and hit[0][1]["name"] == "kit-debug-bug", f"“为什么报错”没匹配到排障：{hit}")
+    top = hit[0][0] if hit else 0
+    top_names = {h[1]["name"] for h in hit if h[0] == top}  # 技能和排障代理同分时谁排前面都对
+    expect("kit-debug-bug" in top_names, f"“为什么报错”没匹配到排障：{hit}")
     hit2 = kit_catalog.match("测试报了 KitDeleteBlocked", items)
     expect(hit2 and hit2[0][1]["name"] == "kit-data-safety", f"删除被拦没匹配到数据安全：{hit2}")
     expect(not kit_catalog.match("今天天气不错", items), "无关的话不应当匹配到能力")
@@ -397,13 +404,87 @@ def _t_migrate() -> None:
     expect(install.migrate_config(cfg) == [], "第二次运行不应当再改")
 
 
-@case("会话注入：写明模式、删除要先问、一次做完、能力目录")
+@case("会话注入：写明模式；通用规则不重复注入（在个人规则里）；能力目录默认不注入；不超长")
 def _t_session_context() -> None:
     import session_start
 
     text = session_start.build_context(tempfile.mkdtemp(), {"projects": []})
-    for word in ("模式：", "等用户回复同意", "一次做完", "kit_env.py", "可以用的技能和代理"):
-        expect(word in text, f"会话注入里缺少：{word}")
+    expect("模式：" in text, "会话注入里缺少模式")
+    expect("可以用的技能和代理" not in text, "能力目录默认不应整段注入（每次调用都要重新发送）")
+    expect(len(text) < 1200, f"非项目目录的会话注入太长：{len(text)} 字")
+    full = session_start.build_context(tempfile.mkdtemp(), {"projects": [], "capabilities": {"inject_catalog": True}})
+    expect("可以用的技能和代理" in full, "inject_catalog=true 时应当注入能力目录")
+    personal = kitlib.read_text(kitlib.KIT_ROOT / "instructions" / "personal.md")
+    for word in ("守卫会当场弹确认框", "一次做完", "kit_env.py", "kit_map.py", "kit_handoff.py"):
+        expect(word in personal, f"个人规则里缺少：{word}")
+
+
+@case("项目地图：解析类和函数、按修改时间增量更新、find / changed 能找到")
+def _t_project_map() -> None:
+    import kit_map
+
+    root = Path(tempfile.mkdtemp())
+    kitlib.write_text(root / "src" / "svc.py", '"""上传服务。"""\n\n\nclass UploadService:\n    def upload(self):\n        pass\n\n\n'
+                                                "def helper():\n    return 1\n")
+    kitlib.write_text(root / "src" / "bad.py", "def (:\n")
+    data = kit_map.build(root, None, quiet=True)
+    entry = data["files"].get("src/svc.py", {})
+    expect(entry.get("doc") == "上传服务。", f"地图没记下文件说明：{entry}")
+    expect(any("UploadService" in x for x in kit_map.find(data, "upload")), "find 找不到类")
+    expect(any("upload" in x and "UploadService" in x for x in kit_map.find(data, "upload")), "find 找不到方法")
+    expect("error" in data["files"].get("src/bad.py", {}), "语法错误的文件应当标出来，不能让生成失败")
+    again = kit_map.build(root, None, quiet=True)
+    expect(not kit_map.changed(again), "没改过的文件不应当算“变了”")
+    time.sleep(0.05)
+    kitlib.write_text(root / "src" / "svc.py", "def helper2():\n    return 2\n")
+    third = kit_map.build(root, None, quiet=True)
+    expect(any("svc.py" in x for x in kit_map.changed(third)), "改过的文件应当出现在 changed 里")
+    expect(kit_map.overview(third), "概览不应为空")
+
+
+@case("交接说明：手动保存和自动记录都能读出来，过期的不注入")
+def _t_handoff() -> None:
+    import kit_handoff
+
+    root = Path(tempfile.mkdtemp())
+    kit_handoff.save_manual(root, "重复上传幂等", "服务层已改", "改接口层")
+    text = kit_handoff.render(root, with_git=False)
+    expect("重复上传幂等" in text and "改接口层" in text, f"交接里缺内容：{text}")
+    data = kit_handoff.load(root)
+    data["manual"]["ts"] = 0
+    kitlib.save_json(kit_handoff.handoff_path(root), data)
+    expect(not kit_handoff.render(root, with_git=False), "两周前的交接不应当再注入")
+
+
+@case("测试输出压缩：长输出只留失败、报错、汇总和结尾；短输出原样")
+def _t_condense() -> None:
+    import kit_run
+
+    lines = [f"tests/test_{i}.py ....." for i in range(300)]
+    lines[120] = "FAILED tests/test_120.py::test_upload - AssertionError: 1 != 2"
+    lines += ["=== 1 failed, 299 passed in 3.2s ==="]
+    out, skipped = kit_run.condense(lines, 40)
+    joined = "\n".join(out)
+    expect("FAILED tests/test_120.py" in joined and "1 failed, 299 passed" in joined, "压缩后丢了失败行或汇总")
+    expect(len(out) <= 60 and skipped > 200, f"压缩得不够：留了 {len(out)} 行")
+    short = ["a", "b"]
+    expect(kit_run.condense(short, 40) == (short, 0), "短输出应当原样返回")
+
+
+@case("自动进度：改文件 → 改代码，跑测试 → 验证；一轮结束后停止流动")
+def _t_auto_progress() -> None:
+    import kit_events
+    import kit_status
+
+    kit_status.write_status("analyzing", "看需求", task="测试")
+    kit_events.auto_progress({"toolName": "edit", "toolArgs": {"path": "src/a.py"}, "cwd": tempfile.mkdtemp()}, "s-prog")
+    expect(kit_status.read_status()["stage"] == "working", "改文件后应当进入“改代码”")
+    kit_events.auto_progress({"toolName": "powershell", "toolArgs": {"command": "uv run pytest -q"}}, "s-prog")
+    expect(kit_status.read_status()["stage"] == "checking", "跑测试后应当进入“验证”")
+    kit_events.auto_progress({"toolName": "view", "toolArgs": {"path": "src/b.py"}}, "s-prog")
+    expect(int(kit_status.read_status().get("acts") or 0) >= 2, "同一阶段的动作数应当累加")
+    kit_events.on_stop({"sessionId": "s-prog", "cwd": tempfile.mkdtemp()})
+    expect(kitlib.load_json(kit_status.STATUS_PATH, {}).get("paused"), "一轮结束后进度条应当停止流动")
 
 
 @case("全量体检：从代码的 import 里找出第三方包，排除标准库和本项目自己的模块")

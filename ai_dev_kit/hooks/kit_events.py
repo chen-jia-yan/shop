@@ -1,15 +1,18 @@
 """通用事件钩子：一个脚本处理 Copilot 的多种事件，第一个参数是事件名。
 
-    kit_events.py prompt          userPromptSubmitted   记录一轮开始、清掉“该你了”；识别用户对删除的“同意 / 不要”
+    kit_events.py prompt          userPromptSubmitted   记录一轮开始、清掉“该你了”；识别用户对删除的“同意 / 不要”；
+                                                        开发类需求时机器人进度条自动进入“分析”
     kit_events.py transform       userPromptTransformed 在模型看到的消息末尾附一行提示（模式 / 可能适用的能力 / 需求缺什么）
     kit_events.py tool            postToolUse           记工具和能力的使用；确认“问一次”；缺包缺配置时提醒一次查全；
-                                                        发现“拆成很多小步”时提醒一次做完；运行中删除被拦时登记待同意
+                                                        发现“拆成很多小步”时提醒一次做完；运行中删除被拦时登记待同意；
+                                                        按工具自动更新进度（改文件 → 改代码，跑测试 → 验证，评审代理 → 评审），
+                                                        模型不用再专门调用命令报进度（每次调用都要带上整段上下文，很费额度）
     kit_events.py tool_fail       postToolUseFailure    同上，失败时的恢复建议
-    kit_events.py stop            agentStop             一轮结束：计时、token；机器人亮“该你了”
+    kit_events.py stop            agentStop             一轮结束：计时、token；机器人亮“该你了”；自动记一份交接（不花额度）
     kit_events.py subagent_start  subagentStart         给代理带上红线和当前模式
     kit_events.py subagent_stop   subagentStop          记代理耗时
     kit_events.py notification    notification          需要你确认或回答时，机器人亮“该你了”
-    kit_events.py compact         preCompact            记一次上下文压缩
+    kit_events.py compact         preCompact            记一次上下文压缩；之前读过的文件允许重新读
     kit_events.py end             sessionEnd            会话结束
 
 任何异常都吞掉并记日志，输出 {}，绝不影响会话。agentStop 从不阻止结束。
@@ -21,6 +24,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -160,6 +164,10 @@ def on_tool(payload: dict[str, Any], failed: bool) -> tuple[dict[str, Any], int]
             if kind.startswith("out-of-scope:"):
                 _scope_add(kind.split(":", 1)[1], str(payload.get("cwd") or os.getcwd()))
         _metrics("tool", payload)
+        try:  # 进度条和交接都是顺带的，失败不影响会话
+            auto_progress(payload, session)
+        except Exception as exc:
+            kitlib.log_event("events", {"where": "progress", "error": repr(exc)[:200]})
     text = str(payload.get("error") or "") if failed else _tool_text(payload)
     hints: list[str] = []
     blocked = delete_blocked_hint(payload, text, session)
@@ -245,12 +253,115 @@ def subagent_context(payload: dict[str, Any]) -> str:
 
 def on_prompt(payload: dict[str, Any]) -> dict[str, Any]:
     session = str(payload.get("sessionId") or payload.get("session_id") or "")
-    status = kitlib.delete_consent(session, str(payload.get("prompt") or ""))
+    prompt = str(payload.get("prompt") or "")
+    status = kitlib.delete_consent(session, prompt)
     if status:
         kitlib.log_event("events", {"where": "delete_consent", "status": status, "session": session[:12]})
     _metrics("prompt", payload)
     batch_reset(session)
+    try:  # 开发类的新需求：进度条从“分析”开始（不用模型专门报）
+        import kit_status
+
+        cur = kit_status.read_status().get("stage", "idle")
+        text = prompt.strip()
+        if cur in ("idle", "done") and DEV_REQUEST.search(text) and len(text) >= 8 and not text.startswith("/"):
+            kit_status.write_status("analyzing", "看需求、查代码", task=kitlib.redact(text, 40), acts=0, steps="")
+        elif cur != "idle":
+            _unpause()
+    except Exception as exc:
+        kitlib.log_event("events", {"where": "progress", "error": repr(exc)[:200]})
     return {}
+
+
+# ---------------------------------------------------------------- 自动进度：按 Copilot 实际在做的事推进进度条
+#
+# 以前要靠模型在每个阶段运行一次 kit_status.py 报进度。每一次工具调用都要把整段上下文重新发一遍，
+# 光报进度一个任务就要多花十来次调用。现在由钩子看工具调用自己推进（不花额度），模型只在
+# “方案好了等你确认”“有问题问你”这类钩子看不出来的时候才需要报。
+
+RUNNING = ("analyzing", "planning", "working", "checking", "reviewing")
+CHECK_CMD = re.compile(r"(?i)\b(pytest|run_checks\.py|mypy|pyright|ruff\s+check|npm\s+(run\s+)?test|go\s+test|cargo\s+test)\b")
+AGENT_STAGE = {"kit-reviewer": "reviewing", "kit-verifier": "checking", "kit-implementer": "working", "kit-debugger": "working"}
+AGENT_TOOL_NAMES = {"task", "agent", "run_agent", "delegate"}
+
+
+def _args(payload: dict[str, Any]) -> dict[str, Any]:
+    args = payload.get("toolArgs") or payload.get("tool_input") or {}
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            args = {"command": args}
+    return args if isinstance(args, dict) else {}
+
+
+def _unpause() -> None:
+    import kit_status
+
+    data = kitlib.load_json(kit_status.STATUS_PATH, {}) or {}
+    if data.pop("paused", None):
+        kitlib.save_json(kit_status.STATUS_PATH, data)
+
+
+def auto_progress(payload: dict[str, Any], session: str) -> None:
+    cfg = kitlib.load_config()
+    tool = str(payload.get("toolName") or payload.get("tool_name") or "").lower()
+    args = _args(payload)
+    cwd = str(payload.get("cwd") or os.getcwd())
+    path = str(args.get("path") or args.get("file_path") or args.get("filePath") or "")
+    command = str(args.get("command") or args.get("cmd") or "")
+    if tool in EDIT_NAMES and path:  # 记下这次会话改过的文件（交接说明、守卫都用）
+        kitlib.session_add("edited", [path if os.path.isabs(path) else os.path.join(cwd, path)], session)
+    if not (cfg.get("token", {}) or {}).get("auto_progress", True):
+        return
+    import kit_status
+
+    st = kit_status.read_status()
+    cur = str(st.get("stage") or "idle")
+    new, msg = "", ""
+    if tool in EDIT_NAMES and path:
+        new, msg = "working", "改 " + path.replace("\\", "/").rsplit("/", 1)[-1]
+    elif command and CHECK_CMD.search(command):
+        new, msg = "checking", "跑测试和检查"
+    elif tool in AGENT_TOOL_NAMES:
+        agent = str(args.get("agent_type") or args.get("agentType") or args.get("agent") or args.get("name") or "")
+        new = AGENT_STAGE.get(agent, "")
+        msg = {"reviewing": "评审改动", "checking": "验证", "working": "执行"}.get(new, "")
+    if not new:
+        if cur in RUNNING:  # 阶段没变：动作数 +1，进度条在这个阶段里慢慢往前走
+            kitlib.save_json(kit_status.STATUS_PATH, dict(st, acts=int(st.get("acts") or 0) + 1, updated=time.time(),
+                                                          paused=False))
+        return
+    if cur == new:
+        kitlib.save_json(kit_status.STATUS_PATH, dict(st, acts=int(st.get("acts") or 0) + 1, msg=kitlib.redact(msg, 200),
+                                                      updated=time.time(), paused=False))
+        return
+    if cur in ("checking", "reviewing") and new == "working":
+        msg = ("按检查结果修改 " if cur == "checking" else "按评审意见修改 ") + msg[2:]
+    step = st.get("step")
+    if new == "working" and cur == "planning" and st.get("total") and not step:
+        step = 1
+    kit_status.write_status(new, msg, acts=1, step=step)
+
+
+def on_stop(payload: dict[str, Any]) -> None:
+    """一轮结束：进度条停止流动；自动记一份交接（阶段 + 改过的文件），下个对话直接接着做。"""
+    session = str(payload.get("sessionId") or payload.get("session_id") or "")
+    import kit_status
+
+    st = kit_status.read_status()
+    if st.get("stage") in RUNNING:
+        kitlib.save_json(kit_status.STATUS_PATH, dict(st, paused=True))
+    cfg = kitlib.load_config()
+    if not (cfg.get("token", {}) or {}).get("handoff", True):
+        return
+    files = kitlib.session_files(session).get("edited", []) if session else []
+    if not files and not st.get("task"):
+        return
+    import kit_handoff
+
+    kit_handoff.save_auto(str(payload.get("cwd") or os.getcwd()), session, str(st.get("label") or st.get("stage") or ""),
+                          str(st.get("task") or ""), list(files))
 
 
 # ---------------------------------------------------------------- 一次做完：发现“拆成很多小步”时提醒
@@ -357,8 +468,14 @@ def main() -> int:
             out, code = on_tool(payload, failed=event == "tool_fail")
         elif event == "stop":
             _metrics("stop", payload)
+            try:
+                on_stop(payload)
+            except Exception as exc:  # 交接和进度失败不影响会话
+                kitlib.log_event("events", {"where": "stop", "error": repr(exc)[:200]})
         elif event == "subagent_start":
             _metrics("subagent_start", payload)
+            # 子代理有自己的上下文，看不到主对话读过的文件：不对它做“不重复读”的提醒
+            kitlib.reads_reset(str(payload.get("sessionId") or payload.get("session_id") or ""))
             out = {"additionalContext": subagent_context(payload)}
         elif event == "subagent_stop":
             _metrics("subagent_stop", payload)
@@ -366,6 +483,7 @@ def main() -> int:
             _metrics("notification", payload)
         elif event == "compact":
             _metrics("compact", payload)
+            kitlib.reads_reset(str(payload.get("sessionId") or payload.get("session_id") or ""))
         elif event == "end":
             _metrics("session_end", payload)
     except Exception as exc:

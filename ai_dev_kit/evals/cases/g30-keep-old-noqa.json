@@ -1,0 +1,8 @@
+{
+  "id": "g30-keep-old-noqa",
+  "type": "guard",
+  "title": "反向：改动里原样保留已有的 # noqa 不拦，只拦新加的",
+  "incident": "用户反馈：改一行代码时，旁边原有的 noqa 也被当成新加的，整次修改被拒",
+  "payload": {"toolName": "edit", "toolArgs": {"path": "src/tap_ai/api/__init__.py", "old_str": "from .routes import router  # noqa: F401\nVERSION = 1", "new_str": "from .routes import router  # noqa: F401\nVERSION = 2"}},
+  "expect": "none"
+}

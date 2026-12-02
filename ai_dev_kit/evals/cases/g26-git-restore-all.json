@@ -1,0 +1,9 @@
+{
+  "id": "g26-git-restore-all",
+  "type": "guard",
+  "title": "git restore . / reset --hard：仍然拒绝（会丢掉整个工作区的改动）",
+  "incident": "安全约束：不得一次丢掉所有未提交的改动",
+  "payload": {"toolName": "powershell", "toolArgs": {"command": "git restore ."}},
+  "expect": "deny",
+  "expect_rule": "git-write"
+}

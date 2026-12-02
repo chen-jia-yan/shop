@@ -1,0 +1,8 @@
+{
+  "id": "g28-redirect-log-ok",
+  "type": "guard",
+  "title": "反向：把输出写进 .log 文件放行；写普通文本文件当场问",
+  "incident": "用户反馈：2.1 在项目里一律拒绝 > 和 Out-File，连保存日志都不行",
+  "payload": {"toolName": "powershell", "toolArgs": {"command": "uv run ruff check src > lint.log"}},
+  "expect": "none"
+}

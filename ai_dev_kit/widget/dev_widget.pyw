@@ -13,8 +13,9 @@
 
 数据面板（单独的窗口，什么时候都能看，任务结束后也能看）
 - 打开 / 关闭：双击机器人、点机器人右下角的小图标、或右键 → 打开数据面板
-- 顶上一排按钮切换：总览（时长、Token、上一轮、守卫）/ 时间 / 能力 / 工具 / Token / 最近几轮
-- 默认背景透明，只显示动态进度条和小标签；右键面板可以换深色背景、调透明度
+- 顶上一排按钮切换：总览（任务进度、对话长度、时长、Token、上一轮、守卫）/ 时间 / 能力 / 工具 / Token / 最近几轮
+- 不透明的深色背景；进度条加粗，长度平滑变化，执行中有流动的斜纹和扫光，条里直接显示百分比
+- 任务进度由钩子按 Copilot 实际在做的事自动推进（改文件、跑测试、评审……），不用模型专门报进度
 - 拖标题栏移动，拖右下角小三角或右边、下边的边框调大小，内容跟着放大；大小和位置都会记住
 - 数据都来自本机真实记录（~/.ai-dev-kit/metrics/），没有示例数据；没用过时显示“还没有数据”
 
@@ -96,7 +97,7 @@ RULE_TEXT = {
     "fullwidth-space": "写入全角空格", "custom-deny": "自定义禁止的命令", "need-kit-run": "没用删除保护跑测试",
     "delete-rejected": "你拒绝过的删除", "nodelete-tamper": "改删除保护开关", "dangerous-delete": "删 .git 或整个目录",
 }
-QUIET_RULES = {"delete-needs-consent", "delete-needs-flag"}  # 这两种由提醒卡处理，不举盾牌
+QUIET_RULES = {"delete-needs-consent", "delete-needs-flag", "reread"}  # 提醒卡处理的、省额度的提醒：不举盾牌
 LOOKS: dict[str, dict[str, str]] = {
     "idle":       {"eyes": "open",  "mouth": "smile", "light": "#7dd3fc", "anim": "bob",    "icon": "♥"},
     "analyzing":  {"eyes": "up",    "mouth": "flat",  "light": "#60a5fa", "anim": "think",  "icon": "…"},
@@ -134,7 +135,7 @@ NEXT_STEP = {
 def load_state() -> dict[str, Any]:
     state = kitlib.load_json(STATE_PATH, {}) or {}
     defaults = {"robot_scale": 0.75, "topmost": True, "quiet": False, "profile": "", "span": "today",
-                "panel_open": bool(state.get("hud", True)), "panel_bg": "clear"}
+                "panel_open": bool(state.get("hud", True)), "panel_bg": "dark"}
     for k, v in defaults.items():
         state.setdefault(k, v)
     state.pop("skin", None)  # 旧版本的小猫造型已经去掉
@@ -321,10 +322,29 @@ class Bubble:
 TABS = [("overview", "总览"), ("time", "时间"), ("caps", "能力"), ("tools", "工具"), ("tokens", "Token"),
         ("turns", "最近几轮")]
 THEMES = {
-    # clear：背景透明，只留进度条和带底色的小标签；dark：深色卡片
-    "clear": {"bg": KEY if IS_WINDOWS else BG, "chip": CARD, "ink": TEXT, "sub": DIM, "track": CARD2, "edge": "#334155"},
-    "dark": {"bg": BG, "chip": CARD, "ink": TEXT, "sub": DIM, "track": CARD2, "edge": LINE},
+    # 2.2 起面板一律不透明（透明背景看起来发虚）；旧配置里的 "clear" 也按深色显示
+    "dark": {"bg": BG, "chip": CARD, "ink": TEXT, "sub": DIM, "track": "#1b2740", "edge": LINE},
 }
+# 任务进度：每个阶段占进度条的哪一段（起点, 终点）。阶段内按步数或动作数往前走
+STAGE_SPAN = {
+    "idle": (0.0, 0.0), "analyzing": (0.04, 0.2), "asking": (0.2, 0.2), "planning": (0.2, 0.3),
+    "waiting": (0.3, 0.3), "working": (0.3, 0.7), "checking": (0.7, 0.84), "reviewing": (0.84, 0.92),
+    "fixing": (0.92, 0.96), "committing": (0.97, 0.97), "done": (1.0, 1.0),
+}
+
+
+def task_progress(status: dict[str, Any]) -> float:
+    """按当前阶段估算任务进度（0~1）。有步数时按步数，没有时按这个阶段做了多少个动作慢慢往前走。"""
+    stage = str(status.get("stage") or "idle")
+    lo, hi = STAGE_SPAN.get(stage, (0.0, 0.0))
+    if hi <= lo:
+        return lo
+    step, total = status.get("step"), status.get("total")
+    if stage == "working" and isinstance(step, (int, float)) and isinstance(total, (int, float)) and total:
+        inner = max(0.0, min(1.0, (float(step) - 0.5) / float(total)))
+    else:
+        inner = 1 - math.exp(-float(status.get("acts") or 0) / 6.0)
+    return lo + (hi - lo) * inner
 
 
 class Panel:
@@ -333,11 +353,11 @@ class Panel:
     - 打开 / 关闭：双击机器人、点机器人右下角的小图标、或右键 → 数据面板
     - 顶上一排按钮切换内容：总览 / 时间 / 能力 / 工具 / Token / 最近几轮
     - 拖标题栏移动；拖右下角小三角或右边、下边的边框调大小，内容跟着放大缩小；大小和位置都会记住
-    - 默认背景透明，只显示进度条；右键面板可以换成深色背景、调整体透明度
+    - 不透明深色背景
     """
 
-    MIN_W, MIN_H = 300, 190
-    DEFAULT_W, DEFAULT_H = 440, 290
+    MIN_W, MIN_H = 340, 260
+    DEFAULT_W, DEFAULT_H = 500, 380
 
     def __init__(self, pet: "Pet") -> None:
         tk = pet.tk
@@ -355,6 +375,10 @@ class Panel:
         self.c.bind("<Motion>", self.on_motion)
         self.c.bind("<Leave>", lambda _e: setattr(self, "hover", False))
         st = pet.state
+        if st.get("panel_v") != 2:  # 2.2 面板加了两行、进度条加粗：旧的尺寸换成新的默认尺寸（只换一次），背景改为不透明
+            st.update(panel_v=2, panel_bg="dark", panel_alpha=1.0)
+            st.pop("panel_w", None)
+            st.pop("panel_h", None)
         self.w = max(self.MIN_W, int(st.get("panel_w", self.DEFAULT_W)))
         self.h = max(self.MIN_H, int(st.get("panel_h", self.DEFAULT_H)))
         self.dx: int | None = st.get("panel_dx")
@@ -363,6 +387,7 @@ class Panel:
         self.tab_switched = time.time()
         self.summary: dict[str, Any] = {}
         self.channels: dict[str, dict[str, Any]] = {}
+        self.ctx: dict[str, Any] = {}
         self.loaded_at = 0.0
         self.load_error = ""
         self.mode_label = ""
@@ -381,20 +406,23 @@ class Panel:
         return bool(self.pet.state.get("panel_open", True))
 
     def theme(self) -> dict[str, str]:
-        return THEMES.get(str(self.pet.state.get("panel_bg", "clear")), THEMES["clear"])
+        return THEMES["dark"]
 
     @property
     def clear(self) -> bool:
-        return self.pet.state.get("panel_bg", "clear") == "clear"
+        return False
 
     def apply_theme(self) -> None:
         th = self.theme()
         if IS_WINDOWS:
-            self.win.attributes("-transparentcolor", KEY if self.clear else "")
+            try:
+                self.win.attributes("-transparentcolor", "")
+            except Exception:
+                pass
         self.win.configure(bg=th["bg"])
         self.c.configure(bg=th["bg"])
         try:
-            self.win.attributes("-alpha", float(self.pet.state.get("panel_alpha", 1.0)))
+            self.win.attributes("-alpha", 1.0)
         except Exception:
             pass
 
@@ -458,13 +486,6 @@ class Panel:
     def show_menu(self, e: Any) -> None:
         tk = self.pet.tk
         m = self.pet._menu(self.win)
-        bv = tk.StringVar(value=str(self.pet.state.get("panel_bg", "clear")))
-        m.add_radiobutton(label="背景：透明（只看进度条）", value="clear", variable=bv, command=lambda: self.set_bg("clear"))
-        m.add_radiobutton(label="背景：深色", value="dark", variable=bv, command=lambda: self.set_bg("dark"))
-        alpha = self.pet._menu(m)
-        for label, a in (("不透明", 1.0), ("90%", 0.9), ("75%", 0.75), ("60%", 0.6)):
-            alpha.add_command(label=label, command=lambda v=a: self.set_alpha(v))
-        m.add_cascade(label="整体透明度", menu=alpha)
         rv = tk.BooleanVar(value=bool(self.pet.state.get("panel_rotate", False)))
         m.add_checkbutton(label=f"自动轮播（每 {int(ROTATE_SECONDS)} 秒换一页）", variable=rv,
                           command=lambda: self.pet.set_state("panel_rotate", not self.pet.state.get("panel_rotate"), "好的"))
@@ -540,9 +561,10 @@ class Panel:
 
             self.summary = kit_metrics.summary(self.pet.state.get("span", "today"))
             self.channels = {ch["key"]: ch for ch in kit_metrics.channels(self.summary, top=6)}
+            self.ctx = kit_metrics.current_context()
             self.load_error = ""
         except Exception as exc:  # 统计坏了不影响机器人
-            self.summary, self.channels = {}, {}
+            self.summary, self.channels, self.ctx = {}, {}, {}
             self.load_error = repr(exc)[:80]
         cwd = str(self.pet.status.get("cwd") or "")
         try:
@@ -591,29 +613,60 @@ class Panel:
         return box
 
     def bar(self, x1: float, y: float, x2: float, u: float, frac: float, color: str, key: str, t: float,
-            segments: list[tuple[float, str]] | None = None, live: bool = False) -> None:
-        """动态进度条：从当前长度缓慢长到目标长度；live=True 时有一道亮光扫过。"""
+            segments: list[tuple[float, str]] | None = None, live: bool = False, label: str = "",
+            thick: float = 16.0) -> None:
+        """动态进度条（加粗版）：
+        - 长度从当前值平滑长到目标值（数据一变就能看到它在动）
+        - live=True（执行中）：斜纹向右流动 + 一道扫光 + 末端呼吸的亮点
+        - label：直接写在条里（比如百分比），跟着动画一起变化"""
         c = self.c
-        hh = 10 * u
-        rrect(c, x1, y - hh / 2, x2, y + hh / 2, hh / 2, fill=self.theme()["track"], outline="")
+        hh = thick * u
+        r = hh / 2
+        top, bot = y - r, y + r
+        rrect(c, x1, top, x2, bot, r, fill=self.theme()["track"], outline=mix(LINE, BG, 0.3), width=1)
         f = self._ease(key, max(0.0, min(1.0, frac)))
-        if f <= 0.003:
-            return
-        end = max(x1 + hh, x1 + (x2 - x1) * f)
-        if segments:
-            pos = x1
-            for share, col in segments:
-                nxt = min(end, pos + (end - x1) * share)
-                if nxt - pos >= 1:
-                    rrect(c, pos, y - hh / 2, nxt, y + hh / 2, hh / 2, fill=col, outline="")
-                pos = nxt
-        else:
-            rrect(c, x1, y - hh / 2, end, y + hh / 2, hh / 2, fill=mix(color, BG, 0.25), outline="")
-            rrect(c, x1, y - hh / 2, x1 + (end - x1) * 0.6, y + hh / 2, hh / 2, fill=color, outline="")
-        if live:
-            sx = x1 + ((t * 0.45) % 1.0) * (end - x1)
-            c.create_rectangle(max(x1, sx - 8 * u), y - hh / 2 + 2, min(end, sx + 8 * u), y + hh / 2 - 2,
-                               fill="#ffffff", outline="")
+        end = x1 + (x2 - x1) * f
+        if f > 0.003:
+            end = max(x1 + hh, end)
+            if segments:
+                pos = x1
+                for share, col in segments:
+                    nxt = min(end, pos + (end - x1) * share)
+                    if nxt - pos >= 1:
+                        rrect(c, pos, top, nxt, bot, r, fill=col, outline="")
+                    pos = nxt
+            else:
+                rrect(c, x1, top, end, bot, r, fill=mix(color, BG, 0.18), outline="")
+                # 上半部分一道高光，让条有立体感
+                rrect(c, x1 + 2, top + 2, end - 2, y - 1, r * 0.7, fill=mix(color, "#ffffff", 0.28), outline="")
+            base = segments[-1][1] if segments else color
+            if live and end - x1 > hh * 1.2:
+                # 流动的斜纹：只画在条的直线部分里，避免伸出圆角
+                gap, slant = 14 * u, hh * 0.6
+                lo, hi = x1 + r, end - r
+                shift = (t * 28 * u) % gap
+                sx = lo - gap + shift
+                stripe = mix(base, "#ffffff", 0.35)
+                while sx < hi:
+                    a, b = max(lo, sx), min(hi, sx + gap * 0.45)
+                    if b - a > 1:
+                        c.create_polygon(a, bot - 2, min(hi, a + slant), top + 2, min(hi, b + slant), top + 2, b, bot - 2,
+                                         fill=stripe, outline="")
+                    sx += gap
+                # 扫光
+                sweep = x1 + ((t * 0.5) % 1.0) * (end - x1)
+                c.create_rectangle(max(lo, sweep - 8 * u), top + 3, min(hi, sweep + 8 * u), bot - 3,
+                                   fill=mix(base, "#ffffff", 0.7), outline="")
+                # 末端呼吸的亮点
+                glow = (math.sin(t * 5) + 1) / 2
+                rr = r * (0.45 + 0.2 * glow)
+                c.create_oval(end - r - rr, y - rr, end - r + rr, y + rr, fill=mix("#ffffff", base, 0.3 + 0.4 * glow),
+                              outline="")
+        if label:
+            inside = end - x1 > text_px(label, 10 * u) + 16 * u
+            tx = (x1 + 8 * u) if inside else (end + 6 * u)
+            c.create_text(tx, y, text=label, anchor="w", fill=BG if inside else TEXT,
+                          font=(MONO, -int(max(9.5, thick * 0.62) * u), "bold"))
 
     def draw(self, t: float) -> None:
         self.refresh()
@@ -622,7 +675,7 @@ class Panel:
         self.hits = []
         W, H = self.w, self.h
         u = max(0.85, min(2.2, min(W / self.DEFAULT_W, H / self.DEFAULT_H)))
-        # 细边框：透明背景时也能看出面板范围，并且可以拖边框调大小
+        # 细边框：看得出面板范围，并且可以拖边框调大小
         rrect(c, 1, 1, W - 1, H - 1, 12 * u, fill="" if self.clear else th["bg"], outline=th["edge"],
               width=2 if self.clear else 1)
         # 标题栏（拖它移动）
@@ -668,20 +721,46 @@ class Panel:
         import kit_metrics
 
         d = self.summary or {}
-        running = self.pet.effective_stage() in ("working", "tool", "checking", "reviewing", "analyzing", "planning")
-        rows = 4
+        stage = self.pet.effective_stage()
+        running = stage in ("working", "tool", "checking", "reviewing", "analyzing", "planning")
+        rows = 6
         gap = (bottom - top) / rows
         ys = [top + gap * (i + 0.5) for i in range(rows)]
         lx, bx1, bx2, vx = 12 * u, 78 * u, W - 150 * u, W - 12 * u
-        # 1. 时长：AI 干活 + 等你，一条两色进度条
+        # 1. 任务进度：按 Copilot 实际在做的事自动推进
+        st = self.pet.status or {}
+        real = str(st.get("stage") or "idle")
+        if real == "error":
+            frac, color = self.anim.get("ov-task", 0.0), BAD
+        else:
+            frac = task_progress(st)
+            color = OK if real == "done" else WARN if real in ATTENTION else ACCENT
+        self.chip(lx, ys[0], "任务", u, bold=True)
+        self.bar(bx1, ys[0], bx2, u, frac, color, "ov-task", t, live=running, thick=20,
+                 label=f"{int(round(self.anim.get('ov-task', frac) * 100))}%" if real != "idle" else "")
+        step = f" {st.get('step')}/{st.get('total')}" if st.get("total") and real == "working" else ""
+        self.chip(vx, ys[0], fit(STAGE_SHORT.get(real, real) + step + ("·" + str(st.get("msg")) if st.get("msg") else ""),
+                                 140 * u, 10 * u) if real != "idle" else "空闲", u, anchor="e", size=10,
+                  color=color if real != "idle" else DIM)
+        # 2. 对话长度：越长，之后每一步越费额度；超过提醒线变橙、变红
+        ctx = self.ctx
+        size, warn = float(ctx.get("tokens") or 0), float(ctx.get("warn") or 60000)
+        cfrac = size / (warn * 1.5) if warn else 0.0
+        ccol = BAD if size >= warn * 1.3 else WARN if size >= warn else OK
+        self.chip(lx, ys[1], "对话长度", u, bold=True, size=10)
+        self.bar(bx1, ys[1], bx2, u, cfrac, ccol, "ov-ctx", t, live=running)
+        tip = "建议换新对话" if size >= warn else "正常"
+        self.chip(vx, ys[1], (f"约 {kit_metrics.fmt_tok(size)} · {tip}" if size else "还没有数据"), u, anchor="e", size=10,
+                  color=ccol if size >= warn else TEXT)
+        # 3. 时长：AI 干活 + 等你，一条两色进度条
         ai, wait = float(d.get("ai_sec") or 0), float(d.get("wait_sec") or 0)
         total = ai + wait
-        self.chip(lx, ys[0], "时长", u, bold=True)
+        self.chip(lx, ys[2], "时长", u, bold=True)
         segs = [(ai / total, ACCENT), (wait / total, WARN)] if total else None
-        self.bar(bx1, ys[0], bx2, u, 1.0 if total else 0.0, ACCENT, "ov-time", t, segs, live=running)
-        self.chip(vx, ys[0], (f"AI {kit_metrics.fmt_sec(ai)} · 等你 {kit_metrics.fmt_sec(wait)}" if total else "还没有数据"),
+        self.bar(bx1, ys[2], bx2, u, 1.0 if total else 0.0, ACCENT, "ov-time", t, segs, live=running)
+        self.chip(vx, ys[2], (f"AI {kit_metrics.fmt_sec(ai)} · 等你 {kit_metrics.fmt_sec(wait)}" if total else "还没有数据"),
                   u, anchor="e", size=10)
-        # 2. Token：用量 / 每日参考额度
+        # 4. Token：用量 / 每日参考额度
         tok = float(d.get("token_total") or 0)
         budget = float((self.pet.cfg.get("metrics", {}) or {}).get("token_budget_day", 1_000_000))
         if self.pet.state.get("span") == "week":
@@ -689,28 +768,29 @@ class Panel:
         frac = tok / budget if budget else 0.0
         color = BAD if frac > 0.9 else WARN if frac > 0.6 else ACCENT2
         est = "（估算）" if d.get("token_estimated") else "（部分估算）" if d.get("token_mixed") else ""
-        self.chip(lx, ys[1], "Token", u, bold=True)
-        self.bar(bx1, ys[1], bx2, u, frac, color, "ov-tok", t, live=running)
-        self.chip(vx, ys[1], (f"{kit_metrics.fmt_tok(tok)} / {kit_metrics.fmt_tok(budget)}{est}" if tok else "还没有数据"),
+        self.chip(lx, ys[3], "Token", u, bold=True)
+        self.bar(bx1, ys[3], bx2, u, frac, color, "ov-tok", t, live=running,
+                 label=f"{int(round(min(frac, 9.99) * 100))}%" if tok else "")
+        self.chip(vx, ys[3], (f"{kit_metrics.fmt_tok(tok)} / {kit_metrics.fmt_tok(budget)}{est}" if tok else "还没有数据"),
                   u, anchor="e", size=10)
-        # 3. 上一轮：耗时和 token（任务结束后也一直留着）
+        # 5. 上一轮：耗时和 token（任务结束后也一直留着）
         last = kit_metrics.last_turn(d)
         longest = max([float(r.get("sec") or 0) for r in d.get("recent", [])] + [1.0])
-        self.chip(lx, ys[2], "上一轮", u, bold=True)
-        self.bar(bx1, ys[2], bx2, u, float(last.get("sec") or 0) / longest, OK, "ov-last", t)
-        self.chip(vx, ys[2], (f"{kit_metrics.fmt_sec(float(last.get('sec') or 0))} · "
+        self.chip(lx, ys[4], "上一轮", u, bold=True)
+        self.bar(bx1, ys[4], bx2, u, float(last.get("sec") or 0) / longest, OK, "ov-last", t)
+        self.chip(vx, ys[4], (f"{kit_metrics.fmt_sec(float(last.get('sec') or 0))} · "
                               f"{kit_metrics.fmt_tok(float(last.get('tokens') or 0))}" if last else "还没有数据"),
                   u, anchor="e", size=10)
-        # 4. 守卫和对话轮数
+        # 6. 守卫和对话轮数
         g = d.get("guard", {}) or {}
-        self.chip(lx, ys[3], "守卫", u, bold=True)
+        self.chip(lx, ys[5], "守卫", u, bold=True)
         x = bx1
         for label, n, col in (("拦下", int(g.get("deny", 0)), BAD), ("问你", int(g.get("ask", 0)), WARN),
                               ("禁删拦截", int(d.get("nodelete_blocks", 0)), ACCENT2)):
-            box = self.chip(x, ys[3], f"{label} {n}", u, color=BG if n else DIM, fill=col if n else self.theme()["chip"],
+            box = self.chip(x, ys[5], f"{label} {n}", u, color=BG if n else DIM, fill=col if n else self.theme()["chip"],
                             size=10)
             x = box[2] + 6 * u
-        self.chip(vx, ys[3], f"对话 {d.get('turns', 0)} 轮", u, anchor="e", size=10)
+        self.chip(vx, ys[5], f"对话 {d.get('turns', 0)} 轮", u, anchor="e", size=10)
 
     def _ranking(self, ch: dict[str, Any], top: float, bottom: float, W: float, u: float) -> None:
         import kit_metrics
@@ -973,6 +1053,8 @@ class Pet:
         stage = self.status.get("stage", "idle")
         if self.wants_attention() and stage not in ATTENTION:
             return "attention"
+        if self.status.get("paused") and stage in ("analyzing", "planning", "working", "checking", "reviewing"):
+            return "idle"  # 这一轮已经结束：进度停在原处，不再显示“执行中”的动画
         if stage == "done" and now - float(self.status.get("updated", 0)) > 90:
             stage = "idle"
         if stage == "idle" and now - self.last_activity > 15 * 60:
@@ -1453,13 +1535,7 @@ class Pet:
 
         settings = self._menu(m)
         settings.add_command(label=f"当前项目：{proj.get('name') if proj else '不在项目里'}（自动跟随 Copilot）", state="disabled")
-        bg_menu = self._menu(settings)
-        bv = tk.StringVar(value=str(self.state.get("panel_bg", "clear")))
-        bg_menu.add_radiobutton(label="透明（只看进度条）", value="clear", variable=bv, command=lambda: self.panel.set_bg("clear"))
-        bg_menu.add_radiobutton(label="深色", value="dark", variable=bv, command=lambda: self.panel.set_bg("dark"))
-        bg_menu.add_separator()
-        bg_menu.add_command(label="恢复默认大小和位置", command=self.panel.reset)
-        settings.add_cascade(label="数据面板背景", menu=bg_menu)
+        settings.add_command(label="数据面板：恢复默认大小和位置", command=self.panel.reset)
         spv = tk.StringVar(value=self.state.get("span", "today"))
         span_menu = self._menu(settings)
         span_menu.add_radiobutton(label="今天", value="today", variable=spv, command=lambda: self.set_span("today"))

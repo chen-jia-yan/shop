@@ -8,9 +8,14 @@
     neo4j             Session/Transaction/Driver 执行的 DELETE、DETACH DELETE、DROP
     SQLAlchemy        所有非 sqlite 数据库执行的 DELETE / TRUNCATE / DROP（sqlite 一般是测试用的临时库）
     pymysql / MySQLdb / mysql.connector / aiomysql   直接执行的同类语句
-    requests / httpx  DELETE 请求，以及路径里带 /delete /remove /purge /drop 的请求（测试客户端 testserver 除外）
-    Azure 搜索、Blob、Cosmos，Elasticsearch / OpenSearch，Milvus、Qdrant、Chroma、Redis 等客户端
+    requests / httpx  DELETE 请求，以及路径里带 /delete /purge /drop 的请求（测试客户端 testserver 除外）
+    Azure 搜索、Blob、Cosmos，Elasticsearch / OpenSearch，Milvus、Qdrant、Chroma 等客户端
                       方法名以 delete / purge / drop / truncate / flush 开头的调用
+    Redis             只拦清空整个库（flushdb / flushall）；删单个键（delete / unlink）是缓存的正常用法，放行
+
+松紧（kit.config.json 的 nodelete.level，经环境变量 AI_DEV_KIT_NODELETE_LEVEL 传进来）：
+    standard（默认）  上面这些
+    strict           2.1 的做法：Redis 的 delete / unlink、路径里带 /remove 的请求也拦
 
 被拦下时抛出 KitDeleteBlocked（PermissionError 的子类），并写一行日志到
 ~/.ai-dev-kit/logs/nodelete-日期.jsonl。
@@ -42,7 +47,9 @@ CYPHER_DELETE = re.compile(
     r"(?i:\bdrop\s+(?:index|constraint|database|alias)\b)"
 )
 METHOD_NAME = re.compile(r"^(delete|purge|drop|truncate|flushdb|flushall|flush_all|remove_documents|clear_collection)", re.I)
-URL_PATH = re.compile(r"/(delete|remove|purge|drop)(?:$|[/_?#-])", re.I)
+REDIS_FLUSH = re.compile(r"^(flushdb|flushall|flush_all)$", re.I)
+STRICT = os.environ.get("AI_DEV_KIT_NODELETE_LEVEL", "standard").lower() == "strict"
+URL_PATH = re.compile(r"/(delete|remove|purge|drop)(?:$|[/_?#-])" if STRICT else r"/(delete|purge|drop)(?:$|[/_?#-])", re.I)
 SAFE_HOSTS = {"testserver", "test"}
 
 DATA_DIR = Path(os.environ.get("AI_DEV_KIT_HOME") or (Path.home() / ".ai-dev-kit"))
@@ -74,8 +81,8 @@ def _deny(where: str, detail: str) -> None:
     _log({"event": "blocked", "where": where, "detail": detail[:200]})
     raise KitDeleteBlocked(
         f"ai-dev-kit 禁删保护：{where} 想删除数据（{detail[:120]}），已拦下，什么都没删。"
-        "删除不是不行，但要先问用户：说明要删什么、范围多大、能不能恢复，等用户回复同意后，"
-        "用 kit_run.py --allow-delete -- <原命令> 重新运行。如果这是测试里的清理代码，优先改成用假对象。"
+        "如果这次删除是需要的：直接用 kit_run.py --allow-delete -- <原命令> 重新运行，守卫会当场请用户确认；"
+        "如果是测试里的清理代码，改成用假对象。"
     )
 
 
@@ -231,13 +238,15 @@ def _patch_http(module: Any) -> None:
 
 
 def _patch_clients(module: Any) -> None:
-    """数据服务的客户端：把名字以 delete / purge / drop / truncate 开头的方法都拦下（含父类里定义的）。"""
+    """数据服务的客户端：把名字以 delete / purge / drop / truncate 开头的方法都拦下（含父类里定义的）。
+    Redis 默认只拦清空整个库：删单个键是缓存失效、释放锁的正常写法，拦了会让程序直接出错。"""
     root = module.__name__.split(".")[0]
+    names = REDIS_FLUSH if root == "redis" and not STRICT else METHOD_NAME
     for attr in list(vars(module).values()):
         if not inspect.isclass(attr) or not str(getattr(attr, "__module__", "")).startswith(root):
             continue
         for meth_name in dir(attr):
-            if METHOD_NAME.match(meth_name):
+            if names.match(meth_name):
                 _patch(attr, meth_name, _check_method(f"{attr.__name__}.{meth_name}"), root=root)
 
 

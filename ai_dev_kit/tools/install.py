@@ -50,6 +50,9 @@ NEW_SECTIONS: dict[str, dict[str, Any]] = {
     "nodelete": {"enabled": True, "require_wrapper": True},
     "capabilities": {"auto_suggest": True, "extra_skill_dirs": []},
     "metrics": {"enabled": True},
+    # 2.2 省额度：测试输出压缩、不重复读没变的文件、项目地图、交接说明、自动进度、对话太长时提醒
+    "token": {"run_output_lines": 80, "dedup_reads": True, "project_map": True, "handoff": True,
+              "auto_progress": True, "context_warn": 60000},
 }
 
 

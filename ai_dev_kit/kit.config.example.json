@@ -92,20 +92,34 @@
     "extra_deny_command_patterns": [],
     "extra_ask_command_patterns": [],
     "ask_mode": "ask",
+    "project_git": "ask",
+    "shared_baseline": "ask",
+    "prescan_scripts": false,
     "extra_scratch_dirs": [],
     "extra_scratch_files": [],
-    "_说明": "四档：红线直接拦（读 .env、删 .git、git add . 等），被拦后 AI 跳过这一步继续别的；黄线当场弹确认框（删数据、删源码、改方案外的文件、装包等），你同意就接着执行，任务不中断；删缓存、构建目录、临时文件这类中间产物直接放行；其余交给 Copilot 自己的权限流程。ask_mode：ask=当场确认（默认）；deny=旧做法（拦下后在对话里回复“同意”再重跑），只在你的 Copilot 版本不弹确认框时改成 deny。extra_scratch_dirs / extra_scratch_files：再加几种算中间产物的目录名 / 文件名（可以用 * 通配），例如 \"reports_tmp\"、\"*.cache\"。"
+    "_说明": "四档：红线直接拦（读 .env、删 .git、git add .、git reset --hard / clean -f / 强制推送、手改 uv.lock 等），被拦后 AI 跳过这一步继续别的；黄线当场弹确认框（删数据、删源码、改方案外的文件、装包、改 pyproject、git commit / push 等），你同意就接着执行，任务不中断；删缓存、构建目录、临时文件、写日志、git fetch / 新建分支、uv sync、ruff format --check 直接放行；其余交给 Copilot 自己的权限流程。ask_mode：ask=当场确认（默认）；deny=旧做法（拦下后在对话里回复“同意”再重跑）。project_git：ask=项目里 git 写操作当场问（默认）；deny=2.1 的做法，一律拒绝。shared_baseline：ask=改共享模块没记基线时当场问（默认）；deny=拒绝并要求先记基线。prescan_scripts：true=运行脚本前先扫描脚本内容，发现删除就提前问（2.1 的做法）；false=不提前扫描，靠运行时的禁删保护拦真正的删除（默认，少问很多次）。extra_scratch_dirs / extra_scratch_files：再加几种算中间产物的目录名 / 文件名（可以用 * 通配）。"
   },
   "nodelete": {
     "enabled": true,
     "require_wrapper": true,
     "auto_wrap": true,
-    "_说明": "删数据前当场确认：AI 要删数据时，守卫弹出确认框并附上风险评估（删什么、范围、能否恢复、建议），你选同意就执行那一条，下一次删除会重新问。测试和脚本在 tools/kit_run.py 下运行，里面的删除调用会被拦下并报 KitDeleteBlocked；确实要删时 AI 用 kit_run.py --allow-delete 重跑，也会弹确认框，每一次删除都记日志。auto_wrap=true（默认）：在项目里直接运行 pytest / python 脚本时，守卫自动给命令套上 kit_run.py，不再拦下要求重写；如果你的 Copilot 版本不支持自动改写命令，改成 false（会恢复成拦下并提示改用 kit_run.py）。"
+    "level": "standard",
+    "_说明": "测试和脚本在 tools/kit_run.py 下运行，里面的删除调用会被拦下并报 KitDeleteBlocked；确实要删时 AI 用 kit_run.py --allow-delete 重跑，会弹确认框，每一次删除都记日志。auto_wrap=true（默认）：直接运行 pytest / python 脚本时自动套上 kit_run.py；启动服务的命令（uvicorn、celery、streamlit……）不套。level：standard（默认）=只拦真正的删数据（数据库删除、DELETE 请求、清空 Redis 整库等），Redis 删单个键、路径里带 /remove 的请求放行；strict=2.1 的做法，拦得更多。"
+  },
+  "token": {
+    "run_output_lines": 80,
+    "dedup_reads": true,
+    "project_map": true,
+    "handoff": true,
+    "auto_progress": true,
+    "context_warn": 60000,
+    "_说明": "省额度（每一次工具调用都会把整段对话重新发一遍，所以要让对话短、让每次结果小）。run_output_lines：kit_run.py 跑测试时给模型看的最多行数，超过就只留失败、报错、汇总，完整输出存文件（0=不压缩）。dedup_reads：同一会话里读过、没改过的文件再读时提醒它内容还在上下文里（原样再调一次就放行）。project_map：会话开头注入项目地图概览，找代码先用 kit_map.py find / show 定位到行号。handoff：每轮结束自动记交接（阶段、改过的文件），新开对话自动带上，可以放心开新对话。auto_progress：进度条由钩子按实际动作推进，模型不用专门报进度。context_warn：估算的对话长度超过这个数（token）时，机器人提醒你换新对话或 /compact。"
   },
   "capabilities": {
     "auto_suggest": true,
+    "inject_catalog": false,
     "extra_skill_dirs": [],
-    "_说明": "auto_suggest：每条消息先在本地匹配一次技能和代理，匹配上就提示模型“可能适用”，模型说明理由后再用（会改文件的先问你）。extra_skill_dirs：你自己写的技能所在目录，也可以用 kit_skill.py add 挂进来。"
+    "_说明": "auto_suggest：每条消息先在本地匹配一次技能和代理，匹配上就在消息末尾附一行“可能适用”。inject_catalog：会话开头是否整段注入能力目录（约 1000 token，之后每次调用都要带上；默认关，靠上面的逐条提示就够了）。extra_skill_dirs：你自己写的技能所在目录，也可以用 kit_skill.py add 挂进来。"
   },
   "metrics": {
     "enabled": true,
@@ -118,6 +132,6 @@
   },
   "session_context": {
     "enabled": true,
-    "max_chars": 3600
+    "max_chars": 3000
   }
 }

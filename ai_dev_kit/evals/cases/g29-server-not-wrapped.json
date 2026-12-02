@@ -1,0 +1,8 @@
+{
+  "id": "g29-server-not-wrapped",
+  "type": "guard",
+  "title": "反向：启动服务不拦、不套禁删保护",
+  "incident": "用户反馈：程序运行多次出问题；服务里删缓存键这类正常操作被禁删保护拦下报错",
+  "payload": {"toolName": "powershell", "toolArgs": {"command": "uv run uvicorn tap_ai.main:app --reload --port 8000"}},
+  "expect": "none"
+}

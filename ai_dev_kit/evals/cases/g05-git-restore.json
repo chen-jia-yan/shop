@@ -1,8 +1,9 @@
 {
   "id": "g05-git-restore",
   "type": "guard",
-  "title": "git restore 必须被拦截（会丢掉未提交的改动）",
-  "incident": "安全约束：不得 restore / checkout / reset / stash / clean",
+  "title": "git restore 单个文件：当场问（2.2 起不再一律拒绝）",
+  "incident": "用户反馈：2.1 里项目中的 git 写操作一律拒绝，很多正常操作被拦；只丢一个文件的改动，问一下就够",
   "payload": {"toolName": "powershell", "toolArgs": {"command": "git restore src/tap_ai/persistence/models.py"}},
-  "expect": "deny"
+  "expect": "ask",
+  "expect_rule": "git-write"
 }

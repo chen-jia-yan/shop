@@ -1,0 +1,8 @@
+{
+  "id": "g27-ruff-format-check-ok",
+  "type": "guard",
+  "title": "反向：ruff format --check 只检查不改，放行",
+  "incident": "用户反馈：不用拦的也拦了",
+  "payload": {"toolName": "powershell", "toolArgs": {"command": "uv run ruff format --check src/tap_ai/api"}},
+  "expect": "none"
+}
