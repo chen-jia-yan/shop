@@ -1,7 +1,7 @@
 # 公共工具：文字规范化、编号、读写
 import re, json, hashlib, pathlib, unicodedata
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 try:
     import pymupdf as fitz

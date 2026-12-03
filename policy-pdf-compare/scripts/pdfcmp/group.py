@@ -139,9 +139,9 @@ def build(cases):
         for m in C["res"]["margin"]["items"]:
             occ = dict(case=C["case"], kind="margin", why="", parts=[dict(old=m["old"], new=m["new"], dk=None)],
                        old=m["old"], new=m["new"], old_para=m["old"], new_para=m["new"], section="页眉 / 页脚",
-                       pages_old=sorted({p + 1 for p, _ in m["pages"]}), pages_new=sorted({q + 1 for _, q in m["pages"]}),
+                       pages_old=sorted({p + 1 for p, _ in m["pages"] if p is not None}), pages_new=sorted({q + 1 for _, q in m["pages"] if q is not None}),
                        sub=m["sub"], ro=m["ro"], rn=m["rn"], p=m["p"], q=m["q"], npages=len(m["pages"]))
-            _add(G, ("margin", m["sub"], mask(key(m["old"])), mask(key(m["new"]))), "margin", occ)
+            _add(G, ("margin", m["sub"], _nopn(m["old"]), _nopn(m["new"])), "margin", occ)
         for s in C["res"]["scans"]["items"]:
             occ = dict(case=C["case"], kind="scan", why="", parts=[], old="", new="", old_para="", new_para="",
                        section="扫描页", pages_old=[s["p"] + 1] if s["p"] is not None else [],
@@ -193,3 +193,13 @@ def merge_hints(diffs):
         k = tuple((mask(key(p["old"])), mask(key(p["new"]))) for p in o["parts"])
         by[k].append(g["id"])
     return [v for v in by.values() if len(v) > 1]
+
+
+def _nopn(t):
+    """页眉页脚归组用：去掉行首行尾的页码，数字当 #。“6 LBE VHIS-FPC V042024H” 和 “LBE VHIS-FPC V042024H” 归成一条。"""
+    ws = t.split()
+    while len(ws) > 1 and ws[0].isdigit() and len(ws[0]) <= 4:
+        ws = ws[1:]
+    while len(ws) > 1 and ws[-1].isdigit() and len(ws[-1]) <= 4:
+        ws = ws[:-1]
+    return mask(key(" ".join(ws)))

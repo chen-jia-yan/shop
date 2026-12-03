@@ -154,21 +154,33 @@ def _read(path):
     return dict(path=str(path), pdf=d, P=P, raw=raw, sty=sty, T=T)
 
 
+def _hk(l):
+    """页眉页脚比对用的字形：去掉行首行尾的页码（“6 LBE VHIS-FPC V042024H” 和 “LBE VHIS-FPC V042024H” 算同一种），数字当 #。"""
+    ws = [w[4] for w in l["ws"]]
+    while len(ws) > 1 and ws[0].isdigit() and len(ws[0]) <= 4:
+        ws = ws[1:]
+    while len(ws) > 1 and ws[-1].isdigit() and len(ws[-1]) <= 4:
+        ws = ws[:-1]
+    return mask(key(" ".join(ws)))
+
+
 def _letters(k):
     return sum(ch.isalpha() for ch in k)
 
 
 def _sigs(Rs):
-    """页眉页脚的“签名”：(字形，数字当 #) + 高度档。两份文档合起来统计，两边用同一套标准。
-    必须在多页的同一高度出现；字母少于 3 个的（条款编号 “1.”“(a)” 这类）不算页眉页脚，只有页码例外。"""
-    pos = Counter()
+    """页眉页脚的“签名”：字形（数字当 #）。两份文档合起来统计，两边用同一套标准。
+    字母少于 3 个的（条款编号 “1.”“(a)” 这类）不算页眉页脚；页码另外按“高度档”统计。"""
+    pos, txt = Counter(), Counter()
     for R in Rs:
         for i, ls in enumerate(R["raw"]):
             h = R["P"][i]["h"] or 1
             pos.update({(mask(key(_lt(l))), _yb(l)) for l in ls if _edge(l, h)})
+            txt.update({_hk(l) for l in ls if _edge(l, h)})
     tp = sum(1 for R in Rs for x in R["raw"] if x) / max(1, len(Rs))
     need = max(3, int(tp * REP_MIN))
-    rep = {s for s, c in pos.items() if s[0] and c >= need and _letters(s[0]) >= 3}
+    # 页眉页脚：同样的字（数字当 #）在页面上下边缘、出现在足够多的页上。高度不要求一致（保障表那几页页脚位置略不同）
+    rep = {m for m, c in txt.items() if m and c >= need and _letters(m) >= 3}
     pn = {s for s, c in pos.items() if PAGE_NO.match(s[0]) and c >= need}
     return rep, pn
 
@@ -178,19 +190,29 @@ def _yb_near(s, S):
 
 
 def _classify(R, rep, pn):
-    """每页每行：页眉页脚（hf）还是正文。返回 {页: {行号: (是否页码)}}"""
+    """每页每行：页眉页脚还是正文。返回 {页: {行号: 是否页码}}。
+    页码：单独一个数字，在常见的页码高度；或者它外侧（更靠页边）再没有正文了（保障表那几页页码位置不同）。"""
     out = {}
     for i, ls in enumerate(R["raw"]):
         h = R["P"][i]["h"] or 1
-        m = {}
+        m, cand = {}, []
         for j, l in enumerate(ls):
             if not _edge(l, h):
                 continue
             s = (mask(key(_lt(l))), _yb(l))
-            if _yb_near(s, pn):
-                m[j] = True
-            elif _yb_near(s, rep):
+            if _hk(l) in rep:
                 m[j] = False
+            elif PAGE_NO.match(s[0]):
+                if _yb_near(s, pn):
+                    m[j] = True
+                else:
+                    cand.append(j)
+        cy = lambda l: (l["r"][1] + l["r"][3]) / 2
+        body = [cy(l) for j, l in enumerate(ls) if j not in m and j not in cand]
+        for j in cand:
+            y = cy(ls[j])
+            if (y > h / 2 and all(b < y for b in body)) or (y < h / 2 and all(b > y for b in body)):
+                m[j] = True
         out[i] = m
     return out
 

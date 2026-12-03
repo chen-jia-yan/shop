@@ -28,8 +28,11 @@ def make_pdf(path, pages, version):
             pg.insert_text((50, y), t, fontsize=size)
             y += size + 5
         pg.insert_text((50, 745), "The content on this page is part of the Terms and Benefits.", fontsize=7)
-        pg.insert_text((460, 760), "LBE VHIS-FPC " + version, fontsize=7)
-        pg.insert_text((290, 778), str(i + 1), fontsize=7)
+        if i == 1 and version.endswith("H"):     # 旧版第 2 页：页码和版本号挤在同一行（真实保单的保障表就是这样）
+            pg.insert_text((440, 760), f"{i + 1} LBE VHIS-FPC {version}", fontsize=7)
+        else:
+            pg.insert_text((460, 760), "LBE VHIS-FPC " + version, fontsize=7)
+            pg.insert_text((290, 778), str(i + 1), fontsize=7)
     d.save(str(path))
     d.close()
 

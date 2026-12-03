@@ -1,7 +1,7 @@
 # 对比一个 case：旧版 vs 新版。只用代码判断，结果可复现。
 import bisect, difflib
 from collections import Counter, defaultdict
-from common import fitz, mask, data_kind
+from common import fitz, key, mask, data_kind
 
 GAP_LINES = 1    # 两处差异之间相同的行 ≤1 行，算同一处
 PART_GAP = 2     # 同一处里两个改动之间相同的词 ≤2 个，合成一个改动
@@ -266,46 +266,63 @@ def _tok_only_pageno(o, n):
     return bool(d) and all(x.isdigit() and y.isdigit() and len(x) <= 4 and len(y) <= 4 for x, y in d)
 
 
+def _strip_pn(t):
+    ws = t.split()
+    while len(ws) > 1 and ws[0].isdigit() and len(ws[0]) <= 4:
+        ws = ws[1:]
+    while len(ws) > 1 and ws[-1].isdigit() and len(ws[-1]) <= 4:
+        ws = ws[:-1]
+    return " ".join(ws)
+
+
 def _margins(do, dn, pm):
-    """页眉页脚单独比：不参与正文对齐，但有变化（版本号、新增一行）要报出来，不能悄悄丢掉。"""
-    agg = {}
-    st = Counter()
-    for p, q in sorted(pm.items()):
-        if q >= len(dn["M"]):
+    """页眉页脚整份文档一起比，不按页配对（内容跨页挪动后，新旧同一页的页脚不一定对应）。
+    同一种页脚（数字当 #，去掉页码）两边出现的文字不同 → 一条变化（例如版本号）；只有一边有 → 新增 / 删除。
+    页码只是计数，不报。"""
+    def collect(doc):
+        by = defaultdict(lambda: defaultdict(list))     # 字形 → 文字 → [(页, 位置)]
+        n_pn = 0
+        for p, ms in enumerate(doc["M"]):
+            for m in ms:
+                if m["pn"]:
+                    n_pn += 1; continue
+                t = _strip_pn(m["text"])
+                by[mask(key(t))][key(t)].append((p, m["r"], t))
+        return by, n_pn
+    A, na = collect(do)
+    B, nb = collect(dn)
+    items, st = [], Counter(page_no=na, same=0)
+    for sig in sorted(set(A) | set(B)):
+        a, b = A.get(sig, {}), B.get(sig, {})
+        ta, tb = set(a), set(b)
+        st["same"] += sum(len(a[k]) for k in ta & tb)
+        oa, ob = sorted(ta - tb), sorted(tb - ta)
+        if not oa and not ob:
             continue
-        mo = [m for m in do["M"][p] if not m["pn"]]
-        mn = [m for m in dn["M"][q] if not m["pn"]]
-        st["page_no"] += sum(1 for m in do["M"][p] if m["pn"])
-        ko, kn = {m["key"] for m in mo}, {m["key"] for m in mn}
-        ro = [m for m in mo if m["key"] not in kn]
-        rn = [m for m in mn if m["key"] not in ko]
-        st["same"] += len(mo) - len(ro)
-        used = set()
-        for m in ro:
-            cy = (m["r"][1] + m["r"][3]) / 2
-            best = min((x for x in range(len(rn)) if x not in used),
-                       key=lambda x: abs((rn[x]["r"][1] + rn[x]["r"][3]) / 2 - cy), default=None)
-            if best is not None and abs((rn[best]["r"][1] + rn[best]["r"][3]) / 2 - cy) < 15:
-                used.add(best)
-                n = rn[best]
-                if _tok_only_pageno(m["text"], n["text"]):
-                    st["page_counter"] += 1
-                    continue
-                _agg(agg, "chg", m, n, p, q)
-            else:
-                _agg(agg, "del", m, None, p, q)
-        for x, n in enumerate(rn):
-            if x not in used:
-                _agg(agg, "add", None, n, p, q)
-    return dict(items=list(agg.values()), stat=dict(st))
+        if a and b:                             # 两边都有这种页脚，但文字不同：变化（例如版本号）
+            for ko in oa:
+                kn = max(ob or tb, key=lambda k: len(b[k]))
+                items.append(_item("chg", a[ko], b[kn]))
+            for kn in ob:
+                if not oa:
+                    ko = max(ta, key=lambda k: len(a[k]))
+                    items.append(_item("chg", a[ko], b[kn]))
+        elif a:
+            for ko in oa:
+                items.append(_item("del", a[ko], None))
+        else:
+            for kn in ob:
+                items.append(_item("add", None, b[kn]))
+    return dict(items=items, stat=dict(st))
 
 
-def _agg(agg, sub, m, n, p, q):
-    k = (sub, m["key"] if m else "", n["key"] if n else "")
-    if k not in agg:
-        agg[k] = dict(sub=sub, old=m["text"] if m else "", new=n["text"] if n else "", pages=[],
-                      ro=list(m["r"]) if m else None, rn=list(n["r"]) if n else None, p=p, q=q)
-    agg[k]["pages"].append([p, q])
+def _item(sub, xa, xb):
+    fa, fb = (xa or [None])[0], (xb or [None])[0]
+    pages = [[x[0], None] for x in (xa or [])] + [[None, x[0]] for x in (xb or [])]
+    return dict(sub=sub, old=fa[2] if fa else "", new=fb[2] if fb else "", pages=pages,
+                ro=list(fa[1]) if fa else None, rn=list(fb[1]) if fb else None,
+                p=fa[0] if fa else (fb[0] if fb else None), q=fb[0] if fb else (fa[0] if fa else None),
+                n_old=len(xa or []), n_new=len(xb or []))
 
 
 def _gray(pg):
