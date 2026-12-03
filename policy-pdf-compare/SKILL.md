@@ -1,7 +1,7 @@
 ---
 name: policy-pdf-compare
 description: 直接比对新旧两版保单 PDF（一个或多个 case），找出内容差异、精确截图、AI 逐条核对后生成差异汇总、Word、Excel 交付文档。不依赖 difference_after_ignore.html。用户说“对比新旧 PDF / 保单对比 / 出差异文档”且给的是 PDF 文件夹或 PDF 文件时使用。
-version: "0.1.0"
+version: "0.1.1"
 ---
 
 # policy-pdf-compare（新旧保单 PDF 直接对比）
@@ -66,6 +66,8 @@ python "<T>" run --old "<旧版文件夹或PDF>" --new "<新版文件夹或PDF>"
    - **title**：短句，例如 `"Designated wording removed in note (8)"`、`"Version code is different"`、`"New section added: Supplement Extra Benefits"`。
    - **desc**：一到两句。先写在哪个条款或表格，再逐条写 `“旧” → “新”`（新增写 `added “…”`，删除写 `removed “…”`）。如果只出现在部分 case（`in_cases` 不是全部），写明是哪些 case。最后写 `Please confirm.`。
    - 引号里的文字**必须照抄原文**，工具会检查，抄错不能通过。不要推测原因。
+   - **同一种改动只写一次，用完整的短语写。** 工具按词切分改动，同一个改动可能被切成 “of Part 1” 和 “Part 1 of” 两种样子。说明里要合起来写成完整短语，例如 `“Section 7 of the Supplement” → “Section 7 of Part 1 of the Supplement” (also Section 8)`，不要原样列出切碎的片段。
+   - 一条里改动很多时（`changes` 超过 5 个），按“同一种改动”归类写，每类一句，不要逐个列出。
    - 不是真变化的，不要写在 desc 里，要用 `judge` 标 false。
 
 ### 2.2 确认 `filtered_to_review`

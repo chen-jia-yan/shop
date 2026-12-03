@@ -22,6 +22,7 @@ def make_pdf(path, pages, version):
     d = fitz.open()
     for i, lines in enumerate(pages):
         pg = d.new_page(width=595, height=842)
+        pg.insert_text((50, 66), f"{i + 1}.", fontsize=10)      # 每页顶部的条款编号：不能被当成页眉
         y = 80
         for size, t in lines:
             pg.insert_text((50, y), t, fontsize=size)

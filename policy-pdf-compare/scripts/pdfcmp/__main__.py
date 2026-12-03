@@ -90,7 +90,7 @@ def run(a):
     C, docs, stats, checks = [], {}, {}, {}
     for c, (po, pn) in sorted(pairs.items()):
         t0 = time.time()
-        do, dn = model.load(po), model.load(pn)
+        do, dn = model.load_pair(po, pn)
         t1 = time.time()
         res = diff.compare(do, dn)
         t2 = time.time()
@@ -99,7 +99,7 @@ def run(a):
         stats[c] = dict(pages=[len(do["P"]), len(dn["P"])],
                         kinds_old=dict(Counter(p["kind"] for p in do["P"])), kinds_new=dict(Counter(p["kind"] for p in dn["P"])),
                         twocol=[sum(p["twocol"] for p in do["P"]), sum(p["twocol"] for p in dn["P"])],
-                        hf_kinds=[do["rep"], dn["rep"]], hunks=dict(kinds), margin=res["margin"]["stat"],
+                        hf_kinds=[do["rep"], dn["rep"]], hf_cross=[do.get("hf_cross"), dn.get("hf_cross")], hunks=dict(kinds), margin=res["margin"]["stat"],
                         margin_items=len(res["margin"]["items"]), scans=res["scans"]["stat"], scan_items=len(res["scans"]["items"]),
                         sec=round(time.time() - t0, 1), t_load=round(t1 - t0, 1), t_compare=round(t2 - t1, 1),
                         t_old=do.get("t"), t_new=dn.get("t"))

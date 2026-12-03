@@ -9,7 +9,7 @@ MANY = 12                   # 一页上超过 12 个框（整节新增等）就�
 RED = (0.85, 0, 0)
 
 
-def _runs(doc, rngs, side):
+def _runs(doc, rngs, side, target=None):
     """每个改动 → 每一行上连续改动的词合成一个框；空的一边 → 插入点（竖虚线）。"""
     W = doc["W"]
     boxes, ins = defaultdict(list), defaultdict(list)
@@ -28,10 +28,14 @@ def _runs(doc, rngs, side):
             if run:
                 boxes[run[1]].append(run[2:])
         elif W:
-            if 0 < a <= len(W):
-                w = W[a - 1]; ins[w[0]].append((w[3] + 1.5, w[2], w[4]))
+            # 插入点：前一个词之后。前后两个词不在同一页（插在页与页之间）时，选和另一边改动同一页的那一个
+            prev = W[a - 1] if 0 < a <= len(W) else None
+            nxt = W[a] if a < len(W) else None
+            use_next = nxt is not None and (prev is None or (prev[0] != nxt[0] and target is not None and nxt[0] == target))
+            if use_next:
+                ins[nxt[0]].append((nxt[1] - 1.5, nxt[2], nxt[4]))
             else:
-                w = W[0]; ins[w[0]].append((w[1] - 1.5, w[2], w[4]))
+                ins[prev[0]].append((prev[3] + 1.5, prev[2], prev[4]))
     return boxes, ins
 
 
@@ -68,7 +72,8 @@ def _render(pg, clip, boxes, ins, png, zoom=ZOOM):
 
 
 def _side(doc, occ, side, png):
-    boxes, ins = _runs(doc, occ["rng"], side)
+    other = occ["pages_new" if side == 0 else "pages_old"]
+    boxes, ins = _runs(doc, occ["rng"], side, target=(other[0] - 1) if other else None)
     pages = sorted(set(boxes) | set(ins))
     if not pages:
         return dict(png=None, page=None, note="这一边没有对应的文字")

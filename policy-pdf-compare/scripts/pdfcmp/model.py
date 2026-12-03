@@ -25,12 +25,16 @@ def _kind(pg):
 
 
 def _img_hash(d, pg):
+    """图片指纹：直接用 PDF 里压缩后的原始数据，不解码（摸底：解码 40 页扫描图要 40 秒）。"""
     h = hashlib.sha1()
     for x in sorted(im[0] for im in pg.get_images(full=True)):
         try:
-            h.update(d.extract_image(x)["image"])
+            h.update(d.xref_stream_raw(x) or b"")
         except Exception:
-            h.update(str(x).encode())
+            try:
+                h.update(d.extract_image(x)["image"])
+            except Exception:
+                h.update(str(x).encode())
     return h.hexdigest()
 
 
@@ -131,13 +135,7 @@ def _twocol_order(blocks, w):
     return out + L + R
 
 
-def load(path):
-    """返回 dict：
-    P 每页 {kind, w, h, rot, twocol, img}
-    W 正文词 (页, x0, y0, x1, y1, 原文, 比较键, 行号)，按阅读顺序
-    L 正文行 {p, r, g(块号), w0, w1, key, hd(是否标题)}
-    M 每页的页眉页脚行 [{text, key, r, pn(是否页码)}]
-    """
+def _read(path):
     d = fitz.open(str(path))
     P, raw, sty = [], [], []
     T = Counter()      # 各步用时，diag 里看慢在哪
@@ -153,35 +151,83 @@ def load(path):
         T["words"] += time.time() - t0; t0 = time.time()
         sty.append(_styles(pg) if txt else [])
         T["styles"] += time.time() - t0
+    return dict(path=str(path), pdf=d, P=P, raw=raw, sty=sty, T=T)
 
-    tp = sum(1 for x in raw if x)
+
+def _letters(k):
+    return sum(ch.isalpha() for ch in k)
+
+
+def _sigs(Rs):
+    """页眉页脚的“签名”：(字形，数字当 #) + 高度档。两份文档合起来统计，两边用同一套标准。
+    必须在多页的同一高度出现；字母少于 3 个的（条款编号 “1.”“(a)” 这类）不算页眉页脚，只有页码例外。"""
+    pos = Counter()
+    for R in Rs:
+        for i, ls in enumerate(R["raw"]):
+            h = R["P"][i]["h"] or 1
+            pos.update({(mask(key(_lt(l))), _yb(l)) for l in ls if _edge(l, h)})
+    tp = sum(1 for R in Rs for x in R["raw"] if x) / max(1, len(Rs))
     need = max(3, int(tp * REP_MIN))
-    cnt, pos = Counter(), Counter()
-    for i, ls in enumerate(raw):
-        h = P[i]["h"] or 1
-        cnt.update({mask(key(_lt(l))) for l in ls if _edge(l, h)})
-        pos.update({(mask(key(_lt(l))), _yb(l)) for l in ls if _edge(l, h)})
-    rep = {g for g, c in cnt.items() if g and c >= need}
-    # 页码：单独一个数字，而且多页都在同一高度。表格边上偶尔出现的单个数字不算
-    pn_pos = {yb for (g, yb), c in pos.items() if PAGE_NO.match(g) and c >= need}
+    rep = {s for s, c in pos.items() if s[0] and c >= need and _letters(s[0]) >= 3}
+    pn = {s for s, c in pos.items() if PAGE_NO.match(s[0]) and c >= need}
+    return rep, pn
 
+
+def _yb_near(s, S):
+    return any((s[0], s[1] + d) in S for d in (-1, 0, 1))
+
+
+def _classify(R, rep, pn):
+    """每页每行：页眉页脚（hf）还是正文。返回 {页: {行号: (是否页码)}}"""
+    out = {}
+    for i, ls in enumerate(R["raw"]):
+        h = R["P"][i]["h"] or 1
+        m = {}
+        for j, l in enumerate(ls):
+            if not _edge(l, h):
+                continue
+            s = (mask(key(_lt(l))), _yb(l))
+            if _yb_near(s, pn):
+                m[j] = True
+            elif _yb_near(s, rep):
+                m[j] = False
+        out[i] = m
+    return out
+
+
+def _cross(Ra, ma, Rb, mb):
+    """一边认成页眉页脚、另一边相邻页同样的字却当了正文：两边统一当页眉页脚（D2 那类误报）。"""
+    keys = defaultdict(set)
+    for i, m in mb.items():
+        for j in m:
+            keys[i].add(key(_lt(Rb["raw"][i][j])))
+    n = 0
+    for i, ls in enumerate(Ra["raw"]):
+        h = Ra["P"][i]["h"] or 1
+        near = keys.get(i - 1, set()) | keys.get(i, set()) | keys.get(i + 1, set())
+        for j, l in enumerate(ls):
+            if j not in ma[i] and _edge(l, h) and _letters(key(_lt(l))) >= 3 and key(_lt(l)) in near:
+                ma[i][j] = False; n += 1
+    return n
+
+
+def _build(R, M_cls, n_sigs):
+    d, P, raw, sty, T = R["pdf"], R["P"], R["raw"], R["sty"], R["T"]
     sizes = Counter()
     for ss in sty:
         for s in ss:
             sizes[s[2]] += s[4]
     body_size = sizes.most_common(1)[0][0] if sizes else 10
-
     W, L, M, g = [], [], [[] for _ in P], 0
     for i, ls in enumerate(raw):
         h, w = P[i]["h"] or 1, P[i]["w"]
         body = []
-        for l in ls:
+        for j, l in enumerate(ls):
             k = key(_lt(l))
             if not k:
                 continue
-            pn = bool(PAGE_NO.match(mask(k))) and _yb(l) in pn_pos
-            if _edge(l, h) and (pn or (mask(k) in rep and not PAGE_NO.match(mask(k)))):
-                M[i].append(dict(text=_lt(l), key=k, r=l["r"], pn=pn))
+            if j in M_cls[i]:
+                M[i].append(dict(text=_lt(l), key=k, r=l["r"], pn=M_cls[i][j]))
             else:
                 body.append(l)
         blocks = _blocks(body)
@@ -203,11 +249,27 @@ def load(path):
                         W.append((i, x0, y0, x1, y1, t, k, len(L)))
                 if len(W) > w0:
                     L.append(dict(p=i, r=l["r"], g=g, w0=w0, w1=len(W),
-                                  key="".join(W[j][6] for j in range(w0, len(W))),
+                                  key="".join(W[jj][6] for jj in range(w0, len(W))),
                                   hd=_heading(l, sty[i], body_size)))
-    return dict(path=str(path), pdf=d, P=P, W=W, L=L, M=M, rep=len(rep), body_size=body_size,
+    return dict(path=R["path"], pdf=d, P=P, W=W, L=L, M=M, rep=n_sigs, body_size=body_size,
                 t={k: round(v, 1) for k, v in T.items()})
 
+
+def load_pair(po, pn):
+    """返回 (旧版, 新版) 两个 dict：
+    P 每页 {kind, w, h, rot, twocol, img}
+    W 正文词 (页, x0, y0, x1, y1, 原文, 比较键, 行号)，按阅读顺序
+    L 正文行 {p, r, g(块号), w0, w1, key, hd(是否标题)}
+    M 每页的页眉页脚行 [{text, key, r, pn(是否页码)}]
+    """
+    Ra, Rb = _read(po), _read(pn)
+    rep, pnum = _sigs([Ra, Rb])
+    ma, mb = _classify(Ra, rep, pnum), _classify(Rb, rep, pnum)
+    xa = _cross(Ra, ma, Rb, mb)
+    xb = _cross(Rb, mb, Ra, ma)
+    A, B = _build(Ra, ma, len(rep)), _build(Rb, mb, len(rep))
+    A["hf_cross"], B["hf_cross"] = xa, xb
+    return A, B
 
 def _heading(l, ss, body_size):
     n = len(l["ws"])
