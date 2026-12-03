@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 # pdfcmp 摸底脚本：只输出结构和统计数字，不输出任何保单文字、文件名。
-# python probe.py --max 3
 # 用法：python probe.py [--old 旧版文件夹] [--new 新版文件夹] [--max 3] [--cases 1,3,5] [--no-tables]
-import sys, re, json, time, hashlib, argparse, pathlib, unicodedata, difflib
+import sys, re, json, time, hashlib, argparse, pathlib, unicodedata, difflib, bisect
 from collections import Counter, defaultdict
 
 try:
-    import fitz
+    import pymupdf as fitz
 except ImportError:
-    sys.exit("需要 PyMuPDF：pip install pymupdf")
+    try:
+        import fitz
+    except ImportError:
+        sys.exit("需要 PyMuPDF：pip install pymupdf")
 
-VERSION = "0.1.0"
-MARGIN = 0.08                       # 页面上下 8% 算页眉页脚区
+sys.setrecursionlimit(10000)
+VERSION = "0.2.0"
+EDGE = 0.15                         # 页面上下 15% 内、多页重复的行才算页眉页脚
 CASE_RE = re.compile(r"(?i)case[\s_-]*(\d+)")
 PAGE_NO = re.compile(r"^(page)?#+((of|/)#+)?$")
+_TR = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
+                     "\u2212": "-", "\u2010": "-", "\u2011": "-", "\u00a0": " ", "\u00ad": None, "\u200b": None, "\ufeff": None})
 
 
 def pick(title):
@@ -36,12 +41,25 @@ def cases(folder):
     return out
 
 
+def norm(s):
+    return unicodedata.normalize("NFKC", s).translate(_TR).lower()
+
+
 def key(s):
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s).lower())
+    return re.sub(r"\s+", "", norm(s))
 
 
 def mask(k):
     return re.sub(r"\d", "#", k)
+
+
+def ranges(ix):
+    out, s = [], None
+    for k, i in enumerate(ix):
+        if s is None: s = i
+        if k == len(ix) - 1 or ix[k + 1] != i + 1:
+            out.append(str(s + 1) if s == i else f"{s + 1}-{i + 1}"); s = None
+    return ",".join(out)
 
 
 def page_lines(pg):
@@ -78,6 +96,7 @@ def analyze_doc(path, tables):
         else:
             kind = "mixed" if cov > 0.8 else "text"     # mixed：整页图片上叠了文字层（可能是扫描件带 OCR 层）
         p = dict(kind=kind, chars=n, bad=bad, cov=round(cov, 2), w=r.width, h=r.height,
+                 rot=pg.rotation, crop=pg.cropbox != pg.mediabox, nimg=len(pg.get_images()),
                  lines=page_lines(pg) if kind in ("text", "mixed") else [], tables=0, twocol=False)
         if tables and kind == "text":
             try:
@@ -102,71 +121,142 @@ def two_col(p):
     return hi - lo > p["h"] * 0.2
 
 
+def ypct(p, b):
+    return 100 * ((b[1] + b[3]) / 2) / (p["h"] or 1)
+
+
 def header_footer(pages):
-    sig, per = Counter(), []
-    for p in pages:
-        s = set()
+    # 1) 不限位置，先找多页重复的行（数字当作 #），看它们实际在页面的什么高度
+    tp = [p for p in pages if p["lines"]]
+    need = max(3, int(len(tp) * 0.2))
+    cnt = Counter()
+    for p in tp:
+        cnt.update({mask(key(t)) for t, _ in p["lines"] if key(t)})
+    rep = {g for g, c in cnt.items() if c >= need}
+    hist_rep, hist_pn = Counter(), Counter()
+    for p in tp:
         for t, b in p["lines"]:
-            c = (b[1] + b[3]) / 2
-            if c < p["h"] * MARGIN or c > p["h"] * (1 - MARGIN):
-                s.add((mask(key(t)), int(c // 6)))
-        per.append(s); sig.update(s)
-    tp = sum(1 for p in pages if p["lines"])
-    need = max(3, int(tp * 0.2))
-    rep = {g for g, c in sig.items() if c >= need}
-    st = dict(kinds=len(rep), pages_covered=0, page_no_lines=0, margin_unrecognized=0)
+            g = mask(key(t)); y = int(ypct(p, b) // 5) * 5
+            if g in rep: hist_rep[y] += 1
+            if PAGE_NO.match(g): hist_pn[y] += 1
+    # 2) 判定：页面上下 EDGE 以内，且多页重复或只是页码
+    st = dict(repeated_kinds=len(rep), repeated_y_pct=dict(sorted(hist_rep.items())),
+              pageno_y_pct=dict(sorted(hist_pn.items())), kinds=0, pages_covered=0, lines_removed=0, edge_unrecognized=0)
+    used = set()
     for p in pages:
         body, hit = [], False
         for t, b in p["lines"]:
-            c = (b[1] + b[3]) / 2
-            if c < p["h"] * MARGIN or c > p["h"] * (1 - MARGIN):
-                g = (mask(key(t)), int(c // 6))
-                if PAGE_NO.match(g[0]):
-                    st["page_no_lines"] += 1; hit = True; continue
-                if g in rep:
-                    hit = True; continue
-                st["margin_unrecognized"] += 1
+            g, y = mask(key(t)), ypct(p, b)
+            edge = y < 100 * EDGE or y > 100 * (1 - EDGE)
+            if edge and (g in rep or PAGE_NO.match(g)):
+                hit = True; used.add(g); st["lines_removed"] += 1; continue
+            if edge and (y < 6 or y > 94):
+                st["edge_unrecognized"] += 1
             body.append(t)
-        p["body"] = [key(t) for t in body if key(t)]
+        p["body"] = [(key(t), norm(t)) for t in body if key(t)]
         st["pages_covered"] += hit
+    st["kinds"] = len(used)
     return st
 
 
 def doc_stats(pages):
     k = Counter(p["kind"] for p in pages)
     scan = [i for i, p in enumerate(pages) if p["kind"] == "scan"]
+    mixed = [i for i, p in enumerate(pages) if p["kind"] == "mixed"]
     n = len(pages)
     return dict(pages=n, text=k["text"], scan=k["scan"], mixed=k["mixed"], blank=k["blank"],
-                scan_at_tail=bool(scan) and scan == list(range(n - len(scan), n)),
-                scan_first=(scan[0] + 1) if scan else None,
+                scan_pages=ranges(scan), mixed_pages=ranges(mixed),
+                sizes=dict(Counter(f"{round(p['w'])}x{round(p['h'])}" for p in pages)),
+                rotated=sum(1 for p in pages if p["rot"]), cropbox_diff=sum(1 for p in pages if p["crop"]),
                 garbled_pages=sum(1 for p in pages if p["chars"] and p["bad"] / p["chars"] > 0.05),
                 tables=sum(max(p["tables"], 0) for p in pages),
                 table_pages=sum(1 for p in pages if p["tables"] > 0),
                 table_errors=sum(1 for p in pages if p["tables"] < 0),
-                twocol_pages=sum(1 for p in pages if p["twocol"]))
+                twocol_pages=sum(1 for p in pages if p["twocol"]),
+                lines=sum(len(p["lines"]) for p in pages))
 
 
-def body_keys(pages):
-    return [k for p in pages for k in p.get("body", [])]
+def body(pages):
+    return [x for p in pages for x in p.get("body", [])]
 
 
-def all_keys(pages):
-    return [key(t) for p in pages for t, _ in p["lines"] if key(t)]
+# —— 锚点对齐（patience 思路）：两边各只出现一次的行做锚点，锚点之间再细比 ——
+def _lis(pairs):
+    tails, idx, prev = [], [], [None] * len(pairs)
+    for k, (_, j) in enumerate(pairs):
+        p = bisect.bisect_left(tails, j)
+        if p == len(tails): tails.append(j); idx.append(k)
+        else: tails[p] = j; idx[p] = k
+        prev[k] = idx[p - 1] if p else None
+    out, k = [], idx[-1] if idx else None
+    while k is not None:
+        out.append(pairs[k]); k = prev[k]
+    return out[::-1]
 
 
-def diff_stat(a, b):
-    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
-    ops = [o for o in sm.get_opcodes() if o[0] != "equal"]
-    same = sum(o[2] - o[1] for o in sm.get_opcodes() if o[0] == "equal")
-    dele = [a[i] for o in ops for i in range(o[1], o[2])]
-    ins = [b[j] for o in ops for j in range(o[3], o[4])]
-    return dict(segments=len(ops), same_pct=round(100 * same / max(1, len(a)), 1),
-                deleted=len(dele), inserted=len(ins)), dele, ins
+def pdiff(a, b, alo, ahi, blo, bhi, out):
+    while alo < ahi and blo < bhi and a[alo] == b[blo]:
+        alo += 1; blo += 1
+    while alo < ahi and blo < bhi and a[ahi - 1] == b[bhi - 1]:
+        ahi -= 1; bhi -= 1
+    if alo == ahi or blo == bhi:
+        if alo < ahi or blo < bhi: out.append((alo, ahi, blo, bhi))
+        return
+    ca, cb = Counter(a[alo:ahi]), Counter(b[blo:bhi])
+    pos = {b[j]: j for j in range(blo, bhi) if cb[b[j]] == 1}
+    pairs = [(i, pos[a[i]]) for i in range(alo, ahi) if ca[a[i]] == 1 and a[i] in pos]
+    anchors = _lis(pairs)
+    if not anchors:
+        if (ahi - alo) * (bhi - blo) > 250000:
+            out.append((alo, ahi, blo, bhi)); return
+        sm = difflib.SequenceMatcher(None, a[alo:ahi], b[blo:bhi], autojunk=False)
+        for t, i1, i2, j1, j2 in sm.get_opcodes():
+            if t != "equal": out.append((alo + i1, alo + i2, blo + j1, blo + j2))
+        return
+    i0, j0 = alo, blo
+    for i, j in anchors:
+        pdiff(a, b, i0, i, j0, j, out); i0, j0 = i + 1, j + 1
+    pdiff(a, b, i0, ahi, j0, bhi, out)
+
+
+def gaps_stat(A, B):
+    a, b = [k for k, _ in A], [k for k, _ in B]
+    gaps = []
+    pdiff(a, b, 0, len(a), 0, len(b), gaps)
+    # 相邻的段合并：中间相同的行 ≤ 1 行时，视为同一处
+    merged = []
+    for g in gaps:
+        if merged and g[0] - merged[-1][1] <= 1 and g[2] - merged[-1][3] <= 1:
+            m = merged[-1]; merged[-1] = (m[0], g[1], m[2], g[3])
+        else:
+            merged.append(g)
+    r = dict(line_gaps=len(gaps), gaps=len(merged), wrap_only=0, digits_only=0, reorder=0, real=0,
+             real_words=0, real_size={"1-3": 0, "4-20": 0, "21-100": 0, ">100": 0}, pure_add=0, pure_del=0)
+    dele, ins = [], []
+    for i1, i2, j1, j2 in merged:
+        ka, kb = "".join(a[i1:i2]), "".join(b[j1:j2])
+        if ka == kb: r["wrap_only"] += 1; continue
+        if mask(ka) == mask(kb): r["digits_only"] += 1; continue
+        wa = " ".join(t for _, t in A[i1:i2]).split()
+        wb = " ".join(t for _, t in B[j1:j2]).split()
+        if Counter(wa) == Counter(wb): r["reorder"] += 1; continue
+        sm = difflib.SequenceMatcher(None, wa, wb, autojunk=False)
+        n = sum(max(x2 - x1, y2 - y1) for t, x1, x2, y1, y2 in sm.get_opcodes() if t != "equal")
+        r["real"] += 1; r["real_words"] += n
+        r["real_size"]["1-3" if n <= 3 else "4-20" if n <= 20 else "21-100" if n <= 100 else ">100"] += 1
+        if i1 == i2: r["pure_add"] += 1
+        if j1 == j2: r["pure_del"] += 1
+        dele += a[i1:i2]; ins += b[j1:j2]
+    r["same_pct"] = round(100 * (len(a) - sum(i2 - i1 for i1, i2, _, _ in gaps)) / max(1, len(a)), 1)
+    return r, dele, ins
 
 
 def classify(lines, own_case, sets_raw, sets_mask):
-    other_raw = set().union(*[s for c, s in sets_raw.items() if c != own_case]) if len(sets_raw) > 1 else set()
-    other_mask = set().union(*[s for c, s in sets_mask.items() if c != own_case]) if len(sets_mask) > 1 else set()
+    others = [c for c in sets_raw if c != own_case]
+    if not others:
+        return None
+    other_raw = set().union(*[sets_raw[c] for c in others])
+    other_mask = set().union(*[sets_mask[c] for c in others])
     r = dict(in_other_cases=0, digits_only_diff=0, only_this_case=0)
     for k in lines:
         if k in other_raw: r["in_other_cases"] += 1
@@ -184,10 +274,10 @@ def img_hash(d, pg):
 
 
 def scan_compare(do, po, dn, pn):
-    so = [i for i, p in enumerate(po) if p["kind"] == "scan"]
-    sn = [i for i, p in enumerate(pn) if p["kind"] == "scan"]
-    r = dict(old=len(so), new=len(sn), pairs=min(len(so), len(sn)), same_image_data=0, same_pixels=0,
-             tiny_diff=0, big_diff=0, size_diff=0, diff_area_pct=[])
+    so = [i for i, p in enumerate(po) if p["kind"] in ("scan", "mixed")]
+    sn = [i for i, p in enumerate(pn) if p["kind"] in ("scan", "mixed")]
+    r = dict(old=len(so), new=len(sn), pairs=min(len(so), len(sn)), same_page_no=sum(1 for i, j in zip(so, sn) if i == j),
+             same_image_data=0, same_pixels=0, tiny_diff=0, big_diff=0, size_diff=0, diff_area_pct=[])
     for i, j in zip(so, sn):
         if img_hash(do, do[i]) == img_hash(dn, dn[j]):
             r["same_image_data"] += 1
@@ -226,6 +316,9 @@ def main():
     new = a.new or pick("选择【新版】PDF 文件夹")
     if not old or not new:
         sys.exit("没选文件夹")
+    for f in (old, new):
+        if not pathlib.Path(f).is_dir():
+            sys.exit("文件夹不存在：" + ("旧版" if f == old else "新版") + "，请检查路径")
     co, cn = cases(old), cases(new)
     both = sorted(set(co) & set(cn))
     out = dict(version=VERSION, pymupdf=getattr(fitz, "VersionBind", "?"),
@@ -243,43 +336,39 @@ def main():
 
     D = {}
     for c in pick_:
-        po_path, pn_path = co[c][-1], cn[c][-1]
-        do, po, to = analyze_doc(po_path, not a.no_tables)
-        dn, pn, tn = analyze_doc(pn_path, not a.no_tables)
-        D[c] = (do, po, dn, pn, to, tn)
-
-    for c, (do, po, dn, pn, to, tn) in D.items():
-        ho, hn = header_footer(po), header_footer(pn)
-        D[c] = D[c] + (ho, hn)
-    sets = {s: {c: set(body_keys(D[c][1 if s == "old" else 3])) for c in D} for s in ("old", "new")}
+        do, po, to = analyze_doc(co[c][-1], not a.no_tables)
+        dn, pn, tn = analyze_doc(cn[c][-1], not a.no_tables)
+        D[c] = [do, po, dn, pn, to, tn, header_footer(po), header_footer(pn)]
+    sets = {s: {c: {k for k, _ in body(D[c][1 if s == "old" else 3])} for c in D} for s in ("old", "new")}
     msets = {s: {c: {mask(k) for k in v} for c, v in sets[s].items()} for s in sets}
 
     for c, (do, po, dn, pn, to, tn, ho, hn) in D.items():
         t0 = time.time()
-        body, dele, ins = diff_stat(body_keys(po), body_keys(pn))
-        raw, _, _ = diff_stat(all_keys(po), all_keys(pn))
-        rec = dict(old=doc_stats(po), new=doc_stats(pn), extract_sec=[to, tn], hf_old=ho, hf_new=hn,
-                   diff_body=body, diff_with_hf=raw,
-                   deleted_lines=classify(dele, c, sets["old"], msets["old"]),
-                   inserted_lines=classify(ins, c, sets["new"], msets["new"]),
-                   scans=scan_compare(do, po, dn, pn))
-        rec["compare_sec"] = round(time.time() - t0, 1)
+        g, dele, ins = gaps_stat(body(po), body(pn))
+        tc = round(time.time() - t0, 1)
+        rec = dict(old=doc_stats(po), new=doc_stats(pn), extract_sec=[to, tn], compare_sec=tc, hf_old=ho, hf_new=hn,
+                   diff=g, deleted_lines=classify(dele, c, sets["old"], msets["old"]),
+                   inserted_lines=classify(ins, c, sets["new"], msets["new"]), scans=scan_compare(do, po, dn, pn))
         out["cases"]["Case" + str(c)] = rec
         print(f"\n== Case{c} ==")
         for side, s, h in (("旧版", rec["old"], ho), ("新版", rec["new"], hn)):
-            print(f"{side}：{s['pages']} 页｜文字页 {s['text']}，扫描页 {s['scan']}（从第 {s['scan_first']} 页起，都在末尾：{'是' if s['scan_at_tail'] else '否'}），"
-                  f"图片叠文字层 {s['mixed']}，空白 {s['blank']}｜乱码页 {s['garbled_pages']}")
-            print(f"      页眉页脚 {h['kinds']} 种，覆盖 {h['pages_covered']} 页｜页码行 {h['page_no_lines']}｜边缘没认出的行 {h['margin_unrecognized']}"
+            print(f"{side}：{s['pages']} 页 / {s['lines']} 行｜文字页 {s['text']}｜扫描页 {s['scan']}（第 {s['scan_pages'] or '-'} 页）"
+                  f"｜图片叠文字层 {s['mixed']}（第 {s['mixed_pages'] or '-'} 页）｜空白 {s['blank']}｜乱码页 {s['garbled_pages']}")
+            print(f"      页面尺寸 {s['sizes']}｜旋转 {s['rotated']} 页｜裁剪框不同 {s['cropbox_diff']} 页"
                   f"｜表格 {s['tables']} 个 / {s['table_pages']} 页（出错 {s['table_errors']}）｜疑似两栏 {s['twocol_pages']} 页")
-        print(f"用时：取字 {to}s / {tn}s，对比 {rec['compare_sec']}s")
-        b, r = body, raw
-        print(f"正文对比（去掉页眉页脚）：相同 {b['same_pct']}%｜不同的段 {b['segments']}｜删 {b['deleted']} 行，加 {b['inserted']} 行")
-        print(f"不去页眉页脚：不同的段 {r['segments']}｜删 {r['deleted']} 行，加 {r['inserted']} 行")
+            print(f"      多页重复的行 {h['repeated_kinds']} 种，所在高度（页面 %：行数）{h['repeated_y_pct']}")
+            print(f"      页码样式的行所在高度 {h['pageno_y_pct']}")
+            print(f"      认作页眉页脚 {h['kinds']} 种 / {h['lines_removed']} 行，覆盖 {h['pages_covered']} 页｜最边缘没认出的行 {h['edge_unrecognized']}")
+        print(f"用时：取字 {to}s / {tn}s，对比 {tc}s")
+        print(f"正文对比：相同 {g['same_pct']}%｜不同的段 {g['gaps']}（合并前 {g['line_gaps']}）")
+        print(f"  其中 只是换行 {g['wrap_only']}｜只有数字不同 {g['digits_only']}｜词相同只是顺序不同 {g['reorder']}｜真的有词不同 {g['real']}"
+              f"（共 {g['real_words']} 个词；纯新增 {g['pure_add']}，纯删除 {g['pure_del']}）")
+        print(f"  真变化的大小（改动词数：段数）{g['real_size']}")
         for nm, x in (("删掉的行", rec["deleted_lines"]), ("新加的行", rec["inserted_lines"])):
-            print(f"  {nm}：其他 case 也有 {x['in_other_cases']}｜只有数字不同 {x['digits_only_diff']}｜只在本 case {x['only_this_case']}")
+            if x: print(f"  {nm}：其他 case 也有 {x['in_other_cases']}｜只有数字不同 {x['digits_only_diff']}｜只在本 case {x['only_this_case']}")
         s = rec["scans"]
-        print(f"扫描页：旧 {s['old']} / 新 {s['new']}，配对 {s['pairs']}｜图片数据相同 {s['same_image_data']}｜像素相同 {s['same_pixels']}"
-              f"｜微小差异 {s['tiny_diff']}｜明显差异 {s['big_diff']}（差异区域占页面 % {s['diff_area_pct']}）｜尺寸不同 {s['size_diff']}")
+        print(f"扫描页（含图片叠文字层）：旧 {s['old']} / 新 {s['new']}，配对 {s['pairs']}（页码相同 {s['same_page_no']}）｜图片数据相同 {s['same_image_data']}"
+              f"｜像素相同 {s['same_pixels']}｜微小差异 {s['tiny_diff']}｜明显差异 {s['big_diff']}（差异区域占页面 % {s['diff_area_pct']}）｜尺寸不同 {s['size_diff']}")
 
     if len(D) > 1:
         cs = list(D)
@@ -289,6 +378,8 @@ def main():
             m = {f"Case{x}-Case{y}": jaccard(sets[s][x], sets[s][y]) for i, x in enumerate(cs) for y in cs[i + 1:]}
             out["similarity"][s] = m
             print(f"  {'旧版' if s == 'old' else '新版'}：" + "，".join(f"{k} {v}" for k, v in m.items()))
+    else:
+        print("\n只有 1 个 case，看不了跨 case 的情况。放 3 个以上 case（最好不同产品 / 保障组合）再跑一次。")
 
     for d in D.values():
         d[0].close(); d[2].close()
@@ -296,7 +387,7 @@ def main():
     f.parent.mkdir(exist_ok=True)
     f.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n已写入 {f}")
-    print("上面的输出和 probe.json 里只有页数、行数和比例，没有保单文字和文件名，可以直接发给我。")
+    print("上面的输出和 probe.json 里只有页数、行数、页码和比例，没有保单文字和文件名，可以直接发给我。")
 
 
 if __name__ == "__main__":
