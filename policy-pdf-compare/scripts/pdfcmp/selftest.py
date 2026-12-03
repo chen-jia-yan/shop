@@ -101,7 +101,8 @@ def main():
         ids = [g["id"] for g in kept]
         fids = [g["id"] for g in D if g["filtered"] and g["kind"] in ("data", "moved", "reorder")]
         good = dict(judge={i: {"real": True, "reason": ""} for i in ids}, title={i: "T " + i for i in ids},
-                    desc={i: "Changed, please confirm." for i in ids}, shot_ok={i: True for i in ids}, filter_ok=fids)
+                    desc={i: "Changed, please confirm." for i in ids}, shot_ok={i: True for i in ids}, filter_ok=fids,
+                    group={i: "2 Wording changes" for i in ids})
         bad = json.loads(json.dumps(good))
         bad["desc"][ids[0]] = "This is not a real change, only a line break."
         bad["desc"][ids[1]] = "“zzz never written” was changed."

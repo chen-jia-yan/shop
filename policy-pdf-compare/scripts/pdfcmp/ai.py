@@ -53,9 +53,9 @@ def _merge_edits(old, new):
 def apply_edits(state, new):
     """把 ai.json 累加进 state['edits']，返回发现的问题（不会因为问题而丢掉已写的内容）。"""
     by = {g["id"]: g for g in state["diffs"]}
-    known = {"judge", "title", "desc", "shot_ok", "merge", "restore", "filter_ok", "human", "by"}
+    known = {"judge", "title", "desc", "shot_ok", "merge", "restore", "filter_ok", "human", "group", "by"}
     errs = [f"不认识的字段：{k}" for k in new if k not in known]
-    for sec in ("judge", "title", "desc", "shot_ok", "restore", "human"):
+    for sec in ("judge", "title", "desc", "shot_ok", "restore", "human", "group"):
         for i in (new.get(sec) or {}):
             if i not in by:
                 errs.append(f"{sec} 里的 id 不存在：{i}（要用 for_ai.json 里的 id，不是 D 编号）")
@@ -108,6 +108,10 @@ def final_list(state):
         if g2["merged"]:
             g2["cases"] = sorted(set(g["cases"]).union(*[set(m["cases"]) for m in g2["merged"]]))
         (out if why else inc).append((g2, why))
+    # 交付顺序：先按类别（版本号 → 内容 → 新增 / 删除 / 整节 → 数字 → 日期编号 → 扫描页），同类里按页码
+    order = {"margin": 0, "chg": 1, "add": 2, "del": 3, "section_add": 4, "section_del": 5, "num": 6, "data1": 7, "scan": 8}
+    grp = E.get("group", {})
+    inc.sort(key=lambda t: (grp.get(t[0]["id"], "~"), order.get(t[0]["kind"], 9), (t[0]["occ"][0]["pages_old"] or t[0]["occ"][0]["pages_new"] or [9999])[0]))
     return [g for g, _ in inc], out
 
 
@@ -139,6 +143,8 @@ def problems(state):
         for q in QUOTE.findall(d):
             if key(q) and key(q) not in texts:
                 P.append(f"{g['no']}（{i}）说明里引用的“{q[:40]}”在这条差异的原文里找不到，请照原文写")
+        if not E.get("group", {}).get(i):
+            P.append(f"{g['no']}（{i}）还没分组（group）")
         if i not in E.get("shot_ok", {}):
             P.append(f"{g['no']}（{i}）的截图还没看（shot_ok）")
     return P

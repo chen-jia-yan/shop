@@ -57,15 +57,24 @@ def write_docx(state, path, shot_dir):
 
     doc.add_heading("Policy document comparison", level=1)
     doc.add_paragraph(f"Cases compared: {len(state['cases'])}    Differences: {len(items)}")
+    last_grp = None
     for n, g in enumerate(items, 1):
+        gl = _group(state, g)
+        new_grp = bool(gl) and gl != last_grp
+        if new_grp:                      # 分组标题和这一组第一个 Difference 在同一页开头
+            hh = doc.add_heading(gl, level=1)
+            hh.paragraph_format.page_break_before = True
+            hh.paragraph_format.keep_with_next = True
+            last_grp = gl
         o = g["occ"][0]
         title, desc = _texts(state, g)
         h = doc.add_heading(f"Difference {n}: {title}", level=2)
-        h.paragraph_format.page_break_before = True
+        h.paragraph_format.page_break_before = not new_grp
         h.paragraph_format.keep_with_next = True
         for line in [desc,
                      f"Category: {CAT_EN.get(g['kind'], g['kind'])}    Sample case: {_cases(g)} ({len(g['cases'])}/{g['n_cases']})",
-                     f"Location: old {_pages(o, 'old')} | new {_pages(o, 'new')}" + (f"    Section: {o['section']}" if o.get("section") else "")]:
+                     f"Location: old {_pages(o, 'old')} | new {_pages(o, 'new')}" + (f"    Section: {o['section']}" if o.get("section") else "")
+                     ] + ["Also at: " + x for x in _also(g)]:
             p = doc.add_paragraph(line)
             p.paragraph_format.keep_with_next = True
             p.paragraph_format.space_after = Pt(2)
@@ -103,12 +112,13 @@ def write_xlsx(state, path):
     wb = Workbook()
     ws = wb.active
     ws.title = "Differences"
-    ws.append(["No.", "Category", "Title", "Description", "Sample case", "Old page", "New page", "Section", "Changes (old → new)"])
+    ws.append(["No.", "Group", "Category", "Title", "Description", "Sample case", "Old page", "New page", "Section", "Changes (old → new)"])
     for n, g in enumerate(items, 1):
         o = g["occ"][0]
         t, d = _texts(state, g)
         ch = "\n".join(f"“{p['old']}” → “{p['new']}”" for p in o["parts"][:20])
-        ws.append([n, CAT_EN.get(g["kind"], g["kind"]), clean(t), clean(d), _cases(g), _pages(o, "old"), _pages(o, "new"),
+        ch += "".join("\nAlso at: " + x for x in _also(g))
+        ws.append([n, clean(_group(state, g)), CAT_EN.get(g["kind"], g["kind"]), clean(t), clean(d), _cases(g), _pages(o, "old"), _pages(o, "new"),
                    clean(o.get("section")), clean(ch)])
     ws2 = wb.create_sheet("Not delivered")
     ws2.append(["Ref", "Reason", "Sample case", "Changes (old → new)"])
@@ -116,7 +126,7 @@ def write_xlsx(state, path):
         o = g["occ"][0]
         ws2.append([g["no"], clean(why), _cases(g), clean("\n".join(f"“{p['old']}” → “{p['new']}”" for p in o["parts"][:10]))])
     for w in (ws, ws2):
-        for col, width in zip("ABCDEFGHI", (6, 22, 40, 70, 18, 10, 10, 30, 70)):
+        for col, width in zip("ABCDEFGHIJ", (6, 20, 22, 40, 70, 18, 10, 10, 30, 70)):
             w.column_dimensions[col].width = width
         for row in w.iter_rows():
             for c in row:
@@ -172,6 +182,7 @@ def write_html(state, path):
                  f"<div>{_e(d)}</div><div class='meta'>{_e(g['cat'])} ｜ {_cases(g)}（{len(g['cases'])}/{g['n_cases']} 个 case）｜ 旧版 {_pages(o, 'old')} ｜ 新版 {_pages(o, 'new')}"
                  f"{' ｜ ' + _e(o['section']) if o.get('section') else ''} ｜ id {g['id']}</div>"
                  + (f"<div class='meta' style='color:#b00'>截图需人工核对：{_e(flag)}</div>" if flag else "")
+                 + "".join(f"<div class='meta'>也在：{_e(x)}</div>" for x in _also(g))
                  + _changes(o) + _pair(o) + "</div>")
     if out:
         h.append("<h2>没放进交付的</h2><p class='meta'>觉得不对，告诉 AI“把 Fx / Dx 加回来”。</p>")
@@ -184,3 +195,17 @@ def write_html(state, path):
         h.append(f"<tr><td>Case{c}</td><td>{'通过' if ck['ok'] else '不通过'}</td><td>{ck['words_old']}</td><td>{ck['words_equal']}</td><td>{_e(ck['words_by_kind'])}</td></tr>")
     h.append("</table></main>")
     path.write_text("".join(h), encoding="utf-8")
+
+
+def _also(g):
+    """合并进来的其他位置：每处一行“旧版页 / 新版页：旧 → 新”。"""
+    out = []
+    for m in g.get("merged", []):
+        o = m["occ"][0]
+        p = o["parts"][0] if o["parts"] else {"old": "", "new": ""}
+        out.append(f"old {_pages(o, 'old')} | new {_pages(o, 'new')}: “{p['old'][:80]}” → “{p['new'][:80]}”")
+    return out
+
+
+def _group(state, g):
+    return state.get("edits", {}).get("group", {}).get(g["id"], "")

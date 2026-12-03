@@ -1,7 +1,7 @@
 ---
 name: policy-pdf-compare
 description: 直接比对新旧两版保单 PDF（一个或多个 case），找出内容差异、精确截图、AI 逐条核对后生成差异汇总、Word、Excel 交付文档。不依赖 difference_after_ignore.html。用户说“对比新旧 PDF / 保单对比 / 出差异文档”且给的是 PDF 文件夹或 PDF 文件时使用。
-version: "0.1.3"
+version: "0.1.4"
 ---
 
 # policy-pdf-compare（新旧保单 PDF 直接对比）
@@ -78,9 +78,34 @@ python "<T>" run --old "<旧版文件夹或PDF>" --new "<新版文件夹或PDF>"
 
 “只是换行”的那一类文字完全相同，不需要确认。
 
-### 2.3 合并（可选）
+### 2.3 归类与合并（必须做）
 
-`merge_hints` 里每一组是同一种改动出现在不同位置。属于同一个原因的，写进 `merge`（例如同一处措辞在几个条款里都改了），合并后保留每组第一个 id。不是同一个原因的，不合并。
+候选里同一个原因的改动常常分散成好几条，交付前要归好类、合并好。**只用 `merge` 和 `group` 两个字段，不删任何一条。**
+
+**第一步：合并（`merge`）。** 同一个原因、同一种改法的几条合成一条。合并后保留每组第一个 id，其他位置会自动列在 Word 里的 “Also at:” 下面。
+- **该合并的情况：**
+  - 同一处措辞在几个条款里用同样的方式改了，例如几处 “of the Supplement” 都改成 “of Part 1 of the Supplement”；
+  - 同一个表格里，同一列、同一种改法的几行；
+  - 同一段话被工具拆成了相邻的几条（页码相连，`old_paragraph` 是同一段）；
+  - `merge_hints` 里给出的组，确认是同一个原因后合并。
+- **不合并的情况：**
+  - 不同条款、不同意思的改动，即使都只改了一个词；
+  - 同一条款里，原因不同的改动（例如一处改金额、一处改措辞）；
+  - 拿不准是不是同一个原因的。
+
+**第二步：分组（`group`）。** 给每条要交付的 Difference 写一个分组名。Word 会按分组排列，每组前面有组标题；同一组里按页码排列。分组名用编号开头，这样能控制先后顺序：
+
+| 分组名 | 放什么 |
+|---|---|
+| `1 Version code` | 页眉页脚、版本号 |
+| `2 Wording changes` | 措辞修改、条款引用改了（Section / Part 编号等） |
+| `3 Added content` | 新增的句子、条款、整节 |
+| `4 Removed content` | 删掉的句子、条款 |
+| `5 Benefit schedule / amounts` | 保障表、金额、限额、天数等数字 |
+| `6 Punctuation / format` | 只改了标点、大小写、写法（HK$ → HKD 等），但确实是变化 |
+| `7 To confirm` | 日期 / 编号（待确认）、扫描页变化、看不准的 |
+
+一条同时符合几组时，按改动的主要内容归。同一段里既有新增又有修改的，归 `2 Wording changes`。
 
 ### 2.4 写 ai.json 并应用
 
@@ -94,7 +119,8 @@ python "<T>" run --old "<旧版文件夹或PDF>" --new "<新版文件夹或PDF>"
  "desc":    {"3f9a1c02e4": "In note (8) of the Benefit Schedule: removed “designated” before “Medical Services”. Please confirm."},
  "filter_ok": ["a1b2c3d4e5"],
  "restore": {},
- "merge": []}
+ "merge": [["a1b2c3d4e5", "f6a7b8c9d0"]],
+ "group": {"3f9a1c02e4": "2 Wording changes"}}
 ```
 
 - 可以分几次写，每次只写新增或修改的部分，内容会累加。
