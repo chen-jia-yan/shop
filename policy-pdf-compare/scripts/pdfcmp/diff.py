@@ -313,7 +313,16 @@ def _margins(do, dn, pm):
         else:
             for kn in ob:
                 adds.append(b[kn])
-    # 只有一边有的页脚：和另一边只有一边有的、文字相似（≥60%）的配成一条“变化”。
+    # 只有一边有的页脚，先看另一份文档里有没有同样的字（在正文里，或和别的字挤在同一行页脚里）：
+    # 有就不是变化，只是那一边没认成页脚（D53 那类误报）
+    def _all(doc):
+        return "".join(l["key"] for l in doc["L"]) + "|" + "|".join(m["key"] for ms in doc["M"] for m in ms)
+    big_a, big_b = _all(do), _all(dn)
+    keep_d = [x for x in dels if key(x[0][2]) not in big_b]
+    keep_a = [x for x in adds if key(x[0][2]) not in big_a]
+    st["found_elsewhere"] = len(dels) - len(keep_d) + len(adds) - len(keep_a)
+    dels, adds = keep_d, keep_a
+    # 剩下只有一边有的页脚：和另一边只有一边有的、文字相似（≥60%）的配成一条“变化”。
     # 例：V042024H → V112026I，字母也变了，字形不同，但其实是同一行页脚。
     used = set()
     for xa in dels:
