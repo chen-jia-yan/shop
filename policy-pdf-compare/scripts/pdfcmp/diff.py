@@ -129,13 +129,68 @@ def compare(do, dn):
             sb1 = b1 if k == len(groups) - 1 else gp[-1][3]
             hunks.append(dict(a=(sa0, sa1), b=(sb0, sb1), parts=gp))
     _moved(hunks, ka, kb)
+    pm = _page_map(do, dn, hunks)
+    nrel = _relocated(hunks, do, dn, pm)
     for h in hunks:
         if "kind" not in h:
             h["kind"], h["why"] = _kind(h, ka, kb)
     _repeated_data(hunks, ka, kb)
-    pm = _page_map(do, dn, hunks)
-    return dict(hunks=hunks, margin=_margins(do, dn, pm), scans=_scans(do, dn), page_map=pm,
-                check=_reconstruct(ja, jb, hunks))
+    ck = _reconstruct(ja, jb, hunks)
+    ck["relocated_parts"] = nrel
+    return dict(hunks=hunks, margin=_margins(do, dn, pm), scans=_scans(do, dn), page_map=pm, check=ck)
+
+
+REL_WIN = 1      # 附近几页：前后各 1 页
+
+
+def _page_words(doc):
+    by = defaultdict(list)
+    for w in doc["W"]:
+        by[w[0]].append(w[6])
+    return by
+
+
+def _win(by, p):
+    c = Counter()
+    for x in range(p - REL_WIN, p + REL_WIN + 1):
+        c.update(by.get(x, []))
+    return c
+
+
+def _relocated(hunks, do, dn, pm):
+    """表格跨页、表头重复这类：一处删除（或新增）里的每个词，在两边附近几页里出现的次数完全一样，
+    说明字没有少也没有多，只是读到的位置不同，归为“挪了位置”。
+    真删了词，旧版那边次数就会多，照常报出。单个词 / 少于 8 个字符的不做这个判断（例如删掉一个连字符）。"""
+    PA, PB = _page_words(do), _page_words(dn)
+    inv = defaultdict(Counter)
+    for p, q in pm.items():
+        inv[q][p] += 1
+    old_of = lambda q: inv[q].most_common(1)[0][0] if inv.get(q) else q
+    n = 0
+    for h in hunks:
+        if not h["parts"]:
+            continue
+        keep = []
+        for p in h["parts"]:
+            if p[2] == p[3] and p[1] - p[0] >= 2:
+                seq = [w[6] for w in do["W"][p[0]:p[1]]]
+                po = do["W"][p[0]][0]; qn = pm.get(po, po)
+            elif p[0] == p[1] and p[3] - p[2] >= 2:
+                seq = [w[6] for w in dn["W"][p[2]:p[3]]]
+                qn = dn["W"][p[2]][0]; po = old_of(qn)
+            else:
+                keep.append(p); continue
+            if len("".join(seq)) < 8:
+                keep.append(p); continue
+            ca, cb = _win(PA, po), _win(PB, qn)
+            if all(ca[k] == cb[k] for k in set(seq)):
+                h.setdefault("moved_parts", []).append(p); n += 1
+            else:
+                keep.append(p)
+        h["parts"] = keep
+        if not keep:
+            h["kind"], h["why"] = "moved", "这几个词在两边附近几页里出现的次数完全一样：只是表格分页 / 读取位置不同"
+    return n
 
 
 def _segs(doc, a, b):
@@ -313,13 +368,33 @@ def _margins(do, dn, pm):
         else:
             for kn in ob:
                 adds.append(b[kn])
-    # 只有一边有的页脚，先看另一份文档里有没有同样的字（在正文里，或和别的字挤在同一行页脚里）：
-    # 有就不是变化，只是那一边没认成页脚（D53 那类误报）
-    def _all(doc):
-        return "".join(l["key"] for l in doc["L"]) + "|" + "|".join(m["key"] for ms in doc["M"] for m in ms)
-    big_a, big_b = _all(do), _all(dn)
-    keep_d = [x for x in dels if key(x[0][2]) not in big_b]
-    keep_a = [x for x in adds if key(x[0][2]) not in big_a]
+    # 只有一边有的页脚，先看另一份文档对应那一页附近有没有这些字（正文或页眉页脚里，不要求连在一起）：
+    # 有就不是变化，只是那一边没认成页脚，或被拆开了（D53 那类误报）
+    inv = defaultdict(Counter)
+    for p, q in pm.items():
+        inv[q][p] += 1
+    def _bag(doc, page):
+        c = Counter()
+        for w in doc["W"]:
+            if abs(w[0] - page) <= REL_WIN:
+                c[w[6]] += 1
+        for x in range(page - REL_WIN, page + REL_WIN + 1):
+            if 0 <= x < len(doc["M"]):
+                for m in doc["M"][x]:
+                    c.update(key(t) for t in m["text"].split())
+        return c
+    def _found(xs, other, to_other):
+        """一半以上出现的页，对面附近都找得到全部这些词，才算“对面也有”。"""
+        need = Counter(key(t) for t in xs[0][2].split())
+        if not need:
+            return False
+        hit = 0
+        for p, _, _ in xs:
+            have = _bag(other, to_other(p))
+            hit += all(have[k] >= v for k, v in need.items())
+        return hit * 2 >= len(xs)
+    keep_d = [x for x in dels if not _found(x, dn, lambda p: pm.get(p, p))]
+    keep_a = [x for x in adds if not _found(x, do, lambda q: inv[q].most_common(1)[0][0] if inv.get(q) else q)]
     st["found_elsewhere"] = len(dels) - len(keep_d) + len(adds) - len(keep_a)
     dels, adds = keep_d, keep_a
     # 剩下只有一边有的页脚：和另一边只有一边有的、文字相似（≥60%）的配成一条“变化”。
