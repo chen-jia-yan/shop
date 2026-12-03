@@ -4,7 +4,7 @@
   const SRC = { 脚本: "blue", AI: "purple", 人工: "orange" };
   const ST = { draft: ["待审核", "orange"], approved: ["已审核", "blue"], submitted: ["已提交", "green"], discarded: ["已放弃", "gray"] };
   const caseOf = d => S.byUid[d.uids[0]];
-  const caseId = d => { const c = caseOf(d); return c ? c.id + (c.parent ? "（第2次）" : "") : "-"; };
+  const caseId = d => { const c = caseOf(d); return c ? "No." + c.seq + " " + c.id + (c.parent ? "（第2次）" : "") : "-"; };
   const upd = (d, act, data, msg) => A.act("/api/jira/update", { id: d.id, act, data: data || {} }, msg);
 
   /* ============================== 起草与审核 ============================== */
@@ -24,10 +24,10 @@
     let html = '<div class="card"><div class="form"><label class="fi"><span>批次</span>' + A.runSelect("jRun", v.run) + "</label>" +
       '<span class="hint">可起草 <b class="ink">' + avail.length + "</b> 条" + (skipped ? "；重跑通过 " + skipped + " 条不提单" : "") + '</span><span class="sp"></span><a id="jAvail">' + (v.availOpen ? "收起" : "选择用例（已选 " + v.pick.length + "）") + '</a><button class="btn sm pri" id="jGen"' + (v.pick.length ? "" : " disabled") + ">起草选中的 " + v.pick.length + " 个</button></div>";
     if (v.availOpen) html += '<div style="margin-top:8px"><div class="bar"><span class="hint">默认勾选：' + C.draftCats.map(k => M.CATS[k].name).join("、") + '</span><span class="sp"></span><button class="btn sm" id="jCats">起草范围</button><button class="btn sm" id="jPickAll">全选</button><button class="btn sm" id="jPickNone">全不选</button></div>' +
-      (avail.length ? '<div class="tbl-wrap" style="max-height:300px"><table class="tbl"><thead><tr><th class="ck"></th><th>用例</th><th>名称</th><th>分类</th><th>判断依据</th><th>重跑</th></tr></thead><tbody>' + avail.map(c => '<tr class="' + (v.pick.includes(c.uid) ? "sel" : "") + '"><td class="ck"><input type="checkbox" data-jp="' + c.uid + '"' + (v.pick.includes(c.uid) ? " checked" : "") + '></td><td class="mono nw">' + A.caseLabel(c) + '</td><td class="nm">' + esc(c.name) + "</td><td>" + A.catTag(c.final) + '</td><td class="basis">' + esc(c.auto.brief) + '</td><td class="nw">' + A.planTag(c) + "</td></tr>").join("") + "</tbody></table></div>" : A.emptyBlock("没有可起草的用例")) + "</div>";
+      (avail.length ? '<div class="tbl-wrap" style="max-height:300px"><table class="tbl"><thead><tr><th class="ck"></th><th>编号</th><th>用例ID</th><th>分类</th><th>判定依据</th><th>判定</th><th>重跑</th></tr></thead><tbody>' + avail.map(c => '<tr class="' + (v.pick.includes(c.uid) ? "sel" : "") + '"><td class="ck"><input type="checkbox" data-jp="' + c.uid + '"' + (v.pick.includes(c.uid) ? " checked" : "") + '></td><td class="nw">' + A.seqLabel(c) + '</td><td class="mono nw" title="' + esc(c.name || "") + '">' + esc(c.id) + A.tagChips(c) + "</td><td>" + A.catTag(c.final) + '</td><td class="basis">' + esc(c.short) + '</td><td class="nw">' + A.levelTag(c) + A.reviewMark(c) + '</td><td class="nw">' + A.planTag(c) + "</td></tr>").join("") + "</tbody></table></div>" : A.emptyBlock("没有可起草的用例")) + "</div>";
     html += "</div>";
     html += '<div class="jlay"><div class="card jlist"><div class="subtabs">' + [["open", "进行中"], ["submitted", "已提交"], ["discarded", "已放弃"], ["all", "全部"]].map(([k, n]) => '<button data-jst="' + k + '" class="' + (v.st === k ? "on" : "") + '">' + n + "</button>").join("") + "</div>" +
-      (drafts.length ? drafts.map(d => { const c = caseOf(d); return '<div class="ji' + (d.id === v.cur ? " on" : "") + '" data-jd="' + d.id + '" title="' + esc(d.f.summary) + '"><span class="mono">' + esc(c ? c.id : "?") + (c && c.parent ? "·2" : "") + "</span>" + A.catTag(c ? c.final : d.cat) + '<span class="sp"></span>' + (d.status === "draft" && d.val.errs.length ? '<span class="tag red">' + d.val.errs.length + "</span>" : "") + '<span class="tag ' + ST[d.status][1] + '">' + ST[d.status][0] + "</span></div>"; }).join("") : '<div class="empty">没有草稿</div>') + "</div>";
+      (drafts.length ? drafts.map(d => { const c = caseOf(d); return '<div class="ji' + (d.id === v.cur ? " on" : "") + '" data-jd="' + d.id + '" title="' + esc(d.f.summary) + '">' + (c ? A.seqLabel(c) : "") + '<span class="mono">' + esc(c ? c.id : "?") + "</span>" + A.catTag(c ? c.final : d.cat) + '<span class="sp"></span>' + (d.status === "draft" && d.val.errs.length ? '<span class="tag red">' + d.val.errs.length + "</span>" : "") + '<span class="tag ' + ST[d.status][1] + '">' + ST[d.status][0] + "</span></div>"; }).join("") : '<div class="empty">没有草稿</div>') + "</div>";
     const d = v.cur ? S.drafts.find(x => x.id === v.cur) : null;
     html += '<div class="card jform">' + (d ? form(d, v) : A.emptyBlock("请选择左侧的草稿")) + "</div></div>";
     root.innerHTML = html;
@@ -49,7 +49,7 @@
   }
   function catsDialog(v) {
     const C = S.jira;
-    A.dialog("起草范围", '<p style="margin-top:0">默认勾选哪些分类？</p>' + Object.keys(M.CATS).map(k => '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-dcat="' + k + '"' + (C.draftCats.includes(k) ? " checked" : "") + ">" + A.catTag(k) + "</label>").join(""),
+    A.dialog("起草范围", '<p style="margin-top:0">默认勾选哪些分类？</p>' + A.CAT_ORDER.map(k => '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-dcat="' + k + '"' + (C.draftCats.includes(k) ? " checked" : "") + ">" + A.catTag(k) + '<span class="hint">' + (A.cat(k).jira ? "通常要提单" : "") + "</span></label>").join(""),
       [{ t: "取消" }, { t: "保存", pri: true, fn: () => { v.pick = null; return A.act("/api/jira/cfg", { cfg: { draftCats: $$("[data-dcat]").filter(x => x.checked).map(x => x.dataset.dcat) } }, "已保存"); } }]);
   }
 
@@ -59,7 +59,7 @@
     const c = caseOf(d), lock = d.status === "submitted";
     let h = '<div class="bar"><span class="tag ' + ST[d.status][1] + '">' + ST[d.status][0] + "</span>" + (d.issueKey ? '<span class="tag green">' + esc(d.issueKey) + "</span>" : "") + '<span class="hint">起草于 ' + esc(d.created) + (d.reviewedAt ? " · 审核于 " + esc(d.reviewedAt) : "") + '</span><span class="sp"></span>' +
       '<div class="seg"><button data-jt="preview" class="' + (v.tab === "preview" ? "on" : "") + '">① 预览</button><button data-jt="edit" class="' + (v.tab === "edit" ? "on" : "") + '"' + (lock || d.v !== 2 ? " disabled" : "") + ">② 编辑</button></div></div>";
-    if (c) h += '<div class="verdict info"><b class="mono">' + esc(c.id) + "</b>" + (c.parent ? '<span class="tag orange">重跑第2次的新问题</span>' : c.rerun === "fail" ? '<span class="tag orange">重跑仍失败</span>' : "") + " " + esc(c.name || "") + " · " + A.catTag(c.final) + " " + esc(c.auto.brief) + ' <a data-jopen="' + c.uid + '">看证据</a></div>';
+    if (c) h += '<div class="verdict info">' + A.seqLabel(c) + ' <b class="mono">' + esc(c.id) + "</b>" + (c.parent ? '<span class="tag orange">重跑第2次的新问题</span>' : c.rerun === "fail" ? '<span class="tag orange">重跑仍失败</span>' : "") + " " + A.catTag(c.final) + A.levelTag(c) + " " + esc(c.short) + ' <a data-jopen="' + c.uid + '">看证据</a></div>';
     if (v.tab !== "edit" || lock || d.v !== 2) return h + preview(d) + checksBlock(d, lock) + actions(d, lock);
     const C = S.jira, dis = lock ? " disabled" : "";
     const row = (k, input, extra) => '<label class="frow"><span>' + M.JIRA_FIELDS[k] + " " + srcTag(d.src[k]) + "</span><div>" + input + (extra || "") + "</div></label>";
@@ -77,11 +77,13 @@
       row("environment", '<textarea class="ta" rows="4" data-jf="environment">' + esc(d.f.environment) + "</textarea>") + "</div>";
     return h + checksBlock(d, lock) + actions(d, lock);
   }
+  // 提交前只留必要的提示：必须改的错误一行一条；没确认分类要勾“已看过”；可能重复一行
   function checksBlock(d, lock) {
-    const val = d.val;
-    return '<div class="sec"><h5>提交前检查</h5>' + (val.errs.length || val.warns.length ? "" : '<div class="verdict">全部通过</div>') +
-      val.errs.map(e => '<div class="verdict err">必须修改：' + esc(e) + (/个人信息/.test(e) && !lock ? ' <a id="jMask">一键脱敏</a>' : "") + "</div>").join("") +
-      val.warns.map(w => '<div class="verdict sus">请确认：' + esc(w.t) + (w.k === "sus" && !lock ? '<label style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" id="jAck"' + (d.ack ? " checked" : "") + ">已看过证据，确认提这张单</label>" : "") + "</div>").join("") + "</div>" +
+    const val = d.val, sus = val.warns.find(w => w.k === "sus"), dup = val.warns.find(w => /重复|同一原因还有/.test(w.t));
+    return (val.errs.length || sus || dup ? '<div class="jchk">' +
+      val.errs.map(e => '<div class="jc err">✗ ' + esc(e) + (/个人信息/.test(e) && !lock ? ' <a id="jMask">一键脱敏</a>' : "") + "</div>").join("") +
+      (sus && !lock ? '<label class="jc sus"><input type="checkbox" id="jAck"' + (d.ack ? " checked" : "") + ">" + esc(sus.t) + "，我已看过证据</label>" : "") +
+      (dup ? '<div class="jc dup">⚠ ' + esc(dup.t) + "</div>" : "") + "</div>" : "") +
       (d.history.length ? '<details class="sec"><summary class="hint">记录（' + d.history.length + '）</summary><div class="hint">' + d.history.slice(-8).map(esc).join("<br>") + "</div></details>" : "");
   }
   function actions(d, lock) {
@@ -135,7 +137,7 @@
   function preview(d) {
     const C = S.jira, c = caseOf(d), pool = c ? c.shots.concat(c.shots2) : [];
     const srcOf = n => { const s = pool.find(x => base(x.name) === n); return s && s.src; };
-    const det = [["Project", C.project], ["Issue Type", d.f.issueType], ["Priority", d.f.priority], ["Labels", d.labelsAll.join(", ")], ["Components", d.f.components], ["System", d.f.system]]
+    const det = [["Project", C.project], ["Issue Type", d.f.issueType], ["Priority", d.f.priority], ["Labels", d.labelsAll.join(", ")], ["Components", d.f.components], ["System", d.f.system], ["Root Cause", (c ? c.final : d.cat) + (C.rootCauseField ? "" : "（未配置字段 ID，不随单提交）")]]
       .concat(C.envMode === "field" ? [["Environment", d.f.environment]] : []).concat([["提交方式", d.mode === "comment" ? "追加评论到 " + d.target : "新建"], ["附件", (d.meta ? d.meta.attach : []).join(", ") || "无"]]);
     return '<table class="ptbl"><tr class="ph"><td colspan="2">1. Title</td></tr><tr><th class="pk">Summary</th><td class="pv"><b>' + esc(d.f.summary) + "</b></td></tr>" +
       '<tr class="ph"><td colspan="2">2. Description</td></tr><tr><td class="pv wiki" colspan="2">' + renderWiki(d.wiki, srcOf) + "</td></tr>" +

@@ -1,18 +1,19 @@
 """测试分析助手（命令行入口）。页面和命令行用的是同一套分析，结果相同。
 
+    python scripts/ta.py triage 报告链接或文件 [...]    一条命令跑完：导入 → 识别截图 → 分析 → 生成报告 → 后台打开页面 → 打印结论和要看的代表截图
+          --name 批次名 --plan 测试计划 --device 设备 --env 环境 --system NBS|LAS|Smart|Claims（不写会自动识别）；--no-open 不打开页面
     python scripts/ta.py open                      打开页面（本机服务，只监听 127.0.0.1；已开着时直接打开页面）；--bg 后台启动后立即返回
     python scripts/ta.py shortcut                  在桌面创建快捷方式（双击打开，不出现命令行窗口）
-    python scripts/ta.py analyze 报告链接或文件 [...]   导入执行结果（链接会连截图一起取）、识别截图文字、分析，打印结果
-          --name 批次名 --plan 测试计划 --device 设备 --env 环境；--rerun-of <批次编号> 导入重跑结果
+    python scripts/ta.py analyze 报告链接或文件 [...]   只导入和分析（参数同 triage）；--rerun-of <批次编号> 导入重跑结果
     python scripts/ta.py list                      已导入的批次
-    python scripts/ta.py show [批次编号] [--json]   失败用例的分析结果（--json 给 AI 或其他程序读取）
-    python scripts/ta.py shots [批次编号] [--all]   要看截图的用例、当前判断、截图完整路径（JSON，给 AI 看图用）
-    python scripts/ta.py record ai.json            AI 写入看图结果（obs）和判断（ai），写完重新分析，打印前后变化
+    python scripts/ta.py show [批次编号] [--json]   结论、按原因归组的失败用例（--json 给 AI 或其他程序读取）
+    python scripts/ta.py shots [批次编号] [--all]   要看截图的用例（同组只列代表一条）、看图清单、截图完整路径（JSON，给 AI 看图用）
+    python scripts/ta.py record ai.json            AI 写入看图结果（obs）和判断（ai），写完重新分析、更新报告，打印前后变化
     python scripts/ta.py export [批次编号] --out 失败分诊.csv
     python scripts/ta.py probe 报告链接或文件   读不到用例时排查：只输出结构和统计，不含用例内容
     python scripts/ta.py report [批次编号] [--out 文件] [--open]   生成分析报告：一个 HTML 文件，就是助手页面（数据和截图都在里面），双击打开、可转发
     python scripts/ta.py ocr [--import 结果.ocr.json]   识别还没识别的截图 / 导入手动识别的结果
-    python scripts/ta.py check                     改规则或代码后运行：规则写法、纠错样本、基准样本
+    python scripts/ta.py check                     改规则或代码后运行：规则写法、提示词库、纠错样本、基准样本（日志 + 截图）
 """
 from __future__ import annotations
 
@@ -54,7 +55,7 @@ def _run(st, rid):
     return r
 
 
-IDLE_MIN = 30  # 页面关掉这么多分钟后自动退出（正在识别截图时不退出）
+IDLE_MIN = 240  # 页面关掉这么多分钟后自动退出（默认 4 小时；页面“配置”里可以改，0 = 不自动退出；正在识别截图时不退出）
 
 
 def _running(port):
@@ -90,28 +91,46 @@ def cmd_open(a):
             time.sleep(0.25)
             p = _running(a.port)
             if p:
-                print("测试分析助手已在后台启动：http://127.0.0.1:" + str(p) + "/（页面关闭 " + str(IDLE_MIN) + " 分钟后自动退出）")
+                print("测试分析助手已在后台启动：http://127.0.0.1:" + str(p) + "/")
                 return
         raise T.UserError("后台启动没有成功，请双击“测试分析助手”打开；日志在 workspace/server.log")
-    st = T.Store()
+    # 先开服务、马上打开页面；批次、截图对照、分析在后台进行（页面上显示“正在加载”）
+    st = T.Store(lazy=True)
     srv, port = ta_server.serve(st, a.port)
     url = "http://127.0.0.1:" + str(port) + "/"
     print(time.strftime("%Y-%m-%d %H:%M:%S") + " 测试分析助手已启动：" + url)
     st.last_seen = time.time()
+    st.idle_min = IDLE_MIN
+    if not a.no_browser:
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
 
     def watchdog():
+        st.ready.wait(300)
+        try:
+            st.idle_min = int(st.settings.get("idleMin", IDLE_MIN))
+        except (TypeError, ValueError):
+            st.idle_min = IDLE_MIN
+        prev = time.time()
         while True:
             time.sleep(30)
-            if a.keep or st.ocr_state.get("running"):
+            t = time.time()
+            if t - prev > 120:
+                # 两次检查之间隔了很久：电脑睡眠 / 休眠刚醒，不算页面关掉了
+                st.last_seen = t
+            prev = t
+            if a.keep or not st.idle_min or st.ocr_state.get("running"):
                 continue
-            if time.time() - st.last_seen > IDLE_MIN * 60:
-                print(time.strftime("%Y-%m-%d %H:%M:%S") + " 页面已关闭 " + str(IDLE_MIN) + " 分钟，自动退出")
+            if t - st.last_seen > st.idle_min * 60:
+                print(time.strftime("%Y-%m-%d %H:%M:%S") + " 页面已关闭 " + str(st.idle_min) + " 分钟，自动退出")
                 srv.shutdown()
                 return
     threading.Thread(target=watchdog, daemon=True).start()
-    if not a.no_browser:
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
-    st.ocr_async()  # 上次没识别完的截图
+
+    def later_ocr():
+        st.ready.wait(300)
+        time.sleep(8)   # 页面先加载完，再接着识别上次没识别完的截图
+        st.ocr_async()
+    threading.Thread(target=later_ocr, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -136,7 +155,7 @@ def cmd_shortcut(a):
 
 def cmd_analyze(a):
     st = T.Store(auto_ocr=False)
-    info = {"name": a.name or "", "plan": a.plan or "", "device": a.device or "", "env": a.env or ""}
+    info = {"name": a.name or "", "plan": a.plan or "", "device": a.device or "", "env": a.env or "", "system": a.system or ""}
     if a.rerun_of:
         info.update(mode="rerun", rerunOf=a.rerun_of)
     res = st.import_paths(list(a.files), info)
@@ -145,6 +164,9 @@ def cmd_analyze(a):
     if not a.rerun_of:
         a.run, a.json = res["run"], False
         cmd_show(a, st)
+    # 每次分析都要产出分析报告（就是助手页面本身）
+    p = st.write_report(res["run"], None, _running(8765) or 8765)
+    print("\n分析报告：" + str(p.resolve()))
 
 
 def cmd_list(a):
@@ -152,9 +174,16 @@ def cmd_list(a):
     cs = st.analyzed()
     for r in st.runs:
         f = [c for c in cs if c["run"] == r["id"] and c.get("failed") and not c.get("parent")]
-        print(r["id"], r["at"], r["name"], "总数", r["total"], "失败", len(f))
+        print(r["id"], r["at"], r.get("system") or "-", r["name"], "总数", r["total"], "失败", len(f), "待处理", len([c for c in f if c.get("queue")]))
     if not st.runs:
         print("还没有导入任何批次")
+
+
+def _gline(g):
+    c = g["rep"]
+    nos = E.seq_ranges(x["seq"] for x in g["cases"])
+    lv = "、".join(sorted({E.LEVELS.get(x.get("level"), "") for x in g["cases"]}))
+    return "  No." + nos + "（" + str(g["n"]) + " 条，用例ID " + "、".join(str(x["id"]) for x in g["cases"][:6]) + ("…" if g["n"] > 6 else "") + "）[" + lv + " · " + E.PLAN[c["plan"]["b"]] + "] " + c.get("short", "")
 
 
 def cmd_show(a, st=None):
@@ -162,22 +191,27 @@ def cmd_show(a, st=None):
     r = _run(st, a.run)
     cs = [c for c in st.analyzed() if c["run"] == r["id"] and c.get("failed")]
     if a.json:
-        print(json.dumps({"run": {k: v for k, v in r.items() if k != "cases"},
-                          "cases": [dict({"uid": c["uid"], "case_id": c["id"], "name": c.get("name"), "attempt": 2 if c.get("parent") else 1}, **E.result_of(c)) for c in cs]},
+        gs = E.groups_of(cs)
+        print(json.dumps({"run": {k: v for k, v in r.items() if k != "cases"}, "insights": st._insights(st.analyzed()).get(r["id"]),
+                          "groups": [{"category": g["cat"], "short": g["rep"].get("short"), "n": g["n"], "seq": [x["seq"] for x in g["cases"]], "case_ids": [x["id"] for x in g["cases"]],
+                                      "uids": [x["uid"] for x in g["cases"]]} for g in gs],
+                          "cases": [dict({"uid": c["uid"], "seq": c["seq"], "case_id": c["id"], "name": c.get("name"), "attempt": 2 if c.get("parent") else 1}, **E.result_of(c)) for c in cs]},
                          ensure_ascii=False, indent=1))
         return
-    by = {}
-    for c in cs:
-        by.setdefault(c["final"], []).append(c)
-    print("批次", r["id"], r["name"], "失败", len([c for c in cs if not c.get("parent")]))
-    for k in E.CATS:
-        if k not in by:
+    ins = st._insights(st.analyzed()).get(r["id"]) or {}
+    print("批次", r["id"], r["name"], ("· " + r["system"]) if r.get("system") else "")
+    print(ins.get("headline", ""))
+    for it in ins.get("items") or []:
+        print("  - " + it["t"])
+    gs = E.groups_of(cs)
+    for k in E.CAT_ORDER:
+        mine = [g for g in gs if g["cat"] == k]
+        if not mine:
             continue
-        print("\n【" + E.CATS[k]["name"] + "】" + str(len(by[k])) + " 条 · 处理方：" + E.CATS[k]["owner"])
-        for c in by[k]:
-            a_ = c["auto"]
-            st_ = "人工已改" if c.get("override") else "规则确认" if a_["status"] == "confirmed" else "待复核"
-            print("  " + str(c["id"]) + ("（第2次）" if c.get("parent") else "") + " [" + st_ + " · " + E.rule_name(c) + " · " + E.PLAN[c["plan"]["b"]] + "] " + a_["brief"])
+        n = sum(g["n"] for g in mine)
+        print("\n【" + E.CATS[k]["name"] + " · " + k + "】" + str(n) + " 条 · 处理方：" + E.CATS[k]["owner"])
+        for g in mine:
+            print(_gline(g))
 
 
 def cmd_export(a):
@@ -396,26 +430,42 @@ def cmd_report(a):
 
 
 def _need_look(c):
-    """规则没能确认、需要看截图或 AI 补充判断的用例。"""
-    a = c["auto"]
-    return not c.get("override") and (a["status"] != "confirmed" or a["cat"] == "NEEDS_HUMAN")
+    """还要看截图或 AI 补充判断的用例：判定等级是“建议 / 待判断”且没人复核过。"""
+    return bool(c.get("queue"))
+
+
+LOOK_CHECKLIST = ["窗口标题", "弹窗标题和正文（逐字抄，不要翻译、不要概括）", "页面上的红字 / 提示文字（逐字）", "关键按钮是否可用（灰色的写出来）",
+                  "当前停在哪个窗口 / 哪一步", "异常画面：黑屏、锁屏、登录页、报错页、白屏"]
+
+
+def _look_items(st, rid, everything=False):
+    """要看截图的用例，按“同一组截图 / 同一报错”合并：每组只看代表那一条，其余写进 same_as。"""
+    cs = [c for c in st.analyzed() if c["run"] == rid and c.get("failed") and (everything or _need_look(c))]
+    groups = {}
+    for c in cs:
+        k = (c.get("shotGroup") or {}).get("id") or (c.get("grp") if not (c.get("shots") or c.get("ocrText")) else c["uid"])
+        groups.setdefault(k, []).append(c)
+    out = []
+    for lst in groups.values():
+        lst.sort(key=lambda x: x["seq"])
+        c = lst[0]
+        files = [str((st.ws / "runs" / rid / "shots" / s["file"]).resolve()) for s in c["shots"] + c["shots2"]]
+        out.append({"uid": c["uid"], "seq": c["seq"], "case_id": c["id"], "name": c.get("name"), "category": c["final"], "level": c.get("level"),
+                    "short": c.get("short"), "rule": E.rule_name(c), "brief": c["auto"]["brief"], "error": (c.get("error") or c.get("stack") or "")[:600],
+                    "screenshots": files, "screenshot_in_report": c.get("screenshot") if not files else None,
+                    "obs": c.get("obs"), "ai": c.get("ai"), "ocr_text": (c.get("ocrText") or "")[:600] or None, "auto_look": (c.get("seen") or {}).get("summary"),
+                    "same_as": [{"uid": x["uid"], "seq": x["seq"], "case_id": x["id"]} for x in lst[1:]]})
+    out.sort(key=lambda x: x["seq"])
+    return out, len(cs)
 
 
 def cmd_shots(a):
-    """给 AI 看图用：列出要看的用例、当前判断、截图的完整路径（JSON）。"""
+    """给 AI 看图用：要看的用例（同类只列代表一条）、当前判断、截图完整路径（JSON）。"""
     st = T.Store(auto_ocr=False)
     r = _run(st, a.run)
-    out = []
-    for c in st.analyzed():
-        if c["run"] != r["id"] or not c.get("failed") or not (a.all or _need_look(c)):
-            continue
-        files = [str((st.ws / "runs" / r["id"] / "shots" / s["file"]).resolve()) for s in c["shots"] + c["shots2"]]
-        out.append({"uid": c["uid"], "case_id": c["id"], "name": c.get("name"), "category": c["final"], "status": c["auto"]["status"],
-                    "rule": E.rule_name(c), "brief": c["auto"]["brief"], "error": (c.get("error") or c.get("stack") or "")[:600],
-                    "screenshots": files, "screenshot_in_report": c.get("screenshot") if not files else None,
-                    "obs": c.get("obs"), "ai": c.get("ai"), "ocr_text": (c.get("ocrText") or "")[:600] or None,
-                    "auto_look": (c.get("seen") or {}).get("summary")})
-    print(json.dumps({"run": r["id"], "n": len(out), "obs_kinds": E.OBS_KINDS, "categories": {k: v["name"] for k, v in E.CATS.items()}, "cases": out},
+    out, n = _look_items(st, r["id"], a.all)
+    print(json.dumps({"run": r["id"], "system": r.get("system"), "n_cases": n, "n_to_look": len(out), "checklist": LOOK_CHECKLIST, "obs_kinds": E.OBS_KINDS,
+                      "categories": {k: v["name"] + "：" + v.get("criteria", "") for k, v in E.CATS.items()}, "cases": out},
                      ensure_ascii=False, indent=1))
 
 
@@ -430,15 +480,16 @@ def _post(port, path, body):
 
 
 def cmd_record(a):
-    """AI 看图、分析后写入：[{"uid", "obs": {"kind", "text"}, "ai": {"cat", "reason"}}]，写完重新分析并打印前后变化。
+    """AI 看图、分析后写入：[{"uid", "obs": {"kind", "text"}, "ai": {"cat", "reason", "quote", "short"}, "group": true}]，写完重新分析、更新报告，打印前后变化。
+    "group": true 时同样写给 shots 里 same_as 列出的同组用例（它们没有单独看图，判定等级是“建议”，除非它们自己的截图文字里也有 quote）。
     页面开着时通过页面的服务写入（否则页面保存时会把命令行写的内容覆盖掉）。"""
     items = json.loads(Path(a.file).read_text(encoding="utf-8-sig"))
     items = items.get("items") if isinstance(items, dict) else items
     port = _running(8765)
-    st = None if port else T.Store(auto_ocr=False)
-    finals = lambda: {c["uid"]: c for c in (json.loads(urllib.request.urlopen("http://127.0.0.1:" + str(port) + "/api/state", timeout=30).read())["cases"] if port else st.cases_view())}
+    st = T.Store(auto_ocr=False)
+    finals = lambda: {c["uid"]: c for c in (json.loads(urllib.request.urlopen("http://127.0.0.1:" + str(port) + "/api/state", timeout=120).read())["cases"] if port else st.cases_view())}
     before, at = finals(), time.strftime("%Y-%m-%d %H:%M")
-    done = []
+    done, rids = [], set()
     for it in items:
         u = it.get("uid")
         if u not in before or not before[u].get("failed"):
@@ -451,17 +502,61 @@ def cmd_record(a):
             v["ai"] = dict(it["ai"], at=at) if it["ai"] else None
         if not v:
             continue
+        uids = [u]
+        if it.get("group"):
+            b = before[u]
+            key = (b.get("shotGroup") or {}).get("id")
+            uids += [x["uid"] for x in before.values() if x.get("failed") and x["uid"] != u and x.get("run") == b.get("run") and not x.get("reviewed") and not x.get("override")
+                     and ((key and (x.get("shotGroup") or {}).get("id") == key) or (not key and x.get("grp") == b.get("grp")))]
         try:
+            # 同组的其他用例只写 AI 判断（它们的截图没看过，不写截图观察）
             _post(port, "/api/case", {"uids": [u], "set": v}) if port else st.set_case([u], v)
-            done.append(u)
+            if len(uids) > 1 and v.get("ai"):
+                g = {"ai": dict(v["ai"], inferred=u)}
+                _post(port, "/api/case", {"uids": uids[1:], "set": g}) if port else st.set_case(uids[1:], g)
+            done += uids if v.get("ai") else [u]
+            rids.add(before[u].get("run"))
         except T.UserError as e:
             print("✗ " + str(before[u]["id"]) + "：" + str(e))
     after = finals()
-    name = lambda c: E.CATS[c["final"]]["name"] + "（" + c["ruleName"] + "）"
-    for u in done:
+    name = lambda c: E.CATS[c["final"]]["name"] + "（" + E.LEVELS.get(c.get("level"), "") + "）"
+    for u in dict.fromkeys(done):
         b, n = before[u], after[u]
-        print(("  " if b["final"] == n["final"] else "→ ") + str(n["id"]) + "：" + (name(b) + " → " if b["final"] != n["final"] or b["ruleName"] != n["ruleName"] else "不变 ") + name(n))
-    print("已写入 " + str(len(done)) + " 条" + ("（页面已同步，刷新即可看到）" if port else ""))
+        print(("  " if b["final"] == n["final"] else "→ ") + "No." + str(n["seq"]) + " " + str(n["id"]) + "：" + (name(b) + " → " if b["final"] != n["final"] or b.get("level") != n.get("level") else "不变 ") + name(n))
+    print("已写入 " + str(len(set(done))) + " 条" + ("（页面已同步，刷新即可看到）" if port else ""))
+    st = T.Store(auto_ocr=False)   # 重新读一遍（页面服务写的内容也在文件里）
+    for rid in rids:
+        if st.run_of(rid):
+            print("分析报告已更新：" + str(st.write_report(rid, None, port or 8765).resolve()))
+
+
+def cmd_triage(a):
+    """一条命令：导入 → 识别截图文字 → 分析 → 生成报告 → 后台打开页面 → 打印结论和 AI 待看清单。"""
+    st = T.Store(auto_ocr=False)
+    info = {"name": a.name or "", "plan": a.plan or "", "device": a.device or "", "env": a.env or "", "system": a.system or ""}
+    res = st.import_paths(list(a.files), info)
+    print(res["msg"])
+    print(st.ocr_sync())
+    rid = res["run"]
+    a.run, a.json = rid, False
+    cmd_show(a, st)
+    p = st.write_report(rid, None, _running(8765) or 8765)
+    print("\n分析报告：" + str(p.resolve()))
+    out, n = _look_items(st, rid)
+    if out:
+        print("\n还要看截图的 " + str(n) + " 条，合并后只需看 " + str(len(out)) + " 张代表截图（python scripts/ta.py shots " + rid + " 取完整路径）：")
+        for x in out:
+            print("  No." + str(x["seq"]) + " " + str(x["case_id"]) + "（" + E.CATS[x["category"]]["name"] + " · " + str(x["short"]) + "）" +
+                  ("，同组 " + str(len(x["same_as"])) + " 条：No." + E.seq_ranges(y["seq"] for y in x["same_as"]) if x["same_as"] else "") +
+                  ("，没有截图" if not x["screenshots"] else ""))
+    else:
+        print("\n不需要再看截图：全部失败用例都已确认。")
+    if not a.no_open:
+        a.port, a.no_browser, a.keep, a.bg = 8765, False, False, True
+        try:
+            cmd_open(a)
+        except T.UserError as e:
+            print("✗ " + str(e))
 
 
 def cmd_ocr(a):
@@ -495,24 +590,29 @@ def cmd_check(a) -> int:
                         re.compile(x[3:])
                     except re.error as e:
                         errs.append(k + "：模糊匹配写法有误“" + x + "”（" + str(e) + "）")
-    errs += ["不认识的规则项 " + k for k in unknown] + E.validate_custom(doc["custom"])
+    errs += ["不认识的规则项 " + k for k in unknown] + E.validate_custom(doc["custom"]) + ["提示词库" + x for x in E.validate_lexicon(doc["teamLexicon"])] + \
+        ["默认提示词库" + x for x in E.validate_lexicon(E.default_lexicon())]
+    miss = [k for k in (E.ENV, E.DEP, E.POP, E.SCR, E.DATA, E.VC, E.DEF, E.NAI, E.TBD) if k not in E.CATS]
+    errs += ["分类文件缺少内置分类 " + k for k in miss]
     if errs:
         bad = 1
         print("✗ 规则写法有问题：")
         for e in errs:
             print("   -", e)
     else:
-        print("✓ 规则写法正确（" + str(len(doc["rules"])) + " 项规则，" + str(len(doc["custom"])) + " 条自定义规则，最近修改："
+        print("✓ 规则写法正确（" + str(len(doc["rules"])) + " 项规则，" + str(len(doc["lexicon"])) + " 条提示词，" + str(len(doc["custom"])) + " 条自定义规则，" +
+              str(len(E.CATS)) + " 个分类；最近修改："
               + ((doc["changelog"][-1]["at"] + " " + doc["changelog"][-1].get("by", "")) if doc["changelog"] else "无记录") + "）")
     corr = T.read_json(T.CORR_FILE, {"items": []}).get("items") or []
-    res = E.test_corrections(corr, doc["rules"], doc["custom"])
+    res = E.test_corrections(corr, doc["rules"], doc["custom"], doc["lexicon"])
     fail = [r for r in res if not r["ok"]]
+    cn = lambda k: E.CATS.get(E.norm_cat(k) or "", {}).get("name", str(k))
     if fail:
         bad = 1
-        print("✗ 纠错样本：" + str(len(res)) + " 条中 " + str(len(fail)) + " 条没有判对")
+        print("✗ 纠错样本：" + str(len(res)) + " 条中 " + str(len(fail)) + " 条没有判对（可在页面“配置 → 纠错样本”里一键采纳候选规则）")
         for r in fail:
-            print("   - " + r["id"] + "：应为 " + E.CATS.get(r["expect"].get("category"), {}).get("name", "?") + (" / " + r["expect"]["rule"] if r["expect"].get("rule") else "")
-                  + "，现在判为 " + E.CATS[r["got"]["category"]]["name"] + " / " + r["got"]["rule"] + "（" + r["got"]["brief"] + "）")
+            print("   - " + r["id"] + "：应为 " + cn(r["expect"].get("category")) + (" / " + r["expect"]["rule"] if r["expect"].get("rule") else "")
+                  + "，现在判为 " + cn(r["got"]["category"]) + " / " + r["got"]["rule"] + "（" + r["got"]["brief"] + "）")
     else:
         print("✓ 纠错样本：" + str(len(res)) + " 条全部判对")
     sys.path.insert(0, str(E.ROOT / "evals"))
@@ -539,10 +639,13 @@ def main():
     p.add_argument("--keep", action="store_true", help="页面关闭后也不自动退出")
     p.add_argument("--bg", action="store_true", help="在后台启动后立即返回（给 AI 用）")
     sp.add_parser("shortcut")
-    p = sp.add_parser("analyze")
-    p.add_argument("files", nargs="+")
-    for k in ("name", "plan", "device", "env", "rerun-of"):
-        p.add_argument("--" + k)
+    for name in ("analyze", "triage"):
+        p = sp.add_parser(name)
+        p.add_argument("files", nargs="+")
+        for k in ("name", "plan", "device", "env", "system") + (("rerun-of",) if name == "analyze" else ()):
+            p.add_argument("--" + k)
+        if name == "triage":
+            p.add_argument("--no-open", action="store_true", help="不打开页面")
     sp.add_parser("list")
     p = sp.add_parser("show")
     p.add_argument("run", nargs="?")
@@ -565,7 +668,7 @@ def main():
     p.add_argument("--import", dest="import_file")
     sp.add_parser("check")
     a = ap.parse_args()
-    fn = {"open": cmd_open, "shortcut": cmd_shortcut, "analyze": cmd_analyze, "list": cmd_list, "show": cmd_show, "export": cmd_export,
+    fn = {"open": cmd_open, "shortcut": cmd_shortcut, "analyze": cmd_analyze, "triage": cmd_triage, "list": cmd_list, "show": cmd_show, "export": cmd_export,
           "report": cmd_report, "probe": cmd_probe, "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "check": cmd_check}.get(a.cmd or "open")
     if not a.cmd:
         a.port, a.no_browser, a.keep, a.bg = 8765, False, False, False

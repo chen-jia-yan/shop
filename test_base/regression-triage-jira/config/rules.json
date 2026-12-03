@@ -12,7 +12,8 @@
       "device offline", "设备离线", "device not found", "adb: device",
       "There is no active desktop", "DESKTOP_UNAVAILABLE", "re:'SetCursorPos'",
       "A transport-level error has occurred", "An existing connection was forcibly closed by the remote host",
-      "re:A network-related or instance-specific error", "re:Timeout expired\\.\\s+The timeout period elapsed"
+      "re:A network-related or instance-specific error", "re:Timeout expired\\.\\s+The timeout period elapsed",
+      "re:database\\b.{0,60}\\b(is )?(currently )?(unavailable|not available)", "re:unable to connect to (the )?(database|server)"
     ],
     "mass_min_cases": 5,
     "mass_ratio": 30,
@@ -44,5 +45,8 @@
     "fail_words": ["failed", "fail", "failure", "error", "broken", "失败", "错误", "不通过", "未通过", "异常"]
   },
   "custom": [],
-  "changelog": [{"at": "2026-11-16 21:00", "by": "初始版本", "what": "从默认规则创建", "note": ""}]
+  "lexicon": [],
+  "removed": {},
+  "changelog": [{"at": "2026-11-16 21:00", "by": "初始版本", "what": "从默认规则创建", "note": ""},
+                {"at": "2026-12-03 09:00", "by": "升级", "what": "分类改为 Environment / Deployment / Popup_Interference / Automation_script / Data-Issue / Valid_Change / PreventProdIncident / Not-an-Issue；新增提示词库（默认词条在 rules.default.json）、截图上的数据库不可用提示", "note": "旧分类代码自动换成新的"}]
 }

@@ -1,41 +1,41 @@
-case_id,human_category,note
-No.2,NEEDS_HUMAN,弹窗出现但文字为空（SYS-EMPTY）
-No.3,NEEDS_HUMAN,掩盖型 bool.type_keys（MASK1）
-No.4,SCRIPT_ISSUE,ElementNotVisible（DSK-VIS，suspected）
-No.5,SCRIPT_ISSUE,已 Job submitted；ElementAmbiguousError（DSK-AMB）
-No.6,NEEDS_HUMAN,掩盖型 bool.type_keys（MASK1）
-No.7,ENVIRONMENT,弹窗 transport-level error（ENV2）
-No.9,NEEDS_HUMAN,掩盖型 NoneType not subscriptable（MASK1）
-No.10,NEEDS_HUMAN,Cannot get MSP Config（SYS-CFG）
-No.14,SCRIPT_ISSUE,已 Reversal succeeded；Reversal not in list（DSK-OPT，suspected）
-No.17,NEEDS_HUMAN,找不到 Transaction Log 窗口（DSK-NF）
-No.20,NEEDS_HUMAN,ElementNotEnabled（DSK-DIS）
-No.23,TEST_DATA,Contract is currently used by other user（DATA-LOCK）
-No.24,SCRIPT_ISSUE,Failed to set time in Date Time Picker（DSK-DTP，suspected）
-No.25,NEEDS_HUMAN,ElementNotEnabled + 截图失败；环境中断边界
-No.26,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.27,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.28,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.29,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.30,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.31,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.32,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.33,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.34,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.35,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.36,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.37,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.38,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.39,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.40,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.41,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.42,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.43,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.44,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.45,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.46,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.47,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.48,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.49,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.50,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
-No.51,ENVIRONMENT,no active desktop / SetCursorPos（ENV-DESK）
+case_id,log_only,with_screenshot,note
+No.2,TBD,Data-Issue,日志：弹窗文字没读到（SYS-EMPTY）；截图：All short date format are in mm/dd/yyyy → 日期格式不符
+No.3,TBD,Popup_Interference,日志：掩盖型 bool.type_keys（MASK1）；截图：Warning / Assignment Policy 弹窗挡住操作
+No.4,Automation_script,Environment,日志：ElementNotVisible（DSK-VIS）；截图：Database INGPOSU401 is currently unavailable → 后台不可用
+No.5,Automation_script,Automation_script,已 Job submitted；ElementAmbiguousError（DSK-AMB）定位不够精确
+No.6,TBD,Automation_script,日志：掩盖型 bool.type_keys（MASK1）；截图：页面正常，没有弹窗
+No.7,Environment,Environment,transport-level error / forcibly closed（ENV2）
+No.9,TBD,Deployment,日志：掩盖型 NoneType（MASK1）；截图：Requested value 'LHK' was not found → 代码值 / 枚举缺失
+No.10,Deployment,Environment,日志：Cannot get MSP Config（SYS-CFG，建议）；截图：transport-level error → 以截图为准
+No.14,Automation_script,Automation_script,已 Reversal succeeded；'Reversal' is not in list（DSK-OPT）；核对选项后可能是需求变更
+No.17,TBD,Automation_script,日志：找不到 Transaction Log 窗口（DSK-NF）；截图：停在主界面，上一步没打开窗口
+No.20,TBD,Automation_script,日志：ElementNotEnabled（DSK-DIS）；截图：按钮灰色，点得太早
+No.23,Data-Issue,Data-Issue,Contract is currently used by other user（DATA-LOCK）
+No.24,Automation_script,Data-Issue,日志：Date Time Picker 设置失败（DSK-DTP）；截图：日期格式提示 → 日期值不符
+No.25,TBD,TBD,ElementNotEnabled + 截图失败；没有截图，紧挨环境中断起点，先重跑
+No.26,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.27,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.28,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.29,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.30,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.31,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）；有残留的 Service Fee 窗口
+No.32,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.33,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.34,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.35,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.36,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.37,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.38,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.39,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.40,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.41,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.42,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.43,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.44,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.45,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.46,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.47,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.48,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.49,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.50,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）
+No.51,Environment,Environment,no active desktop / SetCursorPos（ENV-DESK）

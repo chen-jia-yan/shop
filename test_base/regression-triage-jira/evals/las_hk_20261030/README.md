@@ -2,18 +2,18 @@
 
 - 来源：测试平台报告 `Nov-06 LAS-HK-Regression-Test`（51 个用例，成功 11，失败 40；执行机 HK_Regression / RGT_AVD_11；开始 2026-10-30 21:38:45，耗时 02h31m53s）。
 - `raw_logs.md`：报告中每个用例“展开”后的日志原文（汇总中没有第 21 条；第 18 条含两段日志，均为成功）。
-- `labels.csv`：按 `references/root-cause-method.md` 逐条人工归因的结果（40 条失败）。
+- `labels.csv`：逐条人工归因的结果（40 条失败），两列：
+  - `log_only`：只看日志能下的结论（助手不看截图时应该给出的分类）；
+  - `with_screenshot`：日志 + 截图一起看的结论（来自逐条看截图的分析，就是 1.md 那一份）。
 
-## 已验证
+两列不同的 9 条（No.2、3、4、6、9、10、17、20、24）正是“日志只是现象，截图上的系统提示才是原因”的情况，
+助手靠截图文字识别、AI 看图（`ta.py shots` → `ta.py record`）和提示词库把它们判对。
 
-网页版“测试分析助手”已用这 51 条日志验证：40 条失败的分类与 `labels.csv` **全部一致**（环境 27、测试数据 1、脚本 4、需人工判断 8），No.25 被标为“环境中断边界”，No.31 识别出 2 个残留的 Service Fee 窗口，No.7 识别出通过用例 No.15 中的同样报错。
-
-## Python 版（skill）评测（待在公司电脑上运行）
-
-skill 的分类现在由 `scripts/ta_engine.py` 完成，它是页面 `engine.js` 的 Python 版。同一份日志（`evals/consistency/las_hk_20261030_raw.txt`）和页面算出的标准答案（`evals/consistency/expected.json`）已经放好，直接运行：
+## 怎么检查
 
 ```bash
 python evals/check_consistency.py
 ```
 
-输出“一致”就说明 skill 与页面结果完全相同（也就与 `labels.csv` 一致）。Python 在开发环境中无法运行，这一步还没有实际跑过；不一致时请把输出发给维护人。
+`evals/consistency/expected.json` 里有：40 条只看日志的结果，以及 23 个场景（人工 / AI 看图、截图识别文字、重跑结果、数据核查、人工改判；
+其中 11 个就是上面那 9 条加 No.14、No.23 的截图内容）。比较分类、规则编号、判定等级（规则确认 / AI 确认 / 建议 / 待判断…）和重跑建议。

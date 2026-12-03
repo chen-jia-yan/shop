@@ -29,14 +29,17 @@
 3. **截图**：现场画面，但需要判读，可能不是失败那一刻的画面
 4. **包装后的笼统报错**：`job cannot submit successfully`、`Add DDA/CCD Error!`、`SystemExit: 0`
 
-**弱证据不能推翻强证据。** 强弱证据互相矛盾时，结论是“需人工判断（证据矛盾）”，写明是哪两条证据矛盾。
+**弱证据不能推翻强证据。** 但要分清“矛盾”和“日志只是现象”：
 
-### 0.3 结论只有两种状态
+- 日志说“没找到控件 / 返回了空值 / job cannot submit”，截图上是 `Database … is currently unavailable` —— **不是矛盾**：日志只说了“没做成”，截图说了“为什么没做成”，结论按截图（Environment）。
+- 日志说 `Contract is currently used by other user`（原因已明确），截图却是另一个弹窗 —— 才是矛盾：保持日志结论，把截图写进依据，交给人确认。
 
-- `confirmed`：证据**直接**说明了原因（例如系统提示原文就是“Contract is currently used by other user”）。
+### 0.3 结论的状态和判定等级
+
+- `confirmed`：证据**直接**说明了原因（例如系统提示原文就是 “Contract is currently used by other user”）。
 - `suspected`：证据只给出了方向（例如 `ElementNotEnabled` 只说明按钮是灰的，没说为什么是灰的）。
 
-`suspected` 必须写明“还需确认什么、去哪里看、看到什么就改成什么”。
+页面上显示的是判定等级（规则确认 / 历史确认 / AI 确认 / 截图确认 / 建议 / 待判断 / 人工改判，见 `taxonomy.md`）。“建议 / 待判断”才需要人看。`suspected` 必须写明“还需确认什么、去哪里看、看到什么就改成什么”。
 
 ---
 
@@ -154,34 +157,35 @@ TypeError: 'NoneType' object is not subscriptable
 含义：前一步查找控件/窗口/数据时**没找到**，函数返回了 `False` 或 `None`，代码没有检查就继续使用。
 - 证明了：前一步没找到某样东西。
 - **没证明**：为什么没找到（控件变了？窗口没打开？被弹窗挡住？数据不存在？）。
-- 结论：`NEEDS_HUMAN`（`masked_failure`），**不能**直接归为脚本问题，也**不能**归为产品缺陷。
-- 下一步：打开报错所在行，看变量来自哪个查找函数、查的是什么；再看截图。
+- 结论：只看日志时是 `TBD`（`masked_failure`），**不能**直接归为脚本问题，也**不能**归为产品缺陷。
+- 下一步：**看截图**——掩盖型报错的原因几乎都在截图上：弹窗（Warning / Assignment Policy → Popup_Interference）、系统报错（`Requested value 'LHK' was not found` → Deployment）、页面正常（→ Automation_script）。再看报错所在行的变量来自哪个查找函数。
 - 同时给出脚本改进建议：查找函数找不到时应直接抛出带控件名称的异常。
 
-> 实例：No.3（`las_fund_allocation` 第 1681 行）、No.6（`las_reinstatement` 第 1127 行）、No.9（`las_add_card` 第 899 行）。
+> 实例：No.3（`las_fund_allocation`，截图是 Assignment Policy 警告）、No.6（`las_reinstatement`，截图页面正常）、No.9（`las_add_card`，截图弹窗 `Requested value 'LHK' was not found`）。
 
 ### 3.2 定位不唯一：一定是脚本要改
 
 `ElementAmbiguousError: There are 3 elements that match the criteria {'best_match': 'PolicyEdit', ...}`
 - 证明了：定位条件同时匹配到 3 个控件，脚本无法决定用哪个。
-- 结论：`SCRIPT_ISSUE` `confirmed`（定位条件需要更精确）。
+- 结论：`Automation_script` 规则确认（定位条件需要更精确）。
 - 但要追问：**为什么会有 3 个？** 通常是前面用例留下了窗口（第 1.4 步）。
 
 ### 3.3 控件状态类：只说明“现在不能操作”
 
-- `ElementNotEnabled`：控件是灰的。常见原因是业务规则（前面必填项没填、保单状态不允许）。→ `NEEDS_HUMAN`，看截图。
-- `ElementNotVisible`：控件存在但看不见（页签没切换、区域被折叠、窗口被最小化）。→ `SCRIPT_ISSUE` `suspected`，看截图。
-- `'Reversal' is not in list`：下拉框里没有这个选项。→ `SCRIPT_ISSUE` `suspected`；选项改名了是脚本问题，本该有却没有是产品问题。
-- `Failed to set time in Date Time Picker`：日期没设进去。常见原因是日期超出控件允许范围（属测试数据），需要知道脚本要设的值。
+- `ElementNotEnabled`：控件是灰的。看截图：前置步骤没走到就去点了 → Automation_script；数据状态不允许 → Data-Issue。
+- `ElementNotVisible`：控件存在但看不见（页签没切换、区域被折叠、窗口被最小化）→ Automation_script（建议），看截图；截图上是数据库不可用这类提示 → Environment。
+- `'Reversal' is not in list`：下拉框里没有这个选项 → Automation_script（建议）。手工打开下拉框核对：按需求改名 → Valid_Change；脚本写错 → Automation_script；本该有却没有 → PreventProdIncident。
+- `Failed to set time in Date Time Picker`：日期没设进去。截图上有 `All short date format are in mm/dd/yyyy` 这类提示 → Data-Issue（日期值 / 格式不符）。
 
 ### 3.4 环境类：报错文字本身就是证据
 
 | 报错原文 | 直接原因 | 分类 |
 |---|---|---|
-| `There is no active desktop required for moving mouse cursor` | 执行机没有可交互桌面 | `ENVIRONMENT` confirmed |
-| `pywintypes.error: (0, 'SetCursorPos', ...)` / `(2, 'SetCursorPos', ...)` | 同上（无法移动鼠标） | `ENVIRONMENT` confirmed |
+| `There is no active desktop required for moving mouse cursor` | 执行机没有可交互桌面 | Environment 规则确认 |
+| `pywintypes.error: (0, 'SetCursorPos', ...)` / `(2, 'SetCursorPos', ...)` | 同上（无法移动鼠标） | Environment 规则确认 |
 | `PIL ... OSError: screen grab failed` | 无法截屏（桌面不可用的信号） | 只作为证据，不单独分类 |
-| `A transport-level error has occurred` / `An existing connection was forcibly closed by the remote host` | 被测系统与数据库连接中断 | `ENVIRONMENT` confirmed |
+| `A transport-level error has occurred` / `An existing connection was forcibly closed by the remote host` | 被测系统与数据库连接中断 | Environment 规则确认 |
+| 截图上的 `Database … is currently unavailable` | 数据库当时不可用 | Environment（截图原文：AI 确认 / 截图确认） |
 
 ---
 
@@ -191,15 +195,19 @@ TypeError: 'NoneType' object is not subscriptable
 
 | 弹窗文字（例） | 含义 | 分类 |
 |---|---|---|
-| `Transaction failed: A transport-level error ...` | 后台连接中断 | 环境问题 |
-| `Contract is currently used by other user` | 保单被占用 | 测试数据问题（查占用来源） |
-| `Cannot get MSP Config` | 缺少系统配置 | 需人工：环境配置缺失还是缺陷 |
-| `Unhandled exception has occurred ...`（.NET） | 被测程序崩溃 | 疑似产品缺陷 |
-| `pop-up error:` 后面是空的 | 弹窗出现了但没读到文字 | 需人工：看截图；改进弹窗读取 |
+| `Transaction failed: A transport-level error ...` | 后台连接中断 | Environment |
+| `Database INGPOSU401 is currently unavailable` | 数据库不可用 | Environment |
+| `Contract is currently used by other user` | 保单被占用 | Data-Issue（查占用来源） |
+| `All short date format are in mm/dd/yyyy` | 日期格式不符 | Data-Issue |
+| `Requested value 'LHK' was not found` | 代码值 / 枚举在测试环境不存在 | Deployment |
+| `Cannot get MSP Config` | 缺少系统配置 | Deployment（建议；核查后可能是缺陷） |
+| `Warning` / `Assignment Policy`（LAS） | 流程中没处理的提示框挡住了操作 | Popup_Interference |
+| `Unhandled exception has occurred ...`（.NET） | 被测程序崩溃 | PreventProdIncident（建议） |
+| `pop-up error:` 后面是空的 | 弹窗出现了但没读到文字 | TBD：看截图；改进弹窗读取 |
 | `Record Submitted. Letter will be print out during EOD` | 正常的成功提示 | 不是问题 |
 | `Are you sure want to delete this client?` | 正常的确认框 | 不是问题 |
 
-只有与被测功能**无关**、且在 `popup-catalog.md` 干扰清单里的弹窗，才能归为“弹窗干扰”。
+这些对应写在提示词库里（页面“配置 → 提示词库”）。只有与被测功能**无关**的提示框才算“弹窗干扰”；业务报错弹窗按含义分类。
 
 注意 `no Microsoft .NET Framework window` 是脚本打印的“**没有**出现 .NET 崩溃窗口”，是排除性信息，不是报错。
 
@@ -219,26 +227,27 @@ TypeError: 'NoneType' object is not subscriptable
 4. 小控件（勾选框、单选框、灰色按钮）、密集表格里的数字：**不要凭截图下结论**，写“截图中无法确认”，并建议用控件状态信息核对。
 5. 截图与日志对照：
    - 一致（例如日志 `trans_status:COMPLETED`，截图交易日志表格也显示 COMPLETED）→ 互相印证，可以提升结论强度。
-   - 矛盾 → 先排查截图是否有效（时间、窗口、保单号）；仍矛盾 → `NEEDS_HUMAN`（`conflicting_evidence`），写明矛盾点。
+   - 矛盾 → 先排查截图是否有效（时间、窗口、保单号）；日志只是现象的，按截图（见 0.2）；日志已明确原因、截图却说别的 → 保持日志结论，写明矛盾点，交给人确认（`conflicting_evidence`）。
 
 ---
 
-## 第 6 步：写结论
+## 第 6 步：写结论（简洁，按原因归组）
 
-每条结论按这个格式写，缺一项都不算完成：
+同一分类、同一报错的用例归成一组，**一组写一次**，列出编号区间。每组不超过三行：
 
 ```
-分类：<七类之一>（confirmed / suspected）
-现象：<报错原文，带证据编号>
-直接原因：<证据支持到哪里就写到哪里>
-根因：<有证据就写；没有就写“待确认：……”>
-依据：<E1 …；E3 …>
-反证检查：<如果结论是错的，会看到什么？是否看到了？>
-下一步：<谁、去哪里、看什么、看到什么就改成什么>
+<序号>. <一句话原因（含原文）> — No.<编号区间> ｜ <判定等级> ｜ <下一步>
 ```
 
-**反证检查**的例子：
-- 判为“环境问题（桌面不可用）”：如果不是环境问题，断崖内应该有用例走过了 `las_search_policy`。检查：26 个用例全部停在第一次输入，没有一个走过 → 结论成立。
+例如：
+```
+1. 执行机桌面断开（There is no active desktop）— No.26–51 ｜ 规则确认 ｜ 恢复执行机后重跑
+2. 代码值 LHK 缺失（截图：Requested value 'LHK' was not found）— No.9 ｜ AI 确认 ｜ 部署后重跑
+3. 下拉框没有 'Reversal' — No.14 ｜ 建议 ｜ 手工打开下拉框：改名 → 需求变更，写错 → 改脚本
+```
+
+写进 Jira 或给开发看时，再按需要展开成：现象（原文）、直接原因、根因（没证据写“待确认”）、依据、下一步。**反证检查**放在心里做：如果结论是错的，会看到什么？是否看到了？
+- 判为“环境问题（桌面不可用）”：如果不是环境问题，断崖内应该有用例走过了 `las_search_policy`。检查：26 个用例全部停在第一次输入 → 成立。
 - 判为“结果校验阶段的脚本问题”：如果业务其实没成功，步骤日志里不会有 `Job submitted`。检查：有 → 成立；但仍建议在系统交易日志里确认这笔交易。
 
 ---
@@ -260,23 +269,24 @@ TypeError: 'NoneType' object is not subscriptable
 
 ## 附：2026-10-30 LAS HK 回归（51 个用例，40 个失败）的完整归因
 
-这是用上面方法得出的结果，作为范例和回归测试数据（`evals/las_hk_20261030/`）。
+这是用上面方法得出的结果，作为范例和回归测试数据（`evals/las_hk_20261030/labels.csv`）。“只看日志”是不看截图时能下的结论；“日志 + 截图”是逐张看过截图后的结论。
 
-| 汇总编号 | 用例 | 分类 | 状态 | 关键证据 | 下一步 |
-|---|---|---|---|---|---|
-| 26–51（26 个） | test_30 … test_73 | 环境问题 | confirmed | `There is no active desktop`；全部停在第一次输入；截图失败 | 环境负责人确认执行机 RGT_AVD_11 当时的会话状态；修复后整组重跑 |
-| 7 | test_08 PartialSurrender | 环境问题 | confirmed | 弹窗原文 `transport-level error`；通过的 No.15 有同样报错 | 确认该时段数据库连接；重跑 |
-| 23 | test_27 PaidToDateAdvance | 测试数据问题 | confirmed | `Validation Error: Contract is currently used by other user` | 查占用来源（前面失败用例未关窗口？其他批次？）；释放后重跑 |
-| 5 | test_05 TraditionalPartialSurrender | 脚本问题 | confirmed | 已 `Job submitted`；校验时 `ElementAmbiguousError`（3 个 PolicyEdit） | 改定位条件；查残留窗口；在交易日志确认这笔交易 |
-| 14 | test_17 FullContractReversal | 脚本问题 | suspected | 已 `Reversal succeeded`；校验时 `'Reversal' is not in list` | 确认下拉框实际选项名 |
-| 4 | test_04 ADD_PDA | 脚本问题 | suspected | `ElementNotVisible`（`las_add_pdf` 第 2042 行） | 看截图：页签/区域/窗口状态 |
-| 24 | test_28 DPMSServiceFee_Register | 脚本问题 | suspected | `Failed to set time in Date Time Picker` | 确认要设的日期值与控件允许范围 |
-| 3、6 | test_03 FundAllocation、test_06 Reinstatement | 需人工判断 | suspected | `'bool' object has no attribute 'type_keys'`（掩盖型） | 看报错行的查找函数；看截图 |
-| 9 | test_11 Billing_Change_Monthly | 需人工判断 | suspected | `'NoneType' object is not subscriptable`（掩盖型，`las_add_card`） | 同上；重点查添加卡片用的数据 |
-| 10 | test_12 Billing_Change_Half_Annually | 需人工判断 | suspected | 弹窗 `Cannot get MSP Config`；同功能 Annually 通过 | 问开发/配置负责人：半年缴的配置在测试环境是否应存在 |
-| 2 | （Add booster/PDF） | 需人工判断 | suspected | 弹窗出现但文字为空 | 看截图；改进弹窗文字读取 |
-| 17 | test_21 ServiceFee_termination | 需人工判断 | suspected | 找不到 Transaction Log 窗口 | 看截图；重跑 |
-| 20 | test_25 CoverageMaintenance | 需人工判断 | suspected | `ElementNotEnabled` | 看截图确认哪个按钮、为什么灰 |
-| 25 | test_29 DPMSServiceFee_termination | 需人工判断 | suspected | `ElementNotEnabled` + 截图失败；断崖前一个 | 先重跑 |
+| 编号 | 只看日志 | 日志 + 截图 | 关键证据 | 下一步 |
+|---|---|---|---|---|
+| 26–51（26 个） | Environment | Environment | `There is no active desktop`；全部停在第一次输入；截图失败 | 环境负责人确认执行机 RGT_AVD_11 当时的会话状态；修复后整组重跑 |
+| 7 | Environment | Environment | 弹窗原文 `transport-level error`；通过的 No.15 有同样报错 | 确认该时段数据库连接；重跑 |
+| 4 | Automation_script（建议） | Environment | 日志 `ElementNotVisible`；截图 `Database INGPOSU401 is currently unavailable` | 重跑 |
+| 10 | Deployment（建议） | Environment | 日志 `Cannot get MSP Config`；截图 `transport-level error` | 重跑；仍报配置缺失再找部署 |
+| 9 | TBD（掩盖型） | Deployment | 截图 `Requested value 'LHK' was not found` | 部署负责人补代码值后重跑 |
+| 23 | Data-Issue | Data-Issue | `Validation Error: Contract is currently used by other user` | 查占用来源；释放后重跑 |
+| 2 | TBD（弹窗没读到） | Data-Issue | 截图 `All short date format are in mm/dd/yyyy` | 改日期数据后重跑 |
+| 24 | Automation_script（建议） | Data-Issue | `Failed to set time in Date Time Picker`；截图日期格式提示 | 核对日期值和格式 |
+| 3 | TBD（掩盖型） | Popup_Interference | 截图 `Warning / Assignment Policy` | 脚本处理这个提示框后重跑 |
+| 5 | Automation_script | Automation_script | 已 `Job submitted`；校验时 `ElementAmbiguousError` | 改定位条件；查残留窗口 |
+| 6 | TBD（掩盖型） | Automation_script | 截图页面正常 | 查 `las_reinstatement` 查找的控件 |
+| 14 | Automation_script（建议） | Automation_script（建议） | 已 `Reversal succeeded`；`'Reversal' is not in list` | 核对选项：改名则为需求变更 |
+| 17 | TBD | Automation_script | 截图停在主界面，Transaction Log 没打开 | 先重跑 |
+| 20 | TBD | Automation_script | 截图按钮灰色，点得太早 | 补等待 / 前置步骤 |
+| 25 | TBD | TBD | `ElementNotEnabled` + 截图失败；断崖前一个 | 先重跑 |
 
-合计：环境问题 27、测试数据 1、脚本问题 4（confirmed 1）、需人工判断 8。**本次没有可以确认的产品缺陷**；需要逐个人工看的只有 13 个，其余 27 个按 2 个环境原因各提 1 张单（或 1 条环境事件）即可。
+合计（日志 + 截图）：Environment 29、Data-Issue 3、Deployment 1、Popup_Interference 1、Automation_script 5、TBD 1。**本次没有可以确认的产品缺陷**；同一报错归并后约 12 个原因（环境 2 个：桌面断开 No.26–51 一组，后台 / 数据库连接 No.4、7、10 一组），需要人确认的只有 No.14、No.25 和 AI 看图判断的抽查。

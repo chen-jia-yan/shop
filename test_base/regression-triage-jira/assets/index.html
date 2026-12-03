@@ -10,14 +10,15 @@
 <div class="app">
   <aside class="side">
     <div class="logo"><i>TA</i>测试分析助手</div>
-    <div class="proj" id="projInfo"></div>
+    <div class="proj" id="projInfo">正在加载…<small>&nbsp;</small></div>
     <ul class="menu" id="menu"></ul>
-    <a class="quit" id="quitBtn" title="关闭本机服务。页面关掉 30 分钟后也会自动退出">退出助手</a>
+    <a class="quit" id="quitBtn" title="关闭本机服务。页面全部关掉一段时间后也会自动退出（电脑睡眠不算）">退出助手</a>
   </aside>
   <div class="body">
     <div class="head"><span class="crumb" id="crumb"></span><span class="right"><span class="ocrbar" id="ocrBar"></span><span>本机运行 · 数据不出本机</span></span></div>
-    <div class="tabs" id="tabs"></div>
-    <main class="content" id="content"></main>
+    <main class="content" id="content">
+      <div class="page skel"><div class="sk sk-h"></div><div class="sk-row"><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></div><div class="sk-row"><div class="sk tall"></div><div class="sk tall"></div></div><div class="sk wide"></div><p class="hint">正在加载数据…</p></div>
+    </main>
   </div>
 </div>
 <div class="mask" id="mask"></div>
@@ -27,6 +28,7 @@
 <script src="core.js"></script>
 <script src="home.js"></script>
 <script src="triage.js"></script>
+<script src="rerun.js"></script>
 <script src="jira.js"></script>
 <script src="config.js"></script>
 <script>APP.init();</script>

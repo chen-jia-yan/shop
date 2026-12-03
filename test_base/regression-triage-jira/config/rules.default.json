@@ -11,7 +11,8 @@
       "device offline", "设备离线", "device not found", "adb: device",
       "There is no active desktop", "DESKTOP_UNAVAILABLE", "re:'SetCursorPos'",
       "A transport-level error has occurred", "An existing connection was forcibly closed by the remote host",
-      "re:A network-related or instance-specific error", "re:Timeout expired\\.\\s+The timeout period elapsed"
+      "re:A network-related or instance-specific error", "re:Timeout expired\\.\\s+The timeout period elapsed",
+      "re:database\\b.{0,60}\\b(is )?(currently )?(unavailable|not available)", "re:unable to connect to (the )?(database|server)"
     ],
     "mass_min_cases": 5,
     "mass_ratio": 30,
@@ -44,5 +45,19 @@
     "shot_buttons": ["OK", "Cancel", "Yes", "No", "Close", "Retry", "Ignore", "Abort", "Continue", "Apply", "Confirm", "确定", "取消", "确认", "是", "否", "关闭", "重试", "忽略", "继续", "確定", "確認", "關閉"],
     "shot_loading_marks": ["loading", "please wait", "processing", "加载中", "正在加载", "请稍候", "請稍候", "載入中"],
     "shot_lock_marks": ["This computer is locked", "Press Ctrl+Alt+Delete", "Ctrl + Alt + Delete", "re:remote desktop .{0,40}(disconnect|ended)", "session has been disconnected", "远程桌面连接已断开", "按 Ctrl+Alt+Delete"]
-  }
+  },
+  "lexicon": [
+    {"id": "L1", "text": "re:Requested value '[^']+' was not found", "cat": "Deployment", "level": "confirm", "system": "", "short": "代码值 / 枚举缺失",
+     "note": "被测系统做枚举解析（Enum.Parse）时找不到这个值（例：LHK），多半是配置或代码值没部署到测试环境"},
+    {"id": "L2", "text": "re:Could not load (file or )?assembly", "cat": "Deployment", "level": "confirm", "system": "", "short": "程序文件缺失",
+     "note": "缺少程序文件或版本不匹配，部署不完整"},
+    {"id": "L3", "text": "re:Invalid object name '[^']+'", "cat": "Deployment", "level": "confirm", "system": "", "short": "数据库对象缺失",
+     "note": "数据库表 / 视图不存在，数据库脚本没部署"},
+    {"id": "L4", "text": "Assignment Policy", "cat": "Popup_Interference", "level": "suggest", "system": "LAS", "short": "Assignment Policy 弹窗",
+     "note": "流程中弹出 Assignment Policy 警告框，脚本没处理，后面才报掩盖型错误；如果这个弹窗是新需求带来的，改为需求变更"},
+    {"id": "L5", "text": "re:short date format (are|is) in mm/dd/yyyy", "cat": "Data-Issue", "level": "suggest", "system": "", "short": "日期格式不符", "check": "dtp",
+     "note": "系统要求日期格式 mm/dd/yyyy：核对测试数据里的日期值和格式（格式 / 值不对 → 测试数据；没问题仍失败 → 脚本）"},
+    {"id": "L6", "text": "re:session tracing id", "cat": "Environment", "level": "confirm", "system": "", "short": "后台服务报错",
+     "note": "系统提示“请提供 session tracing id 联系支持”，是后台服务 / 数据库出错的通用提示"}
+  ]
 }

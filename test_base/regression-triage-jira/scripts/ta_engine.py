@@ -1,13 +1,19 @@
-"""分析核心：判断每个失败用例的根本原因、证据和重跑建议。页面和命令行都只调用这里，没有第二套判断。
+"""分析核心：判断每个失败用例的根本原因、证据、判定等级和重跑建议。页面和命令行都只调用这里，没有第二套判断。
 
-- 判断规则（关键字、弹窗清单等）在 config/rules.json 的 "rules"；
+- 分类在 config/categories.json（名称、颜色、判别标准、默认重跑建议、处理方；code 就是 Jira 的 Root Cause 值）；
+- 判断规则（关键字、弹窗清单等）在 config/rules.json 的 "rules"；提示词库（截图 / 弹窗原文 → 分类）在 "lexicon"；
 - 团队自己加的规则在 config/rules.json 的 "custom"（自定义规则，优先于内置规则，见 references/maintenance.md）；
-- 改了本文件的判断逻辑，运行 python scripts/ta.py check：内置样本和全部纠错样本都要通过。
+- 改了本文件的判断逻辑，运行 python scripts/ta.py check：内置样本、截图基准和全部纠错样本都要通过。
+
+判断顺序（先命中先生效）：自定义规则 → 环境（日志）→ 环境（截图原文）→ 大面积同一报错 → 系统提示（提示词库、锁单、配置、崩溃、干扰弹窗）
+→ 原生对话框 → 业务报错 → 网页弹框 → 桌面控件 → 脚本 → 断言 → 兜底。
+日志和截图合起来看：日志能确认原因时以日志为准；日志只是“现象”（掩盖型、笼统报错、找不到控件……）时，截图里逐字读到的系统提示就是原因。
 
 输入的用例字段：
-    uid, run, seq, id, name, result, error, stack, exceptionRaw, pageText, screenshot, start, module, device,
-    shots [{name, src}], 以及人工记录：obs {kind, text}, ocrText, dataCheck, dataNote, override {cat, reason}, rerun (pass|fail), r2 {same}, parent
-classify_all() 会给每个失败用例写入 auto（判断结果）、final（最终分类）、plan（重跑建议）。
+    uid, run, seq, id, name, result, error, stack, exceptionRaw, pageText, screenshot, start, module, device, system,
+    shots [{name, src}], 以及人工记录：obs {kind, text, by}, ocrText, seen, dataCheck, dataNote, override {cat, reason}, ai {cat, reason, quote, short},
+    review {by, at}, planSet {b, note, by, at}, rerun (pass|fail), r2 {same}, parent
+classify_all() 会给每个失败用例写入 auto（判断结果）、final（最终分类）、level（判定等级）、short（一句话依据）、plan（重跑建议）、grp（归组键）。
 """
 from __future__ import annotations
 
@@ -20,15 +26,62 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RULES_FILE = ROOT / "config" / "rules.json"
 DEFAULT_RULES_FILE = ROOT / "config" / "rules.default.json"
+CAT_FILE = ROOT / "config" / "categories.json"
 
-CATS = {
-    "ENVIRONMENT": {"name": "环境问题", "owner": "测试", "color": "purple"},
-    "POPUP_INTERFERENCE": {"name": "弹窗干扰", "owner": "测试", "color": "orange"},
-    "SCRIPT_ISSUE": {"name": "脚本问题", "owner": "测试", "color": "blue"},
-    "TEST_DATA": {"name": "测试数据问题", "owner": "测试", "color": "blue"},
-    "PRODUCT_DEFECT": {"name": "疑似产品缺陷", "owner": "开发", "color": "red"},
-    "NEEDS_HUMAN": {"name": "需人工判断", "owner": "待定", "color": "gray"},
-}
+# ======================= 分类（config/categories.json） =======================
+# 内置判断用到的 9 个 code 不要改（名称、颜色、说明随便改）；新增分类直接在文件里加
+ENV, DEP, POP, SCR, DATA, VC, DEF, NAI, TBD = ("Environment", "Deployment", "Popup_Interference", "Automation_script", "Data-Issue",
+                                              "Valid_Change", "PreventProdIncident", "Not-an-Issue", "TBD")
+_DEFAULT_CATS = [
+    {"code": ENV, "name": "环境问题", "en": "Environment issue", "color": "#6a5ae0", "owner": "测试", "rerun": "go"},
+    {"code": DEP, "name": "部署问题", "en": "Deployment issue", "color": "#0e9fb5", "owner": "部署", "rerun": "fix", "jira": True},
+    {"code": POP, "name": "弹窗干扰", "en": "Popup interference", "color": "#f0883e", "owner": "测试", "rerun": "go"},
+    {"code": SCR, "name": "脚本问题", "en": "Automation script issue", "color": "#3b82f6", "owner": "测试", "rerun": "fix"},
+    {"code": DATA, "name": "测试数据问题", "en": "Test data issue", "color": "#22a06b", "owner": "测试", "rerun": "fix"},
+    {"code": VC, "name": "需求变更", "en": "Valid change", "color": "#8b5cf6", "owner": "测试", "rerun": "fix", "humanOnly": True},
+    {"code": DEF, "name": "疑似产品缺陷", "en": "Prevent production incident", "color": "#e5484d", "owner": "开发", "rerun": "no", "jira": True, "humanOnly": True},
+    {"code": NAI, "name": "不是问题", "en": "Not an issue", "color": "#94a3b8", "owner": "—", "rerun": "no"},
+    {"code": TBD, "name": "待判断", "en": "To be determined", "color": "#a1a7b3", "owner": "待定", "rerun": "fix", "pending": True},
+]
+_DEFAULT_ALIAS = {"ENVIRONMENT": ENV, "POPUP_INTERFERENCE": POP, "SCRIPT_ISSUE": SCR, "TEST_DATA": DATA, "PRODUCT_DEFECT": DEF, "NEEDS_HUMAN": TBD}
+
+
+def _load_cat_doc() -> dict:
+    try:
+        d = json.loads(CAT_FILE.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        d = {}
+    items = [x for x in d.get("items") or [] if isinstance(x, dict) and x.get("code")] or _DEFAULT_CATS
+    have = {x["code"] for x in items}
+    items += [x for x in _DEFAULT_CATS if x["code"] not in have]   # 内置的 9 类一定存在
+    return {"items": items, "alias": {**_DEFAULT_ALIAS, **(d.get("alias") or {})}, "tags": d.get("tags") or {},
+            "systems": d.get("systems") or ["NBS", "LAS", "Smart", "Claims"], "platform": d.get("platform") or "TAP"}
+
+
+CAT_DOC = _load_cat_doc()
+CATS = {x["code"]: dict({"name": x["code"], "en": x["code"], "color": "#a1a7b3", "owner": "测试", "rerun": "fix"}, **x) for x in CAT_DOC["items"]}
+CAT_ORDER = list(CATS)
+ALIAS = CAT_DOC["alias"]
+TAGS = CAT_DOC["tags"]
+SYSTEMS = CAT_DOC["systems"]
+
+
+def norm_cat(x):
+    """旧版本的分类代码（ENVIRONMENT、SCRIPT_ISSUE…）换成现在的；认不出返回 None。"""
+    if x in CATS:
+        return x
+    y = ALIAS.get(x)
+    return y if y in CATS else None
+
+
+def human_only(cat) -> bool:
+    return bool(CATS.get(cat, {}).get("humanOnly"))
+
+
+LEVELS = {"rule": "规则确认", "history": "历史确认", "ai": "AI 确认", "shot": "截图确认", "suggest": "建议", "pending": "待判断", "manual": "人工改判"}
+LEVEL_COLOR = {"rule": "#22a06b", "history": "#0e9fb5", "ai": "#7c5cff", "shot": "#3b82f6", "suggest": "#e8a23a", "pending": "#a1a7b3", "manual": "#2563eb"}
+QUEUE_LEVELS = ("suggest", "pending")   # 这两档要人看；其余算助手已确认
+
 REASONS = {
     "pending_data_check": "有业务报错，等待数据核查",
     "unknown_popup": "出现不在清单中的弹窗",
@@ -37,14 +90,13 @@ REASONS = {
     "no_rule_matched": "没有规则命中",
     "assertion_no_values": "断言失败但没有期望值/实际值",
     "masked_failure": "代码把“没找到”变成了空值，真实原因被掩盖",
-    "system_config": "系统提示缺少配置",
     "control_state": "控件不可用，原因待确认",
     "generic_error": "报错过于笼统，真实原因在别处",
     "env_boundary": "处在环境中断的边界",
-    "custom_rule": "自定义规则判为需人工判断",
+    "custom_rule": "自定义规则判为待判断",
 }
 OBS_KINDS = {
-    "normal": "页面正常，要操作的控件在屏幕上",
+    "normal": "页面正常，要操作的控件在屏幕上，没有弹窗和报错",
     "popup": "有弹窗或对话框挡在前面",
     "blank": "页面空白、报错页或一直在加载",
     "other": "停在别的窗口或页面（上一步没生效）",
@@ -54,20 +106,19 @@ OBS_KINDS = {
 }
 CHECK_KINDS = {
     "biz": {"name": "业务报错 → 核查测试数据", "what": "到数据库或系统里查这条用例用到的数据（保单号、代理人编号、产品代码等）是否存在、状态是否符合用例前提",
-            "options": {"ok": ["数据存在且状态正确", "PRODUCT_DEFECT"], "missing": ["数据不存在", "TEST_DATA"],
-                        "used": ["数据已被使用", "TEST_DATA"], "invalid": ["数据状态不符合用例前提", "TEST_DATA"]}},
+            "options": {"ok": ["数据存在且状态正确", DEF], "missing": ["数据不存在", DATA], "used": ["数据已被使用", DATA], "invalid": ["数据状态不符合用例前提", DATA]}},
     "lock": {"name": "数据被占用 → 查占用来源", "what": "查这张保单/合同是被谁占用的：本批次前面失败的用例没关窗口，还是其他人、其他批次正在使用",
-             "options": {"lock_prev": ["被本批次前面的用例占用（失败后没有释放）", "SCRIPT_ISSUE"],
-                         "lock_other": ["被其他人或其他批次占用", "TEST_DATA"], "lock_unknown": ["查不到占用来源", "TEST_DATA"]}},
-    "cfg": {"name": "缺少配置 → 核查系统配置", "what": "请开发或配置负责人确认：报错提到的配置在测试环境里是否应该存在",
-            "options": {"cfg_missing": ["应该存在，但测试环境缺失", "ENVIRONMENT"], "cfg_ok": ["配置正确，系统仍然报错", "PRODUCT_DEFECT"],
-                        "cfg_unsupported": ["本来就不支持（用例前提不成立）", "SCRIPT_ISSUE"]}},
-    "dtp": {"name": "日期设置失败 → 核查日期值", "what": "查脚本要设置的日期（看测试数据或脚本），以及控件允许的日期范围（例如不能早于保单生效日、不能晚于系统日期）",
-            "options": {"dtp_out": ["日期超出允许范围", "TEST_DATA"], "dtp_in": ["日期在范围内，仍然设置失败", "SCRIPT_ISSUE"]}},
+             "options": {"lock_prev": ["被本批次前面的用例占用（失败后没有释放）", SCR], "lock_other": ["被其他人或其他批次占用", DATA], "lock_unknown": ["查不到占用来源", DATA]}},
+    "cfg": {"name": "缺少配置 → 核查部署", "what": "请开发或部署负责人确认：报错提到的配置在测试环境里是否应该存在",
+            "options": {"cfg_missing": ["应该存在，但测试环境没部署", DEP], "cfg_ok": ["配置正确，系统仍然报错", DEF], "cfg_unsupported": ["本来就不支持（用例前提不成立）", SCR]}},
+    "dtp": {"name": "日期问题 → 核查日期值", "what": "查脚本要设置的日期（看测试数据或脚本）和格式，以及控件允许的日期范围（例如不能早于保单生效日、不能晚于系统日期）",
+            "options": {"dtp_out": ["日期值或格式不符合要求", DATA], "dtp_in": ["日期没问题，仍然设置失败", SCR]}},
+    "opt": {"name": "下拉框无此选项 → 核对实际选项", "what": "手工打开这个下拉框，看实际有哪些选项：名称按需求改了、脚本写错了，还是本应有的选项不见了",
+            "options": {"opt_renamed": ["选项按需求改名 / 调整了", VC], "opt_typo": ["脚本写错了选项名", SCR], "opt_missing": ["选项本应存在却没有", DEF]}},
 }
 DATA_CHECK = {v: o[0] for k in CHECK_KINDS.values() for v, o in k["options"].items()}
-PLAN = {"go": "建议立即重跑", "fix": "处理后再重跑", "no": "不需要重跑", "done": "已重跑"}
-PLAN_COLOR = {"go": "blue", "fix": "orange", "no": "gray", "done": "green"}
+PLAN = {"go": "建议立即重跑", "fix": "处理后再重跑", "no": "不需要重跑", "other": "其他安排", "done": "已重跑"}
+PLAN_COLOR = {"go": "blue", "fix": "orange", "no": "gray", "other": "purple", "done": "green"}
 
 
 def _read_json(p: Path) -> dict:
@@ -78,8 +129,30 @@ def default_rules() -> dict:
     return _read_json(DEFAULT_RULES_FILE).get("rules", {})
 
 
+def default_lexicon() -> list:
+    try:
+        return list(_read_json(DEFAULT_RULES_FILE).get("lexicon") or [])
+    except (OSError, ValueError):
+        return []
+
+
+def merge_lexicon(base, team) -> list:
+    """默认提示词库 + 团队的：同一条原文以团队的为准；团队标了 "off": true 的停用。"""
+    out, idx = [], {}
+    for x in list(base or []) + list(team or []):
+        if not isinstance(x, dict) or not str(x.get("text") or "").strip():
+            continue
+        k = x["text"].strip().lower()
+        if k in idx:
+            out[idx[k]] = dict(out[idx[k]], **x)
+        else:
+            idx[k] = len(out)
+            out.append(dict(x))
+    return [dict(x, cat=norm_cat(x.get("cat")) or TBD) for x in out if not x.get("off")]
+
+
 def load_rule_doc(path: str | Path | None = None) -> dict:
-    """读取规则文件 → {"rules": 内置规则的关键字和数值, "custom": 自定义规则, "changelog": 修改记录}。
+    """读取规则文件 → {"rules": 内置规则的关键字和数值, "custom": 自定义规则, "lexicon": 提示词库（默认 + 团队）, "teamLexicon", "changelog"}。
 
     rules.json 不存在时用 rules.default.json；缺少的项用默认值补上（升级后新增的规则项会自动出现）。
     """
@@ -89,7 +162,16 @@ def load_rule_doc(path: str | Path | None = None) -> dict:
     if not isinstance(rules, dict) or "env_patterns" not in rules:
         raise ValueError(f"{p} 不是规则文件（缺少 rules）")
     base = default_rules() if DEFAULT_RULES_FILE.exists() else {}
-    return {"rules": {**base, **rules}, "custom": list(data.get("custom") or []), "changelog": list(data.get("changelog") or [])}
+    removed = data.get("removed") or {}
+    merged = {**base, **rules}
+    # 默认规则新增的关键字自动带上（升级后不用手动同步）；团队在页面上删掉的记在 "removed" 里，不再加回来
+    for k, v in base.items():
+        if isinstance(v, list) and isinstance(merged.get(k), list) and merged[k] is not v:
+            merged[k] = list(merged[k]) + [x for x in v if x not in merged[k] and x not in (removed.get(k) or [])]
+    team_lex = list(data.get("lexicon") or []) if p != DEFAULT_RULES_FILE else []
+    custom = [dict(u, then=dict(u.get("then") or {}, category=norm_cat((u.get("then") or {}).get("category")) or TBD)) for u in data.get("custom") or []]
+    return {"rules": merged, "custom": custom, "lexicon": merge_lexicon(default_lexicon(), team_lex), "teamLexicon": team_lex,
+            "removed": removed, "changelog": list(data.get("changelog") or [])}
 
 
 def load_rules(path: str | Path | None = None) -> dict:
@@ -195,6 +277,11 @@ def signature(text, mx=160) -> str:
     return s.strip().lower()[:mx]
 
 
+def norm_text(s) -> str:
+    """比较原文用：只留字母、数字和中文，不分大小写。"""
+    return re.sub(r"[^0-9a-z㐀-鿿]+", "", str(s or "").lower())
+
+
 def js_round(x: float) -> int:
     return int(math.floor(x + 0.5))
 
@@ -212,6 +299,19 @@ def parse_time(s):
         return datetime.fromisoformat(t).timestamp()
     except ValueError:
         return None
+
+
+def seq_ranges(nums) -> str:
+    """[15,16,17,19] → “15–17、19”。"""
+    ns = sorted({int(n) for n in nums if str(n).lstrip("-").isdigit()})
+    out, i = [], 0
+    while i < len(ns):
+        j = i
+        while j + 1 < len(ns) and ns[j + 1] == ns[j] + 1:
+            j += 1
+        out.append(str(ns[i]) if i == j else str(ns[i]) + ("、" if j == i + 1 else "–") + str(ns[j]))
+        i = j + 1
+    return "、".join(out)
 
 
 # ======================= Python 日志与异常链解析 =======================
@@ -353,11 +453,34 @@ def ev_id(ev, kind):
 
 def check_of(c, kind):
     d = c.get("dataCheck")
-    return d if d and d in CHECK_KINDS[kind]["options"] else None
+    return d if d and kind in CHECK_KINDS and d in CHECK_KINDS[kind]["options"] else None
 
 
 def _s(x):
     return "" if x is None else str(x)
+
+
+# ======================= 提示词库（截图 / 弹窗原文 → 分类） =======================
+# rules.json 的 "lexicon" 里每一条：{"id": "L7", "text": "原文片段或 re:写法", "cat": 分类, "level": "confirm" | "suggest",
+#   "system": "" 表示共用 / "LAS" 只用于 LAS, "check": 可选的人工核查（CHECK_KINDS）, "short": 表格里显示的短语, "note": 说明, "by", "at"}
+# 先查系统专属的，再查共用的；日志里的系统提示和截图原文都查。
+def lexicon_for(lex, system) -> list:
+    s = _s(system).strip().lower()
+    own = [x for x in lex or [] if _s(x.get("system")).strip() and _s(x.get("system")).strip().lower() == s]
+    common = [x for x in lex or [] if not _s(x.get("system")).strip()]
+    return own + common
+
+
+def lex_match(log_text, screen_text, lex):
+    """返回 (词条, 命中的原文, 是否来自截图)；没有命中返回 None。"""
+    for src, t in ((False, log_text), (True, screen_text)):
+        if not t:
+            continue
+        for x in lex or []:
+            h = find_any(t, [x["text"]])
+            if h:
+                return x, h["hit"], src
+    return None
 
 
 # ======================= 分类 =======================
@@ -369,7 +492,7 @@ def classify_core(c, ctx, rules, use_ocr):
     exc = c.get("exception") or ""
 
     def out(cat, status, rule, why=None, need=None, hits=None, **extra):
-        r = {"cat": cat, "status": status, "rule": rule, "why": why or [], "need": need or [], "hits": hits or [], "flags": [], "ev": ev}
+        r = {"cat": cat, "status": status, "rule": rule, "why": why or [], "need": need or [], "hits": hits or [], "flags": [], "ev": ev, "screen": False}
         r.update(extra)
         return r
 
@@ -380,11 +503,12 @@ def classify_core(c, ctx, rules, use_ocr):
     manual_t = (o.get("text") or "").strip()
     obs_t = manual_t or ((c.get("ocrText") or "").strip() if use_ocr else "")
     EO = lambda: E("obs") if manual_t else E("ocr")
+    who = "AI 看图读出" if o.get("by") == "AI" else "自动看图找到" if o.get("by") == "自动" else "截图识别出" if not manual_t else "人工抄下"
 
-    # ---------- 环境 ----------
+    # ---------- 环境（日志） ----------
     env_hit = None
     if has_exc(exc, rules.get("env_exceptions")):
-        env_hit = out("ENVIRONMENT", "confirmed", "ENV1", ["异常类型 " + exc + " 表示浏览器/驱动/设备无法启动会话（" + _s(E("exc") or E("root")) + "）"], [], [exc])
+        env_hit = out(ENV, "confirmed", "ENV1", ["异常类型 " + exc + " 表示浏览器/驱动/设备无法启动会话（" + _s(E("exc") or E("root")) + "）"], [], [exc])
     else:
         h = find_any(text, rules.get("env_patterns"))
         if h:
@@ -393,66 +517,100 @@ def classify_core(c, ctx, rules, use_ocr):
             else:
                 src = E("msg") or E("stack")
             desk = bool(re.search(r"SetCursorPos|active desktop|DESKTOP_UNAVAILABLE", h["hit"], re.I))
-            back = bool(re.search(r"transport-level|forcibly closed|network-related|Timeout expired", h["hit"], re.I))
+            back = bool(re.search(r"transport-level|forcibly closed|network-related|Timeout expired|database", h["hit"], re.I))
             why = ["报错中出现环境类关键字“" + h["hit"] + "”（" + _s(src) + "）"]
             if desk:
                 why.append("含义：执行机没有可交互的桌面（远程桌面窗口最小化、断开或锁屏时会这样），脚本无法移动鼠标、输入文字")
             elif back:
                 why.append("含义：被测系统与数据库/后台服务之间的连接中断，是被测系统运行环境的问题，不是脚本问题")
-            env_hit = out("ENVIRONMENT", "confirmed", "ENV-DESK" if desk else "ENV2", why, ["向环境负责人确认该时段执行机/服务的状态；环境恢复后重跑"], [h["hit"]],
+            env_hit = out(ENV, "confirmed", "ENV-DESK" if desk else "ENV2", why, ["向环境负责人确认该时段执行机/服务的状态；环境恢复后重跑"], [h["hit"]],
                           groupKey="env:desktop" if desk else "env:backend-connection" if back else "env:" + h["pattern"].lower())
+    # ---------- 环境（截图原文）：日志只说了现象，截图上的系统提示说明是环境 ----------
+    if not env_hit and obs_t:
+        h = find_any(obs_t, rules.get("env_patterns"))
+        if h:
+            desk = bool(re.search(r"SetCursorPos|active desktop|DESKTOP_UNAVAILABLE", h["hit"], re.I))
+            env_hit = out(ENV, "confirmed", "SHOT-ENV",
+                          ["截图上的系统提示“" + h["hit"] + "”（" + who + "，" + _s(EO()) + "）：" +
+                           ("执行机没有可用的桌面" if desk else "被测系统和数据库/后台服务的连接中断，或服务当时不可用") + "，是环境问题",
+                           "日志里的报错" + ("“" + root_txt[:80] + "”" if root_txt else "") + "只是这个问题造成的后果"],
+                          ["向环境负责人确认该时段数据库/服务的状态；恢复后重跑"], [h["hit"]], screen=True,
+                          groupKey="env:desktop" if desk else "env:backend-connection")
     if not env_hit and ctx["mass"].get(c["uid"]):
         m = ctx["mass"][c["uid"]]
-        env_hit = out("ENVIRONMENT", "suspected", "ENV3", ["同一报错特征在本次运行中出现在 " + str(m["n"]) + " 个用例（占失败数 " + str(m["pct"]) + "%）" + ("，" + m["span"] if m["span"] else "")],
+        env_hit = out(ENV, "suspected", "ENV3", ["同一报错特征在本次运行中出现在 " + str(m["n"]) + " 个用例（占失败数 " + str(m["pct"]) + "%）" + ("，" + m["span"] if m["span"] else "")],
                       ["确认该时段环境（服务、网络、设备）是否异常；如果是同一个产品问题导致的大面积失败，请改为疑似产品缺陷"], [])
     if env_hit:
         return env_hit
 
     alert_text = c.get("alertText") or ""
+    log_sys = "\n".join(x for x in [c.get("pageText"), alert_text] + [y for y in (L["sysMsgs"] if L else []) if y] if x)
     page_text = "\n".join(x for x in [c.get("pageText"), alert_text] + (L["sysMsgs"] if L else []) + ([obs_t] if obs_t else []) if x)
     biz_in_page = find_any(page_text, rules.get("business_errors"))
+    E_sys = lambda: E("sys") or E("page") or E("msg")
+
+    def two(lst):
+        """先在日志里的系统提示找，再在截图文字里找：返回 (命中, 是否来自截图)。"""
+        h = find_any(log_sys, lst)
+        if h:
+            return h, False
+        h = find_any(obs_t, lst) if obs_t else None
+        return (h, True) if h else (None, False)
+
+    src_of = lambda scr: (who + "的截图原文，" + _s(EO())) if scr else _s(E_sys())
 
     # ---------- 系统提示 ----------
-    if (L and (L["popupText"] is not None or L["sysMsgs"])) or obs_t:
-        sysm = "\n".join([x for x in (L["sysMsgs"] if L else []) if x] + ([obs_t] if obs_t else []))
-        sys_ev = "、".join(x for x in [E("sys") if L and (L["popupText"] is not None or L["sysMsgs"]) else None, EO() if obs_t else None] if x)
-        if L and L["popupText"] == "" and not sysm:
-            return out("NEEDS_HUMAN", "suspected", "SYS-EMPTY", ["提交后出现了弹窗，脚本报“pop-up error”，但没有读到弹窗文字（" + _s(E("sys")) + "）"],
-                       ["看截图" + ("（" + E("shot") + "）" if E("shot") else "") + "，弹窗文字写进截图观察（ta.py record）后会重新判断；建议修改弹窗处理函数，读取对话框内全部文字后再关闭"], [], reason="unknown_popup")
-        lock = find_any(sysm, rules.get("lock_messages"))
+    if (L and (L["popupText"] is not None or L["sysMsgs"])) or obs_t or log_sys:
+        if L and L["popupText"] == "" and not [x for x in L["sysMsgs"] if x] and not obs_t:
+            return out(TBD, "suspected", "SYS-EMPTY", ["提交后出现了弹窗，脚本报“pop-up error”，但没有读到弹窗文字（" + _s(E("sys")) + "）"],
+                       ["看截图" + ("（" + E("shot") + "）" if E("shot") else "") + "，把弹窗 / 页面上的提示原文写进截图观察（ta.py record）后会重新判断；建议修改弹窗处理函数，读取对话框内全部文字后再关闭"], [], reason="unknown_popup")
+        lx = lex_match(log_sys, obs_t, ctx.get("lex"))
+        if lx:
+            x, hit, scr = lx
+            kind = x.get("check") if x.get("check") in CHECK_KINDS else None
+            k = check_of(c, kind) if kind else None
+            cat = CHECK_KINDS[kind]["options"][k][1] if k else x["cat"]
+            st = "confirmed" if (k or x.get("level") == "confirm") else "suspected"
+            why = ["提示原文“" + hit + "”（" + src_of(scr) + "）命中提示词库 " + _s(x.get("id")) + "：" + _s(x.get("note") or CATS[x["cat"]]["name"])]
+            if k:
+                why.append("核查结果：" + DATA_CHECK[k] + "（" + _s(E("data")) + "）")
+            need = [] if (k or st == "confirmed") else (["人工核查：" + CHECK_KINDS[kind]["what"]] if kind else ["对照截图确认；无误后点“确认”"])
+            return out(cat, st, "LEX", why, need, [hit], screen=scr, lex=x.get("id"), lexShort=x.get("short") or "", ruleName=_s(x.get("short") or x.get("note") or "提示词库"),
+                       groupKey="lex:" + _s(x.get("id") or x["text"]), checkKind=kind)
+        lock, scr = two(rules.get("lock_messages"))
         if lock:
             k = check_of(c, "lock")
-            why = ["系统提示“" + lock["hit"] + "”（" + sys_ev + "）：用例要用的保单/合同正被其他会话占用"]
+            why = ["系统提示“" + lock["hit"] + "”（" + src_of(scr) + "）：用例要用的保单/合同正被其他会话占用"]
             if k:
                 why.append("核查结果：" + DATA_CHECK[k] + "（" + _s(E("data")) + "）")
             if k == "lock_prev":
-                return out("SCRIPT_ISSUE", "confirmed", "CHK-LOCK1", why, ["修改前面那个用例的清理步骤：失败后也要关闭窗口、释放保单"], [lock["hit"]], checkKind="lock")
-            return out("TEST_DATA", "confirmed", "DATA-LOCK", why, [] if k else ["人工核查：查占用来源，本批次前面失败的用例有没有留下未关闭的窗口；有没有其他批次或同事同时使用这张保单"],
-                       [lock["hit"]], groupKey="data:lock", checkKind="lock")
-        cfg = find_any(sysm, rules.get("config_messages"))
+                return out(SCR, "confirmed", "CHK-LOCK1", why, ["修改前面那个用例的清理步骤：失败后也要关闭窗口、释放保单"], [lock["hit"]], checkKind="lock", screen=scr)
+            return out(DATA, "confirmed", "DATA-LOCK", why, [] if k else ["人工核查：查占用来源，本批次前面失败的用例有没有留下未关闭的窗口；有没有其他批次或同事同时使用这张保单"],
+                       [lock["hit"]], groupKey="data:lock", checkKind="lock", screen=scr)
+        cfg, scr = two(rules.get("config_messages"))
         if cfg:
             k = check_of(c, "cfg")
-            why = ["系统提示“" + cfg["hit"] + "”（" + sys_ev + "）：被测系统缺少某项配置"]
+            why = ["系统提示“" + cfg["hit"] + "”（" + src_of(scr) + "）：被测系统缺少某项配置，多半是测试环境没部署到位"]
             if k:
                 why.append("核查结果：" + DATA_CHECK[k] + "（" + _s(E("data")) + "）")
-                return out(CHECK_KINDS["cfg"]["options"][k][1], "confirmed", "CHK-CFG", why, [], [cfg["hit"]], checkKind="cfg")
-            return out("NEEDS_HUMAN", "suspected", "SYS-CFG", why, ["人工核查：这项配置在测试环境中是否应该存在。应该存在但缺失 → 环境问题；配置正确仍报错 → 产品缺陷"], [cfg["hit"]],
-                       reason="system_config", checkKind="cfg")
-        crash = find_any(sysm, rules.get("crash_messages"))
+                return out(CHECK_KINDS["cfg"]["options"][k][1], "confirmed", "CHK-CFG", why, [], [cfg["hit"]], checkKind="cfg", screen=scr)
+            return out(DEP, "suspected", "SYS-CFG", why, ["人工核查：这项配置在测试环境中是否应该存在。应该存在但没部署 → 部署问题；配置正确仍报错 → 疑似产品缺陷",
+                                                          "如果截图上还有连接中断、数据库不可用这类提示，以截图为准（是环境问题）"], [cfg["hit"]], checkKind="cfg", screen=scr)
+        crash, scr = two(rules.get("crash_messages"))
         if crash:
-            return out("PRODUCT_DEFECT", "suspected", "SYS-CRASH", ["被测程序弹出未处理异常对话框“" + crash["hit"] + "”（" + sys_ev + "）"], ["保存对话框中的异常详情，确认同样操作能否重现"], [crash["hit"]])
+            return out(DEF, "suspected", "SYS-CRASH", ["被测程序弹出未处理异常对话框“" + crash["hit"] + "”（" + src_of(scr) + "）"], ["保存对话框中的异常详情，确认同样操作能否重现"], [crash["hit"]], screen=scr)
         nz = find_any(obs_t, rules.get("noise_popups")) if obs_t else None
         if nz:
-            return out("POPUP_INTERFERENCE", "confirmed", "OBS-POPN", ["截图中有弹窗，文字“" + nz["hit"] + "”在干扰弹窗清单中（" + _s(EO()) + "）"], ["给脚本加上这个弹窗的处理（出现时关闭）"], [nz["hit"]])
+            return out(POP, "confirmed", "OBS-POPN", ["截图中有弹窗，文字“" + nz["hit"] + "”在干扰弹窗清单中（" + _s(EO()) + "）"], ["给脚本加上这个弹窗的处理（出现时关闭）"], [nz["hit"]], screen=True)
 
     # ---------- 原生对话框 ----------
     if has_exc(exc, rules.get("alert_exceptions")):
         noise = find_any(alert_text, rules.get("noise_popups"))
         if noise:
-            return out("POPUP_INTERFERENCE", "confirmed", "POP1", ["出现原生对话框（" + _s(E("exc")) + "），文字“" + noise["hit"] + "”在干扰弹窗清单中（" + _s(E("page") or E("msg")) + "）"], [], [noise["hit"]])
+            return out(POP, "confirmed", "POP1", ["出现原生对话框（" + _s(E("exc")) + "），文字“" + noise["hit"] + "”在干扰弹窗清单中（" + _s(E("page") or E("msg")) + "）"], [], [noise["hit"]])
         if not find_any(alert_text, rules.get("business_errors")):
-            return out("NEEDS_HUMAN", "suspected", "POP1-未知", ["出现原生对话框（" + _s(E("exc")) + "）" + ("，文字为“" + alert_text + "”" if alert_text else "，但报错里没有带出弹窗文字")],
-                       ["判断这个弹窗是干扰还是业务报错，并补充到“规则配置 → 弹窗清单”"], [alert_text] if alert_text else [], reason="unknown_popup")
+            return out(TBD, "suspected", "POP1-未知", ["出现原生对话框（" + _s(E("exc")) + "）" + ("，文字为“" + alert_text + "”" if alert_text else "，但报错里没有带出弹窗文字")],
+                       ["判断这个弹窗是干扰还是业务报错，并补充到“规则配置 → 提示词库”"], [alert_text] if alert_text else [], reason="unknown_popup")
 
     # ---------- 业务报错 ----------
     is_assert = has_exc(exc, rules.get("assertion_exceptions"))
@@ -461,25 +619,25 @@ def classify_core(c, ctx, rules, use_ocr):
         src = (E("page") or E("sys") or EO()) if biz_in_page else (E("msg") or E("root"))
         k = check_of(c, "biz")
         if k == "ok":
-            return out("PRODUCT_DEFECT", "confirmed", "BIZ2", ["出现业务报错“" + biz["hit"] + "”（" + _s(src) + "）", "数据已核查且正常（" + _s(E("data")) + "），系统仍报错"], [], [biz["hit"]], checkKind="biz")
+            return out(DEF, "confirmed", "BIZ2", ["出现业务报错“" + biz["hit"] + "”（" + _s(src) + "）", "数据已核查且正常（" + _s(E("data")) + "），系统仍报错"], [], [biz["hit"]], checkKind="biz")
         if k:
-            return out("TEST_DATA", "confirmed", "BIZ1", ["出现业务报错“" + biz["hit"] + "”（" + _s(src) + "）", "数据核查结果：" + DATA_CHECK[k] + "（" + _s(E("data")) + "）"], [], [biz["hit"]], checkKind="biz")
-        return out("NEEDS_HUMAN", "suspected", "BIZ3", ["出现业务报错“" + biz["hit"] + "”（" + _s(src) + "）", "只凭报错文字分不清是测试数据问题还是系统问题"],
+            return out(DATA, "confirmed", "BIZ1", ["出现业务报错“" + biz["hit"] + "”（" + _s(src) + "）", "数据核查结果：" + DATA_CHECK[k] + "（" + _s(E("data")) + "）"], [], [biz["hit"]], checkKind="biz")
+        return out(TBD, "suspected", "BIZ3", ["出现业务报错“" + biz["hit"] + "”（" + _s(src) + "）", "只凭报错文字分不清是测试数据问题还是系统问题"],
                    ["人工核查：查这条用例用到的数据，选择核查结果后会自动重新分类"], [biz["hit"]], reason="pending_data_check", checkKind="biz")
 
     # ---------- 网页弹框 ----------
     clickish = has_exc(exc, rules.get("intercept_exceptions")) or has_exc(exc, rules.get("locator_exceptions"))
     noise_in_page = find_any(c.get("pageText"), rules.get("noise_popups"))
     if noise_in_page and clickish:
-        return out("POPUP_INTERFERENCE", "confirmed", "POP2", ["失败时页面上有弹框，文字“" + noise_in_page["hit"] + "”在干扰弹窗清单中（" + _s(E("page")) + "）",
-                                                              "异常类型 " + exc + " 属于点击/定位失败（" + _s(E("exc")) + "）"], [], [noise_in_page["hit"]])
+        return out(POP, "confirmed", "POP2", ["失败时页面上有弹框，文字“" + noise_in_page["hit"] + "”在干扰弹窗清单中（" + _s(E("page")) + "）",
+                                              "异常类型 " + exc + " 属于点击/定位失败（" + _s(E("exc")) + "）"], [], [noise_in_page["hit"]])
     if has_exc(exc, rules.get("intercept_exceptions")):
         el = extract_interceptor(text)
         kw = find_any(el, rules.get("overlay_keywords")) if el else None
         why = ["点击被其他元素挡住（" + _s(E("exc")) + "）"]
         if el:
             why.append("挡住点击的元素：" + el[:160] + ("，包含弹框特征“" + kw["hit"] + "”" if kw else ""))
-        return out("POPUP_INTERFERENCE", "suspected", "POP3" if kw else "POP3-弱", why,
+        return out(POP, "suspected", "POP3" if kw else "POP3-弱", why,
                    ["看截图" + ("（" + E("shot") + "）" if E("shot") else "") + "确认遮挡物是什么：弹窗、加载遮罩，还是页面布局变化（布局变化应改为脚本问题）"], [kw["hit"]] if kw else [])
 
     # ---------- 桌面端（pywinauto）与 Python 日志 ----------
@@ -490,18 +648,25 @@ def classify_core(c, ctx, rules, use_ocr):
         mk = find_any(root_txt, rules.get("masked_patterns"))
         if mk:
             line = re.split(r"[\\/]", L["rootAt"]["file"])[-1] + " 第" + str(L["rootAt"]["line"]) + "行" if L["rootAt"] else "报错所在行"
-            return out("NEEDS_HUMAN", "suspected", "MASK1",
+            return out(TBD, "suspected", "MASK1",
                        ["最先发生的异常是 " + L["root"]["type"] + "：" + L["root"]["msg"][:120] + where,
                         "含义：前一步查找控件/窗口/数据时没找到，函数返回了 " + ("None" if "NoneType" in mk["hit"] else "False") + "，代码没有检查就继续使用，才出现这个报错。真实原因是“前一步没找到什么”，报错没有说"],
-                       ["打开 " + line + "，看这一行用的变量来自哪个查找函数，查的是哪个控件/数据", "看失败时截图" + shot + "：要找的控件是否在屏幕上、是否被其他窗口挡住、页面是否停在别的界面",
+                       ["看失败时截图" + shot + "：有没有弹窗或系统报错挡住、要找的控件是否在屏幕上、页面是否停在别的界面；截图上的提示原文就是原因",
+                        "打开 " + line + "，看这一行用的变量来自哪个查找函数，查的是哪个控件/数据",
                         "建议修改脚本：查找函数找不到时直接抛出带控件名称的异常，不要返回 False/None"], [mk["hit"]], reason="masked_failure", **extra)
         if any_exc(rules.get("desk_ambiguous")):
-            return out("SCRIPT_ISSUE", "confirmed", "DSK-AMB", ["异常 ElementAmbiguousError：定位条件同时匹配到多个控件（" + _s(E("root")) + "）" + where] + ([done] if done else []),
+            return out(SCR, "confirmed", "DSK-AMB", ["异常 ElementAmbiguousError：定位条件同时匹配到多个控件（" + _s(E("root")) + "）" + where] + ([done] if done else []),
                        ["定位条件需要改得更精确（加上所在窗口、控件类型或序号）", "同时检查是否有前面用例留下的窗口没关，导致出现了多个同名控件"], [], **extra)
         opt = find_any(root_txt, rules.get("desk_option_missing"))
         if opt:
-            return out("SCRIPT_ISSUE", "suspected", "DSK-OPT", ["下拉框里没有脚本要选的选项：" + opt["hit"] + "（" + _s(E("root")) + "）" + where] + ([done] if done else []),
-                       ["看截图或手工打开这个下拉框，确认实际选项名称：名称改了 → 改脚本；选项本应存在却没有 → 疑似产品缺陷", "建议脚本报错时把下拉框里的全部选项一起打印出来"], [opt["hit"]], **extra)
+            k = check_of(c, "opt")
+            why = ["下拉框里没有脚本要选的选项：" + opt["hit"] + "（" + _s(E("root")) + "）" + where] + ([done] if done else [])
+            if k:
+                why.append("核对结果：" + DATA_CHECK[k] + "（" + _s(E("data")) + "）")
+                return out(CHECK_KINDS["opt"]["options"][k][1], "confirmed", "CHK-OPT", why, [], [opt["hit"]], checkKind="opt", **extra)
+            return out(SCR, "suspected", "DSK-OPT", why,
+                       ["人工核对：手工打开这个下拉框看实际选项。脚本写错 → 脚本问题；按需求改名了 → 需求变更；本应有却没有 → 疑似产品缺陷",
+                        "建议脚本报错时把下拉框里的全部选项一起打印出来"], [opt["hit"]], checkKind="opt", **extra)
         dtp = find_any(root_txt, rules.get("desk_datetime"))
         if dtp:
             k = check_of(c, "dtp")
@@ -509,52 +674,53 @@ def classify_core(c, ctx, rules, use_ocr):
             if k:
                 why.append("核查结果：" + DATA_CHECK[k] + "（" + _s(E("data")) + "）")
                 return out(CHECK_KINDS["dtp"]["options"][k][1], "confirmed", "CHK-DTP", why, [], [dtp["hit"]], checkKind="dtp", **extra)
-            return out("SCRIPT_ISSUE", "suspected", "DSK-DTP", why, ["人工核查：记录脚本要设置的日期值和控件允许的范围：超出范围 → 测试数据问题；在范围内仍失败 → 脚本问题", "建议脚本报错时打印要设置的日期"],
+            return out(SCR, "suspected", "DSK-DTP", why, ["人工核查：记录脚本要设置的日期值和控件允许的范围：超出范围或格式不对 → 测试数据问题；在范围内仍失败 → 脚本问题", "建议脚本报错时打印要设置的日期"],
                        [dtp["hit"]], checkKind="dtp", **extra)
         if any_exc(rules.get("desk_not_enabled")):
-            return out("NEEDS_HUMAN", "suspected", "DSK-DIS", ["要点击/输入的控件处于不可用（灰色）状态：ElementNotEnabled（" + _s(E("root")) + "）" + where],
-                       ["看截图" + shot + "确认是哪个按钮不可用、界面上有没有提示", "按钮不可用通常是业务规则限制（前面必填项没填、保单状态不允许这项操作）：数据不满足 → 测试数据问题；步骤漏了 → 脚本问题；条件都满足仍不可用 → 疑似产品缺陷"],
+            return out(TBD, "suspected", "DSK-DIS", ["要点击/输入的控件处于不可用（灰色）状态：ElementNotEnabled（" + _s(E("root")) + "）" + where],
+                       ["看截图" + shot + "确认是哪个按钮不可用、界面上有没有提示", "按钮不可用通常是时机或前置条件：前面漏了步骤 / 点得太早 → 脚本问题；数据不满足 → 测试数据问题；条件都满足仍不可用 → 疑似产品缺陷"],
                        [], reason="control_state", **extra)
         if any_exc(rules.get("desk_not_visible")):
-            return out("SCRIPT_ISSUE", "suspected", "DSK-VIS", ["控件存在但不可见：ElementNotVisible（" + _s(E("root")) + "）" + where],
-                       ["看截图" + shot + "：控件所在的页签/区域是否没切换过去、窗口是否被最小化或被其他窗口挡住", "界面正常但控件被隐藏 → 可能是被测系统界面改了，需要确认"], [], **extra)
+            return out(SCR, "suspected", "DSK-VIS", ["控件存在但不可见：ElementNotVisible（" + _s(E("root")) + "）" + where],
+                       ["看截图" + shot + "：有没有系统报错框挡在前面（有就以报错为准）、控件所在的页签/区域是否没切换过去、窗口是否被最小化", "界面正常但控件被隐藏 → 可能是被测系统界面改了，需要确认"], [], **extra)
         nf = any_exc(rules.get("desk_not_found")) or find_any(root_txt, rules.get("desk_not_found"))
         if nf:
             why = ["找不到窗口或控件" + ("“" + L["expectWin"] + "”" if L["expectWin"] else "") + "（" + _s(E("root")) + "）" + where]
             if done:
                 why.append(done)
-            return out("NEEDS_HUMAN", "suspected", "DSK-NF", why,
-                       ["看截图" + shot + "确认当时屏幕上是什么窗口：目标窗口没打开 → 前一步操作没生效（重跑确认）；打开了但名称不同 → 脚本问题；出现了别的对话框 → 按对话框文字判断",
+            return out(TBD, "suspected", "DSK-NF", why,
+                       ["看截图" + shot + "确认当时屏幕上是什么窗口：目标窗口没打开 → 前一步操作没生效（先重跑）；打开了但名称不同 → 脚本问题；出现了别的对话框 → 按对话框文字判断",
                         "如果日志里列出了当时打开的窗口，检查有没有前面用例留下的窗口"], [], reason="insufficient_evidence", **extra)
         if L["root"]["type"] == "Exception" and not find_any(L["root"]["msg"], list(rules.get("business_errors") or []) + ["not found"]):
-            return out("NEEDS_HUMAN", "suspected", "GEN1", ["报错只说明“" + L["root"]["msg"][:100] + "”（" + _s(E("root")) + "），没有说明原因" + where],
-                       ["看步骤日志" + ("（" + E("step") + "）" if E("step") else "") + "最后几行和截图" + shot + "，找系统给出的提示"], [], reason="generic_error")
+            return out(TBD, "suspected", "GEN1", ["报错只说明“" + L["root"]["msg"][:100] + "”（" + _s(E("root")) + "），没有说明原因" + where],
+                       ["看步骤日志" + ("（" + E("step") + "）" if E("step") else "") + "最后几行和截图" + shot + "，找系统给出的提示；截图上的提示原文就是原因"], [], reason="generic_error")
 
     # ---------- 脚本问题 ----------
     if has_exc(exc, rules.get("invalid_selector")):
-        return out("SCRIPT_ISSUE", "confirmed", "SCR2", ["定位表达式本身写错（" + _s(E("exc")) + "）"], [], [exc])
+        return out(SCR, "confirmed", "SCR2", ["定位表达式本身写错（" + _s(E("exc")) + "）"], [], [exc])
     if has_exc(exc, rules.get("code_errors")):
         in_test = find_any(c.get("stack") or c.get("error"), rules.get("test_code_paths"))
-        return out("SCRIPT_ISSUE", "confirmed" if in_test else "suspected", "SCR3",
+        return out(SCR, "confirmed" if in_test else "suspected", "SCR3",
                    ["测试代码运行时错误 " + exc + "（" + _s(E("exc")) + "）"] + (["堆栈中出现测试代码路径“" + in_test["hit"] + "”（" + _s(E("stack")) + "）"] if in_test else []),
                    [] if in_test else ["堆栈中没有找到测试代码路径，也可能是被测系统返回了异常数据，请看堆栈确认出错位置"], [exc])
     if has_exc(exc, rules.get("locator_exceptions")):
-        return out("SCRIPT_ISSUE", "suspected", "SCR1", ["找不到元素/等待超时（" + _s(E("exc")) + "），没有弹框文字和业务报错证据"],
-                   ["看截图" + ("（" + E("shot") + "）" if E("shot") else "，当前没有截图") + "：页面正常、只是元素变了 → 脚本问题；页面空白、报错、缺少整块内容 → 改为疑似产品缺陷；页面上有弹窗 → 改为弹窗干扰"], [exc])
+        return out(SCR, "suspected", "SCR1", ["找不到元素/等待超时（" + _s(E("exc")) + "），没有弹框文字和业务报错证据"],
+                   ["看截图" + ("（" + E("shot") + "）" if E("shot") else "，当前没有截图") + "：页面正常、只是元素变了 → 脚本问题（按需求改的 → 需求变更）；页面空白、报错、缺少整块内容 → 疑似产品缺陷；页面上有弹窗 → 弹窗干扰"], [exc])
 
     # ---------- 断言 ----------
     if is_assert:
         ea = find_any(c.get("error"), rules.get("expected_actual"))
         if ea:
-            return out("PRODUCT_DEFECT", "suspected", "AST1", ["断言失败且有明确的期望值与实际值（" + _s(E("msg")) + "）"], ["对照当前需求确认期望值是否过时；过时请改为脚本问题"], [ea["hit"]])
-        return out("NEEDS_HUMAN", "suspected", "AST2", ["断言失败，但没有期望值和实际值（" + _s(E("msg")) + "）"], ["查看日志确认断言的内容"], [], reason="assertion_no_values")
+            return out(DEF, "suspected", "AST1", ["断言失败且有明确的期望值与实际值（" + _s(E("msg")) + "）"], ["对照当前需求确认期望值是否过时：过时 → 需求变更（改脚本）；没过时 → 疑似产品缺陷"], [ea["hit"]])
+        return out(TBD, "suspected", "AST2", ["断言失败，但没有期望值和实际值（" + _s(E("msg")) + "）"], ["查看日志确认断言的内容"], [], reason="assertion_no_values")
 
     if not c.get("error") and not c.get("stack"):
-        return out("NEEDS_HUMAN", "suspected", "NONE", ["没有报错信息"], ["查看原始日志或截图"], [], reason="insufficient_evidence")
-    return out("NEEDS_HUMAN", "suspected", "NONE", ["没有规则命中" + ("（异常类型 " + exc + "）" if exc else "")], ["人工判断后可在“规则配置”中补充规则"], [], reason="no_rule_matched")
+        return out(TBD, "suspected", "NONE", ["没有报错信息"], ["查看原始日志或截图"], [], reason="insufficient_evidence")
+    return out(TBD, "suspected", "NONE", ["没有规则命中" + ("（异常类型 " + exc + "）" if exc else "")], ["人工判断后可在“规则配置”中补充提示词或自定义规则"], [], reason="no_rule_matched")
 
 
-OBS_SKIP = re.compile(r"^(BIZ|SYS-CFG|SYS-CRASH|DATA-LOCK|CHK|OBS-POPN|AST)")
+# 已经有具体原因的规则，截图现象（页面正常 / 停在别处……）不再改写它
+OBS_SKIP = re.compile(r"^(BIZ|SYS-CFG|SYS-CRASH|DATA-LOCK|CHK|OBS-POPN|AST|LEX|SHOT-ENV|DSK-OPT|DSK-DTP)")
 
 
 # ======================= 自定义规则（团队自己维护，优先于内置规则） =======================
@@ -563,9 +729,9 @@ OBS_SKIP = re.compile(r"^(BIZ|SYS-CFG|SYS-CRASH|DATA-LOCK|CHK|OBS-POPN|AST)")
 #    "when": {"in": ["log", "popup", "screenshot"],   在哪些文字里找（默认 log + popup）
 #             "any": [...], "all": [...], "none": [...],   任一出现 / 全部出现 / 都不能出现（写法同其他规则，re: 开头是模糊匹配）
 #             "exceptions": [...]},                      异常类型（可选）
-#    "then": {"category": "TEST_DATA", "status": "confirmed" | "suspected", "brief": "一句话结论", "need": "下一步", "rerun": "go|fix|no"},
+#    "then": {"category": "Data-Issue", "status": "confirmed" | "suspected", "brief": "一句话结论", "need": "下一步", "rerun": "go|fix|no"},
 #    "note": "为什么加这条", "by": "维护人", "at": "日期"}
-CUSTOM_SOURCES = {"log": "日志和报错", "popup": "弹窗和系统提示（含人工抄下的截图文字）", "screenshot": "截图文字（自动识别）"}
+CUSTOM_SOURCES = {"log": "日志和报错", "popup": "弹窗和系统提示（含截图观察里的原文）", "screenshot": "截图文字（自动识别）"}
 
 
 def _custom_texts(c, use_ocr):
@@ -624,7 +790,7 @@ def custom_result(c, u, hits, srcs, from_ocr):
     ev = evidence_of(c)
     E = lambda k: ev_id(ev, k)
     th = u.get("then") or {}
-    cat = th.get("category") if th.get("category") in CATS else "NEEDS_HUMAN"
+    cat = norm_cat(th.get("category")) or TBD
     status = "suspected" if from_ocr else ("confirmed" if th.get("status") == "confirmed" else "suspected")
     name = u.get("name") or u.get("id")
     where = {"log": E("step") or E("root") or E("msg") or E("stack"), "popup": E("sys") or E("page") or E("obs"), "screenshot": E("ocr")}
@@ -635,9 +801,9 @@ def custom_result(c, u, hits, srcs, from_ocr):
     if from_ocr:
         why.append("命中的文字来自截图自动识别（" + _s(E("ocr")) + "），识别可能有误")
     need = ([th["need"]] if th.get("need") else []) + (["打开截图核对识别出的文字"] if from_ocr else [])
-    return {"cat": cat, "status": status, "rule": _s(u.get("id")), "why": why, "need": need, "hits": hits, "flags": [], "ev": ev,
+    return {"cat": cat, "status": status, "rule": _s(u.get("id")), "why": why, "need": need, "hits": hits, "flags": [], "ev": ev, "screen": "popup" in srcs and bool((c.get("obs") or {}).get("text")),
             "custom": True, "ruleName": _s(name), "customBrief": _s(th.get("brief")), "customRerun": th.get("rerun"),
-            "reason": "custom_rule" if cat == "NEEDS_HUMAN" else None, "ocr": from_ocr}
+            "reason": "custom_rule" if cat == TBD else None, "ocr": from_ocr, "groupKey": "custom:" + _s(u.get("id"))}
 
 
 def validate_custom(items) -> list[str]:
@@ -667,11 +833,42 @@ def validate_custom(items) -> list[str]:
                     errs.append(tag + "：条件“" + p + "”太短，容易误命中，至少写 3 个字")
         if any(s not in CUSTOM_SOURCES for s in w.get("in") or []):
             errs.append(tag + "：查找范围只能是 " + "、".join(CUSTOM_SOURCES))
-        if th.get("category") not in CATS:
+        if not norm_cat(th.get("category")):
             errs.append(tag + "：分类不正确")
         if th.get("rerun") and th["rerun"] not in ("go", "fix", "no"):
             errs.append(tag + "：重跑建议只能是 go / fix / no")
     return errs
+
+
+def validate_lexicon(items) -> list[str]:
+    errs, ids = [], set()
+    for i, x in enumerate(items or [], 1):
+        tag = "第 " + str(i) + " 条（" + _s(x.get("id") or "无编号") + "）"
+        t = _s(x.get("text")).strip()
+        if x.get("id"):
+            if x["id"] in ids:
+                errs.append(tag + "：编号重复")
+            ids.add(x["id"])
+        if not t:
+            errs.append(tag + "：原文不能为空")
+        elif t.startswith("re:"):
+            try:
+                re.compile(t[3:])
+            except re.error as e:
+                errs.append(tag + "：模糊匹配写法有误（" + str(e) + "）")
+        elif len(t) < 6:
+            errs.append(tag + "：原文“" + t + "”太短，容易误命中，至少写 6 个字")
+        if not norm_cat(x.get("cat")):
+            errs.append(tag + "：分类不正确")
+        if x.get("level") not in ("confirm", "suggest"):
+            errs.append(tag + "：判定只能是 confirm（直接确认）或 suggest（建议）")
+        if x.get("check") and x["check"] not in CHECK_KINDS:
+            errs.append(tag + "：人工核查只能是 " + "、".join(CHECK_KINDS))
+    return errs
+
+
+def _name_of(r):
+    return RULE_NAMES.get(r["rule"], r.get("ruleName") or r["rule"])
 
 
 def classify(c, ctx, rules, custom=None):
@@ -680,34 +877,45 @@ def classify(c, ctx, rules, custom=None):
     if not (o.get("kind") or o.get("text")) and (seen.get("kind") or seen.get("text")):
         return _classify_seen(c, ctx, rules, custom, seen)
     r = _classify(c, ctx, rules, custom)
-    # AI 看图写的截图观察：结论因它而变时一律“待复核”，要人打开截图确认
+    # AI 看图写的截图观察：
+    #   日志已能确认原因 → 以日志为准；
+    #   AI 逐字读出的提示原文命中原因级清单（环境、提示词库直接确认、锁单、干扰弹窗）→ “AI 确认”；
+    #   只是现象（页面正常、停在别处、控件灰色……）→ “建议”，一键确认。
     if o.get("by") == "AI" and (o.get("kind") or o.get("text")):
         r0 = _classify(dict(c, obs=None), ctx, rules, custom)
         if (r0["cat"], r0["rule"]) != (r["cat"], r["rule"]):
-            r.update(status="suspected", why=r["why"] + ["截图观察是 AI 看图写的（" + _s(ev_id(r["ev"], "obs")) + "）；不看截图时判断为：" + RULE_NAMES.get(r0["rule"], r0["rule"])],
-                     need=r["need"] + ["打开截图核对 AI 的描述，无误后点“确认 / 改分类”"])
+            if r0["status"] == "confirmed" and r0["cat"] != TBD:
+                r0["why"] = r0["why"] + ["AI 看图提示可能是另一种情况：" + _name_of(r) + "（" + _s(ev_id(r0["ev"], "obs")) + "）。日志证据已能确认，保持原判断；如截图与日志矛盾请人工确认"]
+                return r0
+            r["flags"] = r["flags"] + ["AI 看图"]
+            note = "截图观察是 AI 看图写的（" + _s(ev_id(r["ev"], "obs")) + "）；不看截图时判断为：" + _name_of(r0)
+            if r["status"] == "confirmed" and r.get("screen"):
+                r.update(src="ai", why=r["why"] + [note])
+            else:
+                r.update(status="suspected", why=r["why"] + [note], need=r["need"] + ["打开截图核对 AI 的描述，无误后点“确认”"])
     return r
 
 
 def _classify_seen(c, ctx, rules, custom, seen):
     """没有人工 / AI 的截图观察时，用自动看图（ta_shot）的结果当作截图观察再判一次。
-    截图证据明确（文字来自找到的弹窗本身，或锁屏 / 黑屏画面）、规则给出确认结论、且和日志不矛盾 → 直接确定；其余“待复核”。"""
+    截图证据明确（文字来自找到的弹窗本身，或锁屏 / 黑屏画面）、规则给出确认结论、且和日志不矛盾 → “截图确认”；其余“建议”。"""
     r0 = _classify(c, ctx, rules, custom)
     obs = {"kind": seen.get("kind"), "text": seen.get("text"), "by": "自动", "summary": seen.get("summary"), "sim": (seen.get("base") or {}).get("sim")}
     r1 = _classify(dict(c, obs=obs), ctx, rules, custom)
     if (r1["cat"], r1["rule"]) == (r0["cat"], r0["rule"]):
         return r0
-    id_o, was = ev_id(r1["ev"], "obs"), RULE_NAMES.get(r0["rule"], r0.get("ruleName") or r0["rule"])
-    if r0["status"] == "confirmed" and r0["cat"] != "NEEDS_HUMAN":
-        r0["why"] = r0["why"] + ["自动看图提示可能是另一种情况：" + RULE_NAMES.get(r1["rule"], r1.get("ruleName") or r1["rule"]) + "（" + _s(ev_id(r0["ev"], "see")) + "）。日志证据已能确认，保持原判断；如截图与日志矛盾请人工确认"]
+    id_o, was = ev_id(r1["ev"], "obs"), _name_of(r0)
+    if r0["status"] == "confirmed" and r0["cat"] != TBD:
+        r0["why"] = r0["why"] + ["自动看图提示可能是另一种情况：" + _name_of(r1) + "（" + _s(ev_id(r0["ev"], "see")) + "）。日志证据已能确认，保持原判断；如截图与日志矛盾请人工确认"]
         return r0
     r1["seen"], r1["flags"] = True, r1["flags"] + ["自动看图"]
     if seen.get("strong") and r1["status"] == "confirmed":
         src = "截图里找到了弹窗，文字取自弹窗本身" if seen.get("kind") == "popup" else "截图是锁屏 / 黑屏画面"
+        r1["src"] = "shot"
         r1["why"] = r1["why"] + ["依据自动看图（" + _s(id_o) + "）：" + src + "，和日志不矛盾，直接确定。只看日志时判断为：" + was]
     else:
         r1.update(status="suspected", ocr=True, why=r1["why"] + ["这个判断用到了自动看图的结果（" + _s(id_o) + "），可能有误；只看日志时判断为：" + was],
-                  need=["打开截图核对自动看图的结果；无误后点“确认 / 改分类”"] + r1["need"])
+                  need=["打开截图核对自动看图的结果；无误后点“确认”"] + r1["need"])
     return r1
 
 
@@ -718,51 +926,54 @@ def _classify(c, ctx, rules, custom=None):
         return custom_result(c, *m, False)
     r = classify_core(c, ctx, rules, False)
     o = c.get("obs") or {}
-    # 截图自动识别的文字：只在没有人工记录时使用；结论变了就降为“待复核”
+    # 截图自动识别的文字：只在没有人工记录时使用；结论变了就降为“建议”
     if c.get("ocrText") and not o.get("text"):
         m2 = custom_match(c, custom, True)
-        if m2 and not (r["status"] == "confirmed" and r["cat"] != "NEEDS_HUMAN"):
+        if m2 and not (r["status"] == "confirmed" and r["cat"] != TBD):
             return custom_result(c, *m2, True)
         r2 = classify_core(c, ctx, rules, True)
         if r2["cat"] != r["cat"] or r2["rule"] != r["rule"]:
-            id_o, was = ev_id(r2["ev"], "ocr"), RULE_NAMES.get(r["rule"], r["rule"])
-            if r["status"] == "confirmed" and r["cat"] != "NEEDS_HUMAN":
-                r["why"] = r["why"] + ["截图识别的文字提示可能是另一种情况：" + RULE_NAMES.get(r2["rule"], r2["rule"]) + "（" + _s(id_o) + "）。日志证据已能确认，保持原判断；如截图与日志矛盾请人工确认"]
+            id_o, was = ev_id(r2["ev"], "ocr"), _name_of(r)
+            if r["status"] == "confirmed" and r["cat"] != TBD:
+                r["why"] = r["why"] + ["截图识别的文字提示可能是另一种情况：" + _name_of(r2) + "（" + _s(id_o) + "）。日志证据已能确认，保持原判断；如截图与日志矛盾请人工确认"]
             else:
                 r2.update(status="suspected", ocr=True, why=r2["why"] + ["这个判断用到了截图自动识别的文字（" + _s(id_o) + "），识别可能有误；只看日志时判断为：" + was],
-                          need=["打开截图核对识别出的文字；无误后点“确认 / 改分类”"] + r2["need"])
+                          need=["打开截图核对识别出的文字；无误后点“确认”"] + r2["need"])
                 r = r2
-    if not o.get("kind") or o["kind"] == "unclear" or (r["status"] == "confirmed" and r["cat"] != "NEEDS_HUMAN") or OBS_SKIP.search(r["rule"]):
+    if not o.get("kind") or o["kind"] == "unclear" or (r["status"] == "confirmed" and r["cat"] != TBD) or OBS_SKIP.search(r["rule"]):
         return r
-    E, was = ev_id(r["ev"], "obs"), "（规则原本判断：" + RULE_NAMES.get(r["rule"], r["rule"]) + "）"
+    E, was = ev_id(r["ev"], "obs"), "（规则原本判断：" + _name_of(r) + "）"
 
     def setr(cat, status, rule, why, need, **extra):
         r.update(cat=cat, status=status, rule=rule, why=[why + "（" + _s(E) + "）" + was] + r["why"], need=need,
-                 reason=(r.get("reason") or "insufficient_evidence") if cat == "NEEDS_HUMAN" else None, checkKind=None)
+                 reason=(r.get("reason") or "insufficient_evidence") if cat == TBD else None, checkKind=None, screen=False)
         r.update(extra)
         return r
 
     T = "“" + re.sub(r"\s+", " ", o["text"])[:60] + "”" if o.get("text") else ""
     k = o["kind"]
     if o.get("by") == "自动" and k == "normal":
-        return setr("SCRIPT_ISSUE", "suspected", "SHOT-SAME", "自动对比：失败截图和这个用例的正常截图基本一致（相似度 " + str(int(round((o.get("sim") or 0) * 100))) + "%），没有弹窗、没有新出现的文字，页面看起来正常",
+        return setr(SCR, "suspected", "SHOT-SAME", "自动对比：失败截图和这个用例的正常截图基本一致（相似度 " + str(int(round((o.get("sim") or 0) * 100))) + "%），没有弹窗、没有新出现的文字，页面看起来正常",
                     ["对照截图核对脚本的定位条件（窗口标题、控件名称、序号）；如果是业务结果不对（例如金额），请改为疑似产品缺陷"])
     if o.get("by") == "自动" and k == "blank":
-        return setr("ENVIRONMENT", "suspected", "SHOT-BLANK", "自动看图：截图上页面没有显示出内容（白屏、纯色或一直在加载）", ["先重跑：重跑通过 → 环境偶发；重跑仍是空白 → 改为疑似产品缺陷，手工打开同一页面确认能否重现"])
+        return setr(ENV, "suspected", "SHOT-BLANK", "自动看图：截图上页面没有显示出内容（白屏、纯色或一直在加载）", ["先重跑：重跑通过 → 环境偶发；重跑仍是空白 → 改为疑似产品缺陷，手工打开同一页面确认能否重现"])
     if k == "normal":
-        return setr("SCRIPT_ISSUE", "confirmed", "OBS-OK", "人工看截图：页面正常，要操作的控件就在屏幕上，说明页面和环境没有问题，是脚本没有找到或没有操作到它", ["对照截图核对脚本的定位条件（窗口标题、控件名称、序号），改好后重跑验证"])
+        return setr(SCR, "confirmed", "OBS-OK", "看截图：页面正常，没有弹窗和系统报错，要操作的控件就在屏幕上，排除了环境和弹窗，是脚本没有找到或没有操作到它",
+                    ["对照截图核对脚本的定位条件（窗口标题、控件名称、序号）和取控件的逻辑，改好后重跑验证"])
     if k == "popup":
         if T:
-            return setr("NEEDS_HUMAN", "suspected", "OBS-POPU", "截图中有弹窗挡在前面，文字" + T + "不在任何弹窗清单中", ["判断这个弹窗是干扰（与被测功能无关）还是系统报错，然后在“配置 → 判断规则 → 弹窗清单”里补上，以后会自动判断"], reason="unknown_popup")
-        return setr("POPUP_INTERFERENCE", "suspected", "OBS-POP", "截图中有弹窗挡在前面", ["把弹窗上的文字写进截图观察（ta.py record），会判断它是干扰还是系统报错"])
+            return setr(TBD, "suspected", "OBS-POPU", "截图中有弹窗挡在前面，文字" + T + "不在任何清单中", ["判断这个弹窗是干扰（与被测功能无关）还是系统报错，然后在“配置 → 提示词库”里补上，以后会自动判断"], reason="unknown_popup")
+        return setr(POP, "suspected", "OBS-POP", "截图中有弹窗挡在前面", ["把弹窗上的文字写进截图观察（ta.py record），会判断它是干扰还是系统报错"])
     if k == "blank":
-        return setr("PRODUCT_DEFECT", "suspected", "OBS-BLANK", "截图中页面没有正常显示（空白、报错页或一直在加载）", ["手工打开同一页面确认能否重现：能重现 → 提缺陷；不能重现 → 重跑确认是否偶发"])
+        return setr(DEF, "suspected", "OBS-BLANK", "截图中页面没有正常显示（空白、报错页或一直在加载）", ["手工打开同一页面确认能否重现：能重现 → 提缺陷；不能重现 → 重跑确认是否偶发"])
     if k == "other":
-        return setr("NEEDS_HUMAN", "suspected", "OBS-OTHER", "截图中屏幕停在别的窗口或页面，说明上一步操作没有生效", ["先重跑；仍失败时看上一步的日志，确认那一步为什么没生效"], reason="insufficient_evidence")
+        return setr(SCR, "suspected", "OBS-OTHER", "截图中屏幕停在别的窗口或页面，目标窗口没打开：上一步操作没有生效，流程状态和脚本预期不一致",
+                    ["先重跑：通过 → 偶发；仍失败 → 看上一步为什么没生效（没点开、条件不满足、点得太早）"])
     if k == "disabled":
-        return setr("NEEDS_HUMAN", "suspected", "OBS-DIS", "截图中要操作的控件是灰色不可用的", ["按钮不可用通常是业务规则限制：数据不满足条件 → 测试数据问题；前面漏了步骤 → 脚本问题；条件都满足仍不可用 → 疑似产品缺陷"], reason="control_state")
+        return setr(SCR, "suspected", "OBS-DIS", "截图中要操作的控件是灰色不可用的，页面还没进入允许这个操作的状态：脚本在不该点的时候点了",
+                    ["检查前置步骤：有没有选中记录、切到正确页签、进入编辑模式；前置都满足仍是灰色 → 看数据（测试数据问题）或系统（疑似产品缺陷）"])
     if k == "desktop":
-        return setr("ENVIRONMENT", "confirmed", "OBS-DESK", "截图是锁屏、黑屏或远程桌面断开的画面，执行机当时没有可用的桌面", ["向环境负责人确认执行机的会话状态；恢复后重跑"])
+        return setr(ENV, "confirmed", "OBS-DESK", "截图是锁屏、黑屏或远程桌面断开的画面，执行机当时没有可用的桌面", ["向环境负责人确认执行机的会话状态；恢复后重跑"])
     return r
 
 
@@ -781,28 +992,40 @@ def rerun_plan(c):
     if c.get("rerun"):
         r2 = c.get("r2") or {}
         return {"b": "done", "why": "重跑已通过：偶发失败，不提单" if c["rerun"] == "pass" else "重跑失败，报错与第一次不同（第2次单独成一条）" if r2.get("same") is False else "重跑失败，报错与第一次相同：问题必现"}
+    ps = c.get("planSet") or {}
+    if ps.get("b") in ("go", "fix", "no", "other"):
+        return {"b": ps["b"], "why": "人工设置" + ("（" + _s(ps.get("by")) + "）" if ps.get("by") else "") + "：" + (_s(ps.get("note")) or PLAN[ps["b"]]), "manual": True}
     if a.get("custom") and a.get("customRerun") in ("go", "fix", "no") and not c.get("override"):
         return {"b": a["customRerun"], "why": "按自定义规则 " + a["rule"] + " 的设置：" + PLAN[a["customRerun"]]}
     if a.get("checkKind") and not c.get("dataCheck") and not c.get("override"):
         return {"b": "fix", "why": "先做人工核查（" + CHECK_KINDS[a["checkKind"]]["name"].split(" → ")[0] + "），不核查直接重跑结果不会变"}
     if "环境中断边界" in a["flags"]:
         return {"b": "go", "why": "紧挨环境中断的起点，很可能也受环境影响"}
-    if f == "ENVIRONMENT":
-        return {"b": "fix", "why": "先补上测试环境缺失的配置，再重跑"} if c.get("dataCheck") == "cfg_missing" else {"b": "go", "why": "环境问题与用例无关；确认环境已恢复后重跑"}
-    if f == "POPUP_INTERFERENCE":
+    if f == ENV:
+        return {"b": "go", "why": "环境问题与用例无关；确认环境已恢复后重跑"}
+    if f == DEP:
+        return {"b": "fix", "why": "先把缺的版本 / 配置 / 代码值部署到测试环境，再重跑"}
+    if f == POP:
         return {"b": "go", "why": "弹窗多为偶发，重跑可确认；反复出现就给脚本加弹窗处理"}
     if r in RERUN_GO and not c.get("override"):
         return {"b": "go", "why": RERUN_GO[r]}
-    if f == "PRODUCT_DEFECT":
+    if f == DEF:
         return {"b": "no", "why": "已判断是系统问题，直接起草 Jira，重跑不会改变结果"}
-    if f == "TEST_DATA":
+    if f == DATA:
         return {"b": "fix", "why": "先释放被占用的保单（或换一张），再重跑" if r == "DATA-LOCK" else "先补数据或换数据，再重跑"}
-    if f == "SCRIPT_ISSUE":
+    if f == SCR:
         return {"b": "fix", "why": "先修前面用例的清理步骤（失败后关闭窗口、释放保单），再重跑" if r == "CHK-LOCK1" else "脚本本身有错，直接重跑结果不会变；修好脚本后再重跑验证"}
+    if f == VC:
+        return {"b": "fix", "why": "按新需求更新脚本后再重跑"}
+    if f == NAI:
+        return {"b": "no", "why": "不是问题，不需要重跑"}
     if "有残留窗口" in a["flags"]:
         return {"b": "go", "why": "屏幕上有前面用例留下的窗口，单独重跑可排除干扰"}
     if r == "MASK1":
         return {"b": "fix", "why": "真实原因被掩盖，先看截图确认没找到的是什么，否则重跑多半同样失败"}
+    cr = CATS.get(f, {}).get("rerun")
+    if cr in ("go", "no") and f not in (TBD,):
+        return {"b": cr, "why": "按分类“" + CATS[f]["name"] + "”的默认设置：" + PLAN[cr]}
     return {"b": "fix", "why": "证据不足，先看截图和日志判断原因；能判断后再决定是否重跑"}
 
 
@@ -829,7 +1052,7 @@ def prepare(c, rules):
 
 
 def make_case(row: dict, rules: dict) -> dict:
-    """把一条原始记录（页面导入后的字段）补齐成分析用的用例，与 engine.js 的 toCases 相同。"""
+    """把一条原始记录（页面导入后的字段）补齐成分析用的用例。"""
     c = dict(row)
     for k in ("error", "stack", "exceptionRaw", "pageText", "screenshot", "start", "module", "device", "name", "result"):
         c[k] = _s(c.get(k)).strip()
@@ -843,7 +1066,7 @@ def make_case(row: dict, rules: dict) -> dict:
 
 
 def to_cases(rows, mapping, rules, run_id, start_idx=0):
-    """与 engine.js 的 toCases 相同：rows 是原始记录，mapping 是 {页面字段: 原始列名}。"""
+    """rows 是原始记录，mapping 是 {页面字段: 原始列名}。"""
     out = []
     for i, r in enumerate(rows):
         g = lambda k: _s(r.get(mapping[k])).strip() if mapping.get(k) else ""
@@ -854,7 +1077,53 @@ def to_cases(rows, mapping, rules, run_id, start_idx=0):
     return out
 
 
-def classify_all(cases, rules, custom=None):
+# ======================= 整批分析 =======================
+# 报错太笼统的规则：同一个指纹背后可能是完全不同的原因，没有截图原文时不套用历史结论
+GENERIC_RULES = {"SYS-EMPTY", "GEN1", "MASK1", "NONE", "DSK-NF", "DSK-DIS", "ENV3"}
+
+
+def screen_text(c) -> str:
+    o, s = c.get("obs") or {}, c.get("seen") or {}
+    return "\n".join(x for x in [o.get("text"), s.get("text"), ((s.get("dialog") or {}).get("text")), c.get("ocrText")] if x)
+
+
+def hist_key(c) -> str:
+    """历史记忆的键：报错指纹 + 截图原文（有的话）。"""
+    t = (c.get("obs") or {}).get("text") or (c.get("seen") or {}).get("text") or ""
+    return _s(c.get("sig")) + ("|" + signature(t, 60) if t else "")
+
+
+def _ai_level(c, ai) -> str:
+    """AI 判断带了截图 / 日志里的原文（quote），且原文确实在截图文字或日志里 → AI 确认；否则建议。"""
+    q = norm_text(ai.get("quote"))
+    if len(q) < 6 or human_only(ai["cat"]):
+        return "suggest"
+    pool = norm_text(screen_text(c) + "\n" + _s(c.get("error")) + "\n" + _s(c.get("stack")))
+    return "ai" if q in pool else "suggest"
+
+
+def level_of(c) -> str:
+    a = c["auto"]
+    if c.get("override"):
+        return "manual"
+    if c.get("histUsed"):
+        return "history"
+    if c.get("aiUsed"):
+        return c.get("aiLevel") or "suggest"
+    if CATS.get(c["final"], {}).get("pending"):
+        return "pending"
+    if a["status"] != "confirmed":
+        return "suggest"
+    if a.get("src") in ("ai", "shot"):
+        return "suggest" if human_only(c["final"]) else a["src"]
+    return "rule"
+
+
+def classify_all(cases, rules, custom=None, lex=None, hist=None):
+    """lex：提示词库（None = 默认词库）；hist：历史记忆 {键: {"cat", "by", "at", "case", "run"}}。"""
+    lex = default_lexicon() if lex is None else lex
+    lex = [dict(x, cat=norm_cat(x.get("cat")) or TBD) for x in lex]
+    hist = hist or {}
     for c in cases:
         prepare(c, rules)
     base = [c for c in cases if not c.get("parent")]
@@ -879,49 +1148,111 @@ def classify_all(cases, rules, custom=None):
         span = "在执行顺序上连续（第 " + str(lst[0]["seq"]) + "–" + str(lst[-1]["seq"]) + " 个）" if contiguous else "集中在 " + str(mins) + " 分钟内"
         for c in lst:
             mass[c["uid"]] = {"n": len(lst), "pct": pct, "span": span}
+    lex_by = {}
     for c in cases:
         if not c.get("failed"):
             continue
-        c["auto"] = classify(c, {"mass": {} if c.get("parent") else mass}, rules, custom)
-        c["sig"] = c["auto"].get("groupKey") or c["sig0"]
-        c["final"] = c["override"]["cat"] if c.get("override") else c["auto"]["cat"]
-        # AI 判断（ta.py record 写入）：只补规则没能确认的用例，结论“待复核”
-        ai, a = c.get("ai") or {}, c["auto"]
-        c["aiUsed"] = bool(not c.get("override") and ai.get("cat") in CATS and _s(ai.get("reason")).strip() and (a["status"] != "confirmed" or a["cat"] == "NEEDS_HUMAN"))
-        if c["aiUsed"]:
-            c["final"] = ai["cat"]
-            a.update(status="suspected", flags=a["flags"] + ["AI 判断"], why=["AI 判断为" + CATS[ai["cat"]]["name"] + "：" + _s(ai["reason"]) + "（规则判断：" + RULE_NAMES.get(a["rule"], a.get("ruleName") or a["rule"]) + " → " + CATS[a["cat"]]["name"] + "）"] + a["why"])
+        s = _s(c.get("system"))
+        if s not in lex_by:
+            lex_by[s] = lexicon_for(lex, s)
+        c["auto"] = classify(c, {"mass": {} if c.get("parent") else mass, "lex": lex_by[s]}, rules, custom)
+        a = c["auto"]
+        c["sig"] = a.get("groupKey") or c["sig0"]
+        ov = c.get("override") or {}
+        c["final"] = norm_cat(ov.get("cat")) or a["cat"] if ov else a["cat"]
+        c["aiUsed"] = c["histUsed"] = False
+        undecided = not ov and (a["status"] != "confirmed" or CATS.get(a["cat"], {}).get("pending"))
+        # 历史记忆：同一个报错（+ 同一段截图原文）以前人工确认过 → 直接套用
+        h = hist.get(hist_key(c)) if undecided else None
+        if h and norm_cat(h.get("cat")) and (a["rule"] not in GENERIC_RULES or "|" in hist_key(c)):
+            c["histUsed"], c["final"] = True, norm_cat(h["cat"])
+            a["flags"] = a["flags"] + ["历史确认"]
+            a["why"] = ["同一报错以前人工确认为“" + CATS[c["final"]]["name"] + "”（" + _s(h.get("by")) + " " + _s(h.get("at")) + (
+                "，用例 " + _s(h.get("case")) if h.get("case") else "") + "），直接套用（规则判断：" + _name_of(a) + "）"] + a["why"]
+        # AI 判断（ta.py record 写入）：只补规则没能确认的用例
+        ai = dict(c.get("ai") or {})
+        ai["cat"] = norm_cat(ai.get("cat"))
+        if undecided and not c["histUsed"] and ai.get("cat") and _s(ai.get("reason")).strip():
+            c["aiUsed"], c["final"], c["aiLevel"] = True, ai["cat"], _ai_level(c, ai)
+            a["flags"] = a["flags"] + ["AI 判断"]
+            a["why"] = ["AI 判断为" + CATS[ai["cat"]]["name"] + "：" + _s(ai["reason"]) + ("（依据原文“" + _s(ai.get("quote"))[:80] + "”）" if ai.get("quote") else "") +
+                        "（规则判断：" + _name_of(a) + " → " + CATS[a["cat"]]["name"] + "）"] + a["why"]
         if c.get("rerun") == "fail":
             diff = (c.get("r2") or {}).get("same") is False
-            c["auto"]["flags"].append("重跑报错不同" if diff else "重跑仍失败")
-            c["auto"]["why"].append("重跑仍失败，但报错与第一次不同：第二次的失败已作为单独一条记录分析" if diff else "重跑仍失败，报错与第一次相同：问题必现")
+            a["flags"].append("重跑报错不同" if diff else "重跑仍失败")
+            a["why"].append("重跑仍失败，但报错与第一次不同：第二次的失败已作为单独一条记录分析" if diff else "重跑仍失败，报错与第一次相同：问题必现")
         if c.get("rerun") == "pass":
-            c["auto"]["flags"].append("重跑通过")
-            c["auto"]["why"].append("重跑通过（" + _s(ev_id(c["auto"]["ev"], "rerun")) + "）：这次失败不是必现，属于偶发；分类仍按第一次失败的原因，便于统计哪类问题经常偶发")
+            a["flags"].append("重跑通过")
+            a["why"].append("重跑通过（" + _s(ev_id(a["ev"], "rerun")) + "）：这次失败不是必现，属于偶发")
+            if not ov and CATS.get(c["final"], {}).get("pending"):
+                c["final"] = NAI
+                a["why"].append("原因没查清、重跑又通过了 → 建议归为“不是问题”；能确认原因的请改分类")
         if c.get("parent"):
-            c["auto"]["flags"].append("重跑第2次")
+            a["flags"].append("重跑第2次")
     cross_case(base, rules)
     for c in cases:
         if c.get("failed"):
             a = c["auto"]
-            c["auto"]["brief"] = brief(c) + (("（依据自动看图" + ("，待确认）" if a.get("ocr") else "）")) if a.get("seen") else "（依据截图识别的文字，待确认）" if a.get("ocr") else "") * (not c.get("override") and not c.get("aiUsed"))
+            a["brief"] = brief(c) + (("（依据自动看图" + ("，待确认）" if a.get("ocr") else "）")) if a.get("seen") else "（依据截图识别的文字，待确认）" if a.get("ocr") else "") * (not c.get("override") and not c.get("aiUsed"))
+            c["level"] = level_of(c)
+            c["short"] = short_of(c)
+            c["reviewed"] = bool((c.get("review") or {}).get("by") or (c.get("review") or {}).get("at"))
+            c["queue"] = c["level"] in QUEUE_LEVELS and not c["reviewed"]
+            c["grp"] = c["final"] + "|" + _s(c.get("sig"))
             c["plan"] = rerun_plan(c)
     return cases
 
 
 RULE_NAMES = {
-    "ENV1": "浏览器/设备无法启动", "ENV2": "连接或服务故障", "ENV-DESK": "执行机桌面不可用", "ENV3": "大面积相同报错",
-    "SYS-EMPTY": "弹窗文字未读到", "DATA-LOCK": "数据被占用", "CHK-LOCK1": "数据被前面用例占用",
+    "ENV1": "浏览器/设备无法启动", "ENV2": "连接或服务故障", "ENV-DESK": "执行机桌面不可用", "ENV3": "大面积相同报错", "SHOT-ENV": "截图：环境不可用",
+    "SYS-EMPTY": "弹窗文字未读到", "DATA-LOCK": "数据被占用", "CHK-LOCK1": "数据被前面用例占用", "LEX": "提示词库",
     "SYS-CFG": "系统缺少配置", "CHK-CFG": "配置已核查", "SYS-CRASH": "被测程序崩溃",
     "POP1": "干扰对话框", "POP1-未知": "未知对话框", "BIZ1": "业务报错·数据有问题", "BIZ2": "业务报错·数据正常", "BIZ3": "业务报错·待核查数据",
     "POP2": "干扰弹框", "POP3": "点击被弹框遮挡", "POP3-弱": "点击被遮挡",
-    "MASK1": "掩盖型报错", "DSK-AMB": "匹配到多个控件", "DSK-OPT": "下拉框无此选项", "DSK-DTP": "日期设置失败", "CHK-DTP": "日期已核查",
+    "MASK1": "掩盖型报错", "DSK-AMB": "匹配到多个控件", "DSK-OPT": "下拉框无此选项", "CHK-OPT": "选项已核对", "DSK-DTP": "日期设置失败", "CHK-DTP": "日期已核查",
     "DSK-DIS": "控件不可用", "DSK-VIS": "控件不可见", "DSK-NF": "找不到窗口或控件", "GEN1": "笼统报错",
     "SCR1": "找不到元素或超时", "SCR2": "定位写法错误", "SCR3": "测试代码错误", "AST1": "断言值不一致", "AST2": "断言失败无数值", "NONE": "无规则命中",
     "OBS-OK": "截图：页面正常", "OBS-POP": "截图：有弹窗", "OBS-POPN": "截图：干扰弹窗", "OBS-POPU": "截图：未知弹窗", "OBS-BLANK": "截图：页面异常",
     "OBS-OTHER": "截图：停在别处", "OBS-DIS": "截图：控件灰色", "OBS-DESK": "截图：桌面不可用",
     "SHOT-SAME": "自动看图：和正常截图一致", "SHOT-BLANK": "自动看图：页面没显示",
 }
+# 表格里“判定依据”一栏：一眼能看懂的短语，细节在证据里
+RULE_SHORT = {
+    "ENV1": "浏览器/设备起不来", "ENV2": "后台连接中断", "ENV-DESK": "执行机桌面断开", "ENV3": "大面积同一报错",
+    "SYS-EMPTY": "弹窗文字没读到", "DATA-LOCK": "保单被占用", "CHK-LOCK1": "被前面用例占用", "SYS-CFG": "缺少配置", "CHK-CFG": "配置已核查", "SYS-CRASH": "程序崩溃",
+    "POP1": "干扰对话框", "POP1-未知": "未知对话框", "BIZ1": "业务报错·数据有误", "BIZ2": "业务报错·数据正常", "BIZ3": "业务报错·待核查",
+    "POP2": "干扰弹框", "POP3": "点击被弹框挡住", "POP3-弱": "点击被遮挡", "MASK1": "掩盖型报错", "DSK-AMB": "定位到多个控件", "DSK-OPT": "下拉框无此选项",
+    "CHK-OPT": "选项已核对", "DSK-DTP": "日期设置失败", "CHK-DTP": "日期已核查", "DSK-DIS": "控件灰色不可用", "DSK-VIS": "控件不可见", "DSK-NF": "找不到目标窗口",
+    "GEN1": "笼统报错", "SCR1": "找不到元素 / 超时", "SCR2": "定位写错", "SCR3": "测试代码错误", "AST1": "断言值不一致", "AST2": "断言失败无数值", "NONE": "无规则命中",
+    "OBS-OK": "截图：页面正常", "OBS-POP": "截图：有弹窗", "OBS-POPN": "截图：干扰弹窗", "OBS-POPU": "截图：未知弹窗", "OBS-BLANK": "截图：页面异常",
+    "OBS-OTHER": "截图：停在别处", "OBS-DIS": "截图：控件灰色", "OBS-DESK": "截图：桌面不可用", "SHOT-SAME": "截图和正常时一致", "SHOT-BLANK": "截图：白屏",
+}
+
+
+def _clip(s, n):
+    s = re.sub(r"\s+", " ", _s(s)).strip()
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def short_of(c) -> str:
+    a = c["auto"]
+    if c.get("override"):
+        return "人工：" + _clip(c["override"].get("reason"), 16)
+    if c.get("aiUsed"):
+        return "AI：" + _clip((c.get("ai") or {}).get("short") or (c.get("ai") or {}).get("reason"), 16)
+    if a["rule"] == "SHOT-ENV":
+        s = "截图：" + ("桌面断开" if a.get("groupKey") == "env:desktop" else "数据库不可用" if re.search(r"database", _s(a["hits"][:1]), re.I) else "后台连接中断")
+    elif a["rule"] == "LEX":
+        s = ("截图：" if a.get("screen") else "") + (a.get("lexShort") or _clip(a["hits"][0] if a["hits"] else "提示词库", 16))
+    elif a.get("custom"):
+        s = _clip(a.get("customBrief") or a.get("ruleName"), 18)
+    else:
+        s = ("截图：" if a.get("screen") and a["rule"] in ("DATA-LOCK", "SYS-CFG", "SYS-CRASH", "CHK-CFG") else "") + RULE_SHORT.get(a["rule"], _clip(a["why"][0] if a["why"] else a["rule"], 16))
+    if c.get("histUsed"):
+        s = "历史：" + s
+    if "环境中断边界" in a["flags"]:
+        s += " · 环境中断边界"
+    return s
 
 
 def rule_name(c):
@@ -949,16 +1280,19 @@ def brief(c):
     fn = L["rootAt"]["func"] if L.get("rootAt") else ""
     ew = L.get("expectWin") or ""
     obs_text = (c.get("obs") or {}).get("text")
-    custom_b = (a.get("customBrief") or "自定义规则“" + _s(a.get("ruleName")) + "”命中" + _q(hit) + " → " + CATS[a["cat"]]["name"]) if a.get("custom") else ""
+    nm = lambda k: CATS.get(k, {}).get("name", k)
+    custom_b = (a.get("customBrief") or "自定义规则“" + _s(a.get("ruleName")) + "”命中" + _q(hit) + " → " + nm(a["cat"])) if a.get("custom") else ""
     B = {
         "ENV1": lambda: "异常 " + _s(c.get("exception")) + " 表示浏览器/设备会话无法创建 → 执行环境问题",
         "ENV-DESK": lambda: "报错" + _q(hit) + "：执行机没有可交互的桌面，无法操作鼠标键盘 → 环境问题，与用例本身无关",
         "ENV2": lambda: "报错" + _q(hit) + "属于连接或服务故障 → 环境问题",
+        "SHOT-ENV": lambda: "截图上的系统提示" + _q(hit) + "：后台 / 数据库 / 桌面不可用 → 环境问题，日志里的报错只是后果",
         "ENV3": lambda: "同一报错在本次多个用例连续出现 → 疑似环境问题，待确认",
         "SYS-EMPTY": lambda: "提交后出现弹窗，但脚本没读到文字 → 原因未知，需看截图",
+        "LEX": lambda: ("截图" if a.get("screen") else "系统") + "提示" + _q(hit) + " → " + nm(a["cat"]) + ("：" + _s(a.get("lexShort")) if a.get("lexShort") else ""),
         "DATA-LOCK": lambda: "系统提示" + _q(hit) + "：保单正被其他会话占用 → 测试数据问题",
         "CHK-LOCK1": lambda: "保单被本批次前面失败的用例占用（未释放）→ 前面用例的清理步骤有问题",
-        "SYS-CFG": lambda: "系统提示" + _q(hit) + "：缺少系统配置 → 需确认配置是否应该存在",
+        "SYS-CFG": lambda: "系统提示" + _q(hit) + "：缺少系统配置 → 疑似没部署到位，需核查",
         "CHK-CFG": lambda: "系统提示" + _q(hit) + "，核查结果：" + DATA_CHECK.get(c.get("dataCheck"), ""),
         "SYS-CRASH": lambda: "被测程序弹出未处理异常 → 疑似产品缺陷",
         "POP1": lambda: "对话框" + _q(hit) + "在干扰清单中 → 弹窗干扰",
@@ -969,13 +1303,14 @@ def brief(c):
         "POP2": lambda: "页面有干扰弹框" + _q(hit) + "挡住操作 → 弹窗干扰",
         "POP3": lambda: "点击被带弹框特征的元素挡住 → 疑似弹框遮挡，需看截图",
         "POP3-弱": lambda: "点击被其他元素挡住 → 需看截图确认遮挡物",
-        "MASK1": lambda: "报错" + _q(m) + "是因为前一步没找到控件或数据（返回了空值）→ 真实原因被掩盖，需查 " + (fn or "报错所在函数"),
+        "MASK1": lambda: "报错" + _q(m) + "是因为前一步没找到控件或数据（返回了空值）→ 真实原因被掩盖，需看截图、查 " + (fn or "报错所在函数"),
         "DSK-AMB": lambda: "定位条件同时匹配到多个控件 → 脚本定位需要加限定",
-        "DSK-OPT": lambda: "下拉框里没有" + _q(hit) + " → 疑似选项名称变了",
+        "DSK-OPT": lambda: "下拉框里没有" + _q(hit) + " → 脚本写的选项和界面不一致，需核对实际选项",
+        "CHK-OPT": lambda: "下拉框里没有" + _q(hit) + "，核对结果：" + DATA_CHECK.get(c.get("dataCheck"), ""),
         "DSK-DTP": lambda: "日期控件设置失败 → 需核查日期值是否超出允许范围",
         "CHK-DTP": lambda: "日期控件设置失败，核查结果：" + DATA_CHECK.get(c.get("dataCheck"), ""),
         "DSK-DIS": lambda: "要操作的控件是灰色不可用 → 需看截图确认原因",
-        "DSK-VIS": lambda: "控件存在但不可见 → 疑似页签或区域没切换过去",
+        "DSK-VIS": lambda: "控件存在但不可见 → 疑似页签或区域没切换过去，需看截图有没有报错框",
         "DSK-NF": lambda: "找不到" + ("窗口" + _q(ew) if ew else "窗口或控件") + " → 需看截图确认当时的屏幕",
         "GEN1": lambda: "只有笼统报错" + _q(m) + " → 需看步骤日志和截图",
         "SCR1": lambda: "找不到元素或等待超时，没有弹框和业务报错 → 疑似定位失效，需看截图",
@@ -983,14 +1318,14 @@ def brief(c):
         "SCR3": lambda: "测试代码运行错误 " + _s(c.get("exception")) + " → 脚本问题",
         "AST1": lambda: "断言期望值与实际值不同 → 疑似产品缺陷，需确认期望值没有过时",
         "AST2": lambda: "断言失败但没有期望值和实际值 → 需看日志",
-        "NONE": lambda: "没有规则能解释这个报错 → 需人工判断",
-        "OBS-OK": lambda: "人工看截图：页面正常、控件在屏幕上 → 脚本没找到它，定位需要修改",
+        "NONE": lambda: "没有规则能解释这个报错 → 待判断",
+        "OBS-OK": lambda: "截图：页面正常、没有弹窗和报错 → 脚本没找到 / 没操作到控件，定位或取控件逻辑需要修改",
         "OBS-POP": lambda: "截图中有弹窗挡在前面 → 弹窗干扰（文字待补充）",
         "OBS-POPN": lambda: "截图中的弹窗" + _q(hit) + "在干扰清单中 → 弹窗干扰",
         "OBS-POPU": lambda: "截图中有弹窗" + _q(obs_text) + "，不在任何清单中 → 需判断是干扰还是系统报错",
         "OBS-BLANK": lambda: "截图中页面没有正常显示 → 疑似产品问题，需确认能否重现",
-        "OBS-OTHER": lambda: "截图中停在别的窗口/页面，上一步没生效 → 先重跑确认",
-        "OBS-DIS": lambda: "截图中控件是灰色不可用 → 需判断是数据、步骤还是系统问题",
+        "OBS-OTHER": lambda: "截图中停在别的窗口/页面，目标窗口没打开 → 上一步没生效，先重跑确认",
+        "OBS-DIS": lambda: "截图中控件是灰色不可用 → 脚本点得太早或漏了前置步骤",
         "OBS-DESK": lambda: "截图是锁屏/黑屏/断开画面 → 执行机桌面不可用，环境问题",
         "SHOT-SAME": lambda: "截图和这个用例的正常截图基本一致，没有弹窗 → 页面正常，疑似脚本没找到控件",
         "SHOT-BLANK": lambda: "截图上页面没有显示出内容 → 疑似环境偶发，先重跑",
@@ -1018,7 +1353,7 @@ def cross_case(cases, rules):
         runs.setdefault(c.get("run"), []).append(c)
     for lst in runs.values():
         lst.sort(key=lambda x: x["seq"])
-        is_env = lambda c: c.get("failed") and c.get("auto") and c["auto"]["cat"] == "ENVIRONMENT" and c["auto"]["status"] == "confirmed"
+        is_env = lambda c: c.get("failed") and c.get("auto") and c["auto"]["cat"] == ENV and c["auto"]["status"] == "confirmed"
         k = len(lst)
         while k > 0 and is_env(lst[k - 1]):
             k -= 1
@@ -1027,22 +1362,23 @@ def cross_case(cases, rules):
             start_c = lst[k]
             for c in lst[k:]:
                 c["auto"]["why"].append("从第 " + str(start_c["seq"]) + " 个用例（" + _s(start_c["id"]) + "）起，后面连续 " + str(tail_n) + " 个用例都因环境原因失败，直到运行结束：环境在这之前中断后没有恢复")
+                c["auto"]["cliff"] = start_c["seq"]
             prev = lst[k - 1] if k > 0 else None
             if prev and prev.get("failed") and prev.get("auto"):
                 prev["auto"]["flags"].append("环境中断边界")
                 prev["auto"]["need"].insert(0, "这个用例紧挨着环境中断的起点（第 " + str(start_c["seq"]) + " 个用例起全部因环境失败），它的失败可能也受环境影响：先重跑，再判断")
-                if prev["auto"]["cat"] != "ENVIRONMENT" and not prev["auto"].get("reason"):
+                if prev["auto"]["cat"] != ENV and not prev["auto"].get("reason"):
                     prev["auto"]["reason"] = "env_boundary"
         for c in [x for x in lst if x.get("failed") and x.get("auto")]:
             L = c.get("L")
             if L and L["shotFailed"]:
                 c["auto"]["flags"].append("失败时截图失败")
                 c["auto"]["need"].append("失败处理时截图失败（screen grab failed），这说明当时桌面已不可用；报告里如果显示了截图，那不是这个用例失败时的画面")
-            if c["auto"]["cat"] == "ENVIRONMENT" and c["auto"]["hits"] and c["auto"]["hits"][0]:
+            if c["auto"]["cat"] == ENV and c["auto"]["hits"] and c["auto"]["hits"][0]:
                 seen = [x for x in lst if not x.get("failed") and find_any(_s(x.get("error")) + "\n" + _s(x.get("stack")), [c["auto"]["hits"][0]])]
                 if seen:
                     c["auto"]["why"].append("同样的报错也出现在本次通过的用例日志中：" + "、".join(_s(x["id"]) for x in seen[:5]) + "（那些用例没有因此失败），说明这段时间环境本身不稳定")
-            if L and L["screen"] and c["auto"]["cat"] != "ENVIRONMENT":
+            if L and L["screen"] and c["auto"]["cat"] != ENV:
                 ok_same = [x for x in lst if not x.get("failed") and x.get("L") and x["L"]["screen"] == L["screen"]]
                 if ok_same:
                     c["auto"]["need"].append("同一功能“" + L["screen"] + "”在本次运行中有通过的用例（" + "、".join(_s(x["id"]) for x in ok_same[:5]) + "），对比两者的测试数据和参数，差异处就是重点怀疑对象")
@@ -1058,8 +1394,8 @@ def cross_case(cases, rules):
 
 
 # ======================= 截图文字识别结果（识别截图.bat 生成的 .ocr.json） =======================
-# 与页面 engine.js 的 ocrLines / ocrText 相同：英文识别结果为主，中文结果只补充含中文的行
-CJK = re.compile(r"[㐀-鿿豈-﫿]")
+# 英文识别结果为主，中文结果只补充含中文的行
+CJK = re.compile(r"[㐀-鿿豈-﫿]")
 
 
 def ocr_lines(o):
@@ -1083,21 +1419,127 @@ def ocr_text(ocrs) -> str:
 
 
 def result_of(c) -> dict:
-    """一个失败用例的判断结果（写进文件用；与页面“导出工作文件”里的 result 字段相同）。"""
+    """一个失败用例的判断结果（写进文件、给 AI 读）。"""
     a = c["auto"]
-    return {"category": c["final"], "auto_category": a["cat"], "status": a["status"], "rule_id": a["rule"], "rule_name": rule_name(c),
-            "brief": a.get("brief", ""), "why": a["why"], "need": a["need"], "flags": a["flags"], "reason_code": a.get("reason"),
-            "check_kind": a.get("checkKind"), "phase": a.get("phase"), "from_ocr": bool(a.get("ocr")), "ai_used": bool(c.get("aiUsed")),
+    return {"category": c["final"], "category_name": CATS[c["final"]]["name"], "auto_category": a["cat"], "status": a["status"], "level": c.get("level"),
+            "level_name": LEVELS.get(c.get("level"), ""), "reviewed": bool(c.get("reviewed")), "in_queue": bool(c.get("queue")),
+            "rule_id": a["rule"], "rule_name": rule_name(c), "short": c.get("short", ""), "brief": a.get("brief", ""), "why": a["why"], "need": a["need"], "flags": a["flags"],
+            "tags": c.get("tags") or [], "reason_code": a.get("reason"), "check_kind": a.get("checkKind"), "phase": a.get("phase"), "from_ocr": bool(a.get("ocr")),
+            "ai_used": bool(c.get("aiUsed")), "history_used": bool(c.get("histUsed")),
             "evidence": [{k: e[k] for k in ("id", "kind", "label", "text")} for e in a["ev"]],
-            "rerun_plan": {"advice": c["plan"]["b"], "reason": c["plan"]["why"]}, "signature": c.get("sig")}
+            "rerun_plan": {"advice": c["plan"]["b"], "reason": c["plan"]["why"]}, "signature": c.get("sig"), "group": c.get("grp")}
+
+
+# ======================= 归组：同一分类下报错相同的用例 =======================
+def groups_of(cases) -> list[dict]:
+    """[{key, cat, cases, rep, n}]：同一分类、同一报错指纹的用例归成一组，按分类顺序、条数从多到少。"""
+    g = {}
+    for c in cases:
+        if c.get("failed"):
+            g.setdefault(c.get("grp") or (c["final"] + "|" + _s(c.get("sig"))), []).append(c)
+    out = []
+    for k, cs in g.items():
+        cs.sort(key=lambda x: (x["seq"], 1 if x.get("parent") else 0))
+        out.append({"key": k, "cat": cs[0]["final"], "cases": cs, "rep": cs[0], "n": len(cs)})
+    order = {k: i for i, k in enumerate(CAT_ORDER)}
+    out.sort(key=lambda x: (order.get(x["cat"], 99), -x["n"], x["rep"]["seq"]))
+    return out
+
+
+# ======================= 跨批次：新出现 / 持续失败 / 不稳定 =======================
+def cross_run(cases, run_meta, known=None):
+    """run_meta：{批次: {"idx": 导入顺序, "system": 系统}}；known：{指纹: Jira 单号}（已提交的单）。
+    给失败用例写入 c["tags"]（new / persist / flaky / known）和 c["histRuns"]（最近几批的结果）。"""
+    known = known or {}
+    line = {}
+    for c in cases:
+        if c.get("parent") or c.get("run") not in run_meta:
+            continue
+        m = run_meta[c["run"]]
+        line.setdefault((_s(m.get("system")), _s(c.get("id"))), []).append(c)
+    for lst in line.values():
+        lst.sort(key=lambda x: run_meta[x["run"]]["idx"])
+        for i, c in enumerate(lst):
+            if not c.get("failed"):
+                continue
+            tags, before = [], lst[:i]
+            res = lambda x: "pass" if not x.get("failed") or x.get("rerun") == "pass" else "fail"
+            c["histRuns"] = [{"run": x["run"], "r": res(x), "sig": x.get("sig")} for x in before[-5:]] + [{"run": c["run"], "r": "fail", "sig": c.get("sig")}]
+            if before:
+                p = before[-1]
+                if res(p) == "pass":
+                    tags.append("new")
+                elif p.get("sig") and p.get("sig") == c.get("sig"):
+                    n = 1
+                    for x in reversed(before):
+                        if res(x) == "fail" and x.get("sig") == c.get("sig"):
+                            n += 1
+                        else:
+                            break
+                    c["persistN"] = n
+                    tags.append("persist")
+                seq = [res(x) for x in before[-5:]] + ["fail"]
+                flips = sum(1 for a, b in zip(seq, seq[1:]) if a != b)
+                if flips >= 2:
+                    tags.append("flaky")
+            if c.get("sig") in known:
+                tags.append("known")
+                c["knownKey"] = known[c["sig"]]
+            c["tags"] = tags
+    return cases
+
+
+# ======================= 批次洞察：一句话结论 + 几条发现 =======================
+def insights(run, cs, prev=None) -> dict:
+    """run：批次信息；cs：这个批次的全部用例（已分析）；prev：同一系统上一批的用例（可为空）。"""
+    f = [c for c in cs if c.get("failed") and not c.get("parent")]
+    total = run.get("total") or len([c for c in cs if not c.get("parent")])
+    if not f:
+        return {"headline": "共执行 " + str(total) + " 条，全部通过。", "items": []}
+    gs = groups_of(f)
+    auto = [c for c in f if not c.get("queue")]
+    queue = [c for c in f if c.get("queue")]
+    cliff = next((c["auto"].get("cliff") for c in f if c["auto"].get("cliff")), None)
+    cliff_n = len([c for c in f if c["auto"].get("cliff")])
+    head = "共执行 " + str(total) + " 条，失败 " + str(len(f)) + " 条，归为 " + str(len(gs)) + " 个原因"
+    if cliff:
+        head += "；其中 " + str(cliff_n) + " 条是同一次环境中断（从第 " + str(cliff) + " 条起直到结束）"
+    head += "。助手已确认 " + str(len(auto)) + " 条（" + str(js_round(len(auto) * 100 / len(f))) + "%），" + ("需要你看 " + str(len(queue)) + " 条。" if queue else "不需要人工再看。")
+    items = []
+    top = gs[0]
+    items.append({"k": "top", "t": "最大的问题：" + CATS[top["cat"]]["name"] + " · " + top["rep"].get("short", "") + "，" + str(top["n"]) + " 条（No." + seq_ranges(c["seq"] for c in top["cases"]) + "）"})
+    by_cat = {}
+    for c in f:
+        by_cat[c["final"]] = by_cat.get(c["final"], 0) + 1
+    defects = by_cat.get(DEF, 0) + by_cat.get(DEP, 0)
+    if defects:
+        items.append({"k": "dev", "t": "需要开发 / 部署处理 " + str(defects) + " 条：" + "、".join(CATS[k]["name"] + " " + str(by_cat[k]) for k in (DEF, DEP) if by_cat.get(k))})
+    newc = [c for c in f if "new" in (c.get("tags") or [])]
+    per = [c for c in f if "persist" in (c.get("tags") or [])]
+    flk = [c for c in f if "flaky" in (c.get("tags") or [])]
+    if newc:
+        items.append({"k": "new", "t": "新出现 " + str(len(newc)) + " 条（上一批还通过）：No." + seq_ranges(c["seq"] for c in newc) + "，优先看"})
+    if per:
+        items.append({"k": "persist", "t": "持续失败 " + str(len(per)) + " 条（连续多批同样的报错），可能已经有单：No." + seq_ranges(c["seq"] for c in per)})
+    if flk:
+        items.append({"k": "flaky", "t": "不稳定 " + str(len(flk)) + " 条（最近几批时过时不过），先重跑，别急着提单"})
+    if prev is not None:
+        pf = [c for c in prev if c.get("failed") and not c.get("parent")]
+        d = len(f) - len(pf)
+        items.append({"k": "prev", "t": "和上一批比：失败 " + ("多了 " + str(d) if d > 0 else "少了 " + str(-d) if d < 0 else "持平") + "（上一批 " + str(len(pf)) + " 条）"})
+    go = [c for c in f if (c.get("plan") or {}).get("b") == "go"]
+    if go:
+        items.append({"k": "rerun", "t": "建议立即重跑 " + str(len(go)) + " 条（环境、弹窗、偶发类）"})
+    return {"headline": head, "items": items[:6]}
 
 
 # ======================= 纠错样本（config/corrections.json） =======================
 # 人工改判过的用例存成样本：{"id": "C001", "expect": {"category": ..., "rule": 可选}, "reason": 为什么, "by", "at",
-#                          "from": {"run", "case_id"}, "case": {error, stack, exceptionRaw, pageText, name, obs, ocrText, dataCheck, ...}}
+#                          "from": {"run", "case_id"}, "case": {error, stack, exceptionRaw, pageText, name, obs, ocrText, dataCheck, ...},
+#                          "suggest": 候选规则（提示词库词条或自定义规则，维护人一键采纳）}
 # 每次改规则后把全部样本重新分析一遍：没通过的样本说明规则还判不对，改规则之后原来通过、现在不通过的，说明改坏了。
 SAMPLE_FIELDS = ("id", "name", "result", "error", "stack", "exceptionRaw", "pageText", "screenshot", "module", "device",
-                 "start", "obs", "ocrText", "dataCheck", "dataNote")
+                 "start", "obs", "ocrText", "dataCheck", "dataNote", "system")
 
 
 def sample_of(c) -> dict:
@@ -1105,15 +1547,37 @@ def sample_of(c) -> dict:
     return {k: c[k] for k in SAMPLE_FIELDS if c.get(k) not in (None, "")}
 
 
-def test_corrections(items, rules, custom=None) -> list[dict]:
+def suggest_rule(c, cat) -> dict | None:
+    """人工改判后，给出一条能让规则以后判对的候选：有截图 / 弹窗原文 → 提示词库词条；否则 → 自定义规则（报错原文）。"""
+    L = c.get("L") or {}
+    o = c.get("obs") or {}
+    scr = _s(o.get("text") or (c.get("seen") or {}).get("text")).strip()
+    sysm = next((x for x in L.get("sysMsgs") or [] if x), "") or _s(c.get("pageText"))
+    t = scr or sysm
+    if t:
+        t = re.sub(r"\s+", " ", t).strip()
+        t = re.sub(r"^(Validation Error|Error Message|Warning)\s*[:：-]\s*", "", t, flags=re.I)[:80].strip()
+        if len(t) >= 6:
+            return {"type": "lexicon", "item": {"text": t, "cat": cat, "level": "suggest" if human_only(cat) else "confirm", "system": _s(c.get("system")),
+                                                "short": _clip(t, 14), "note": "人工改判时加入（用例 " + _s(c.get("id")) + "）"}}
+    m = _s((L.get("root") or {}).get("msg") or c.get("error")).split("\n")[0]
+    m = re.sub(r"\d{3,}", "", m).strip()[:80]
+    if len(m) >= 8:
+        return {"type": "custom", "item": {"name": _clip(m, 30), "when": {"in": ["log", "popup"], "any": [m]}, "then": {"category": cat, "status": "suspected"},
+                                           "note": "人工改判时加入（用例 " + _s(c.get("id")) + "）"}}
+    return None
+
+
+def test_corrections(items, rules, custom=None, lex=None) -> list[dict]:
     """逐条单独分析纠错样本（不含整批规律，例如“环境中断后一直没恢复”）。"""
     out = []
     for it in items or []:
         sid = _s(it.get("id"))
         c = make_case(dict(it.get("case") or {}, uid="sample#" + sid, run="sample:" + sid, seq=1, failed=True), rules)
-        classify_all([c], rules, custom)
-        exp = it.get("expect") or {}
+        classify_all([c], rules, custom, lex)
+        exp = dict(it.get("expect") or {})
+        exp["category"] = norm_cat(exp.get("category")) or exp.get("category")
         ok = c["final"] == exp.get("category") and (not exp.get("rule") or c["auto"]["rule"] == exp["rule"])
         out.append({"id": sid, "ok": ok, "expect": exp,
-                    "got": {"category": c["final"], "rule": c["auto"]["rule"], "rule_name": rule_name(c), "status": c["auto"]["status"], "brief": c["auto"]["brief"]}})
+                    "got": {"category": c["final"], "rule": c["auto"]["rule"], "rule_name": rule_name(c), "status": c["auto"]["status"], "level": c["level"], "brief": c["auto"]["brief"]}})
     return out

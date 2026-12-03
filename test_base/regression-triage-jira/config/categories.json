@@ -1,0 +1,36 @@
+{
+  "tool": "ta-categories",
+  "v": 1,
+  "_说明": "失败分类（团队共用，可扩充）。code 同时是 ROTQA Jira 的 Root Cause 值；改名称、颜色、判别标准不用改代码。新增一类：照着下面的格式加一项，再在 rules.json 的提示词库或自定义规则里写上会判成它的条件。顺序就是页面上的显示顺序。",
+  "systems": ["NBS", "LAS", "Smart", "Claims"],
+  "platform": "TAP",
+  "items": [
+    {"code": "Environment", "name": "环境问题", "en": "Environment issue", "group": "系统问题", "color": "#6a5ae0", "owner": "测试", "rerun": "go", "jira": false, "todo": "联系环境负责人恢复执行机 / 数据库，恢复后重跑",
+     "criteria": "执行环境本身不可用，和被测功能无关", "evidence": "桌面断开、no active desktop、transport-level、数据库不可用、服务没响应、连续多个用例同一报错直到结束"},
+    {"code": "Deployment", "name": "部署问题", "en": "Deployment issue", "group": "系统问题", "color": "#0e9fb5", "owner": "部署", "rerun": "fix", "jira": true, "todo": "请部署负责人补齐配置 / 代码值，部署后重跑",
+     "criteria": "环境可用，但版本、配置、参数、代码值没有部署到位", "evidence": "Requested value 'xxx' was not found（枚举 / 代码值缺失）、Cannot get xxx Config、新功能不存在、版本号不对"},
+    {"code": "Popup_Interference", "name": "弹窗干扰", "en": "Popup interference", "group": "自动化问题", "color": "#f0883e", "owner": "测试", "rerun": "go", "jira": false, "todo": "脚本里补上这个弹窗的处理，重跑确认",
+     "criteria": "流程里出现了脚本没有处理的弹窗，挡住了后面的操作", "evidence": "截图里有弹窗（Warning、Assignment Policy、系统公告、残留窗口），日志是掩盖型报错或找不到控件"},
+    {"code": "Automation_script", "name": "脚本问题", "en": "Automation script issue", "group": "自动化问题", "color": "#3b82f6", "owner": "测试", "rerun": "fix", "jira": false, "todo": "修脚本（定位、等待、步骤），修好后重跑",
+     "criteria": "脚本本身不对：定位、等待时机、流程步骤、预期值写错", "evidence": "ElementAmbiguousError、控件灰色时就去点、截图干净但步骤没走到、下拉框选项写错"},
+    {"code": "Data-Issue", "name": "测试数据问题", "en": "Test data issue", "group": "自动化问题", "color": "#22a06b", "owner": "测试", "rerun": "fix", "jira": false, "todo": "换数据或释放占用后重跑",
+     "criteria": "测试数据不满足用例前提", "evidence": "保单被别人占用（Contract is currently used by other user）、数据已被消耗、日期或格式不符（mm/dd/yyyy）、数据不存在"},
+    {"code": "Valid_Change", "name": "需求变更", "en": "Valid change", "group": "不算缺陷", "color": "#8b5cf6", "owner": "测试", "rerun": "fix", "jira": false, "humanOnly": true, "todo": "对照需求确认后按新需求改脚本",
+     "criteria": "产品按需求改了，脚本还按旧的写；要人确认改动在需求范围内", "evidence": "选项改名（'Reversal' is not in list）、字段或界面调整、流程变化"},
+    {"code": "PreventProdIncident", "name": "疑似产品缺陷", "en": "Prevent production incident", "group": "产品缺陷", "color": "#e5484d", "owner": "开发", "rerun": "no", "jira": true, "humanOnly": true, "todo": "确认后起草 Jira，附截图和两次执行情况",
+     "criteria": "被测系统的行为确实错了，自动化提前拦住了线上问题", "evidence": "业务结果和预期不符、系统未处理的异常、崩溃、计算错误、数据核查正常系统仍报错"},
+    {"code": "Not-an-Issue", "name": "不是问题", "en": "Not an issue", "group": "不算缺陷", "color": "#94a3b8", "owner": "—", "rerun": "no", "jira": false, "todo": "不用处理",
+     "criteria": "不需要任何人修", "evidence": "重跑通过且什么都没改（偶发）、预期行为、执行被人为中止"},
+    {"code": "TBD", "name": "待判断", "en": "To be determined", "group": "待判断", "color": "#a1a7b3", "owner": "待定", "rerun": "fix", "jira": false, "pending": true, "todo": "让 AI 看截图，或人工确认后改分类",
+     "criteria": "证据不足或证据真正矛盾，还判断不了", "evidence": "没有报错文字、截图看不出原因、日志和截图都说明了原因但互相对不上"}
+  ],
+  "tags": {
+    "known": {"name": "已知问题", "color": "#64748b", "desc": "同一报错指纹已有未关闭的 Jira"},
+    "flaky": {"name": "不稳定", "color": "#d97706", "desc": "最近几批时过时不过"},
+    "new": {"name": "新出现", "color": "#e5484d", "desc": "上一批还通过（或没跑），这一批才失败"},
+    "persist": {"name": "持续失败", "color": "#7c3aed", "desc": "连续多批同样的报错"}
+  },
+  "alias": {"ENVIRONMENT": "Environment", "POPUP_INTERFERENCE": "Popup_Interference", "SCRIPT_ISSUE": "Automation_script", "TEST_DATA": "Data-Issue",
+            "PRODUCT_DEFECT": "PreventProdIncident", "NEEDS_HUMAN": "TBD", "DEPLOYMENT": "Deployment", "VALID_CHANGE": "Valid_Change", "NOT_AN_ISSUE": "Not-an-Issue",
+            "Automation-script": "Automation_script", "Data_Issue": "Data-Issue", "Popup-Interference": "Popup_Interference", "Not_an_Issue": "Not-an-Issue"}
+}

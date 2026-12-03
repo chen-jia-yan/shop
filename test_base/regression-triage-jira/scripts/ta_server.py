@@ -35,7 +35,9 @@ def routes(st: T.Store):
         "/api/parse/preview": lambda b: st.preview(b["token"], int(b.get("table", 0)), b.get("map") or {}),
         "/api/import": lambda b: st.do_import(b["token"], int(b.get("table", 0)), b.get("map") or {}, b.get("info") or {}),
         "/api/run/delete": lambda b: st.delete_run(b["run"]),
-        "/api/case": lambda b: {"n": st.set_case(b["uids"], b.get("set") or {})},
+        "/api/run/update": lambda b: st.update_run(b["run"], b.get("set") or {}),
+        "/api/case": lambda b: {"n": st.set_case(b["uids"], b.get("set") or {}, by(b))},
+        "/api/history/forget": lambda b: st.forget(b["key"]),
         "/api/shots/add": lambda b: {"n": st.add_shots(b["uid"], b.get("items") or [], b.get("which") or "shots")},
         "/api/shots/del": lambda b: st.del_shots(b["uid"], b.get("idx"), b.get("which") or "shots"),
         "/api/shots/match": lambda b: st.match_shots(b["run"], b.get("items") or []),
@@ -47,7 +49,9 @@ def routes(st: T.Store):
         "/api/rules/import": lambda b: st.import_rules(b.get("text", ""), by(b)),
         "/api/custom/save": lambda b: st.save_custom(b.get("custom") or [], by(b), b.get("note", "")),
         "/api/custom/test": lambda b: st.custom_test(b.get("item") or {}),
+        "/api/lexicon/save": lambda b: st.save_lexicon(b.get("items") or [], by(b), b.get("note", "")),
         "/api/corrections/add": lambda b: st.add_correction(b["uid"], b.get("category"), bool(b.get("keepRule")), b.get("reason", ""), by(b)),
+        "/api/corrections/adopt": lambda b: st.adopt_correction(b["id"], by(b)),
         "/api/corrections/delete": lambda b: st.del_correction(b["id"]),
         "/api/jira/new": lambda b: {"ids": st.jira_new(b.get("uids") or [])},
         "/api/jira/update": lambda b: st.jira_update(b["id"], b["act"], b.get("data") or {}),
@@ -99,13 +103,16 @@ def make_handler(st: T.Store, port: int):
             u = urllib.parse.urlparse(self.path)
             q = urllib.parse.parse_qs(u.query)
             p = urllib.parse.unquote(u.path)
+            st.last_seen = time.time()   # 页面有任何请求都算“还开着”（见 ta.py open 的自动退出）
             try:
                 if p == "/api/ping":
-                    # 页面每 30 秒报一次“还开着”；页面都关了一段时间后自动退出（见 ta.py open）
-                    st.last_seen = time.time()
-                    return self._json(200, {"tool": "ta-server"})
+                    return self._json(200, {"tool": "ta-server", "ready": st.ready.is_set(), "idleMin": getattr(st, "idle_min", 0)})
+                if p.startswith("/api/"):
+                    st.wait_ready()
                 if p == "/api/state":
                     return self._json(200, st.state())
+                if p == "/api/case/detail":
+                    return self._json(200, st.case_detail((q.get("uid") or [""])[0]))
                 if p == "/api/ocr":
                     return self._json(200, st.ocr_state)
                 if p == "/api/export/cases.csv":
@@ -134,6 +141,8 @@ def make_handler(st: T.Store, port: int):
                         ct = ("text/javascript" if f.suffix == ".js" else ct) + "; charset=utf-8"
                     return self._send(200, f.read_bytes(), ct)
                 self._json(404, {"error": "没有这个页面"})
+            except T.UserError as e:
+                self._json(400, {"error": str(e)})
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc()
                 self._json(500, {"error": "内部错误：" + str(e)})
@@ -158,7 +167,9 @@ def make_handler(st: T.Store, port: int):
                 return
             if not fn:
                 return self._json(404, {"error": "没有这个接口"})
+            st.last_seen = time.time()
             try:
+                st.wait_ready()
                 res = fn(body)
                 self._json(200, res if isinstance(res, dict) else {"ok": True, "result": res})
             except T.UserError as e:

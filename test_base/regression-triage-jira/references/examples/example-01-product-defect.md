@@ -1,12 +1,12 @@
-# 范例 1：业务报错 + 数据核查正常 → 产品缺陷（一个用例一张单）
+# 范例 1：业务报错 + 数据核查正常 → 疑似产品缺陷（一个用例一张单）
 
 > 口吻参照 ROTQA 已提的单。用例编号、时间为示意，正式使用前请替换为同事B审核过的真实单据。
 
-## 输入（groups.json 中的一组）
+## 输入（`ta.py show --json` 里的一组）
 
-- 分类：`PRODUCT_DEFECT`，规则 `BIZ2`，状态 `confirmed`
-- 用例：Case7（HK / BM）；同一原因的相关用例：Case9、Case12（各自另有一张单）
-- 重跑结果：`fail_same`（按重跑建议重跑 1 次，报错相同）
+- 分类：`PreventProdIncident`，规则 `BIZ2`，判定等级“建议”（这一类最高只到建议）→ 复核人看过证据后打了 √（`review`），才能起草和提交
+- 用例：No.7（HK / BM）；同一原因的相关用例：No.9、No.12（各自另有一张单）
+- 重跑结果：同一报错（按重跑建议重跑 1 次，报错相同 → 必现）
 - 证据：
   - G01-E1：弹框文字 `Agent record not found`
   - G01-E2：第 1 次截图 `Case7_fail.png`
@@ -19,7 +19,7 @@
 **Summary**
 
 ```
-[NBS Regression] HK - BM Case7 failed due to agent record not found
+[NBS Regression] HK - BM No.7 test_07_TC_NBS_BM_Agent failed due to agent record not found
 ```
 
 **Description**
@@ -46,11 +46,11 @@ SIT2 NBS - BM encounter "agent record not found" when submitting agent 40100 on 
 ]
 ```
 
-**其他字段**：Priority = High（命中“出单”相关模块）；Components = SYSTEM-QA；System = NBS；Labels = regression, auto-triage, run-2026-11-03_142142, HK。
+**其他字段**：Priority = High（命中“出单”相关模块）；Components = SYSTEM-QA；System = NBS（批次的系统）；Root Cause = PreventProdIncident（配置了字段时）；Labels = regression, auto-triage, run-2026-11-03_142142, HK, triage-…, tasig-…。
 
 ## 为什么这样写
 
-- 一个用例一张单。Case9、Case12 是同一原因，各自另开一张；查重时它们很可能命中这张单，审核人可以改为“追加到已有单”。
+- 一个用例一张单。No.9、No.12 是同一原因，各自另开一张；查重时（`tasig-` 报错指纹标签）它们很可能命中这张单，审核人可以改为“追加到已有单”。
 - 第一段一两句话说清楚：哪个环境、哪个功能、做什么时出了什么错、已经排查过什么、请开发看看。
 - 报错直接引用弹框原文；“已查过数据库”有核查记录作证据。
 - 重跑报错相同，写在同一张单的 *2nd run*，附第 2 次截图。

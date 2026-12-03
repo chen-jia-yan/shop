@@ -14,7 +14,7 @@
 
 | 部分 | 来源 | 示例 |
 |---|---|---|
-| `system` | `groups.json` 中的 `system`（从用例标签或配置读取） | `LAS`、`NBS` |
+| `system` | 批次的系统（`run.json` 的 `system`，导入时指定或自动识别）；没有时用 `config/jira.json` 的 `system` | `LAS`、`NBS`、`Smart`、`Claims` |
 | `market` | 用例的市场标签 | `HK` |
 | `module` | 用例的模块标签；没有标签时用用例名里的功能名 | `Assurance`、`BM` |
 | `case_id` | 用例编号（序号） | `test_27_TC_LAS_PaidToDateAdvance_01` |
@@ -89,7 +89,7 @@ I tried to use agent code "50051" to run the BM cases, it still displays the "re
 - 报错原文不要改写；看不清的内容不要猜。
 - “已查过数据库”之类的排查只写真正做过的事，并在 `claims` 中引用证据（数据核查记录）。
 - **截图**：用 `!文件名|thumbnail!` 引用，文件会在建单后作为附件上传。文件名必须和实际上传的文件名一致。
-- 页面“提交前检查”（`ta_jira.validate`）会检查：第一段存在且不太长、有 `*1st run*`、重跑同样失败时有 `*2nd run*`、截图文件存在、事实有证据、没有个人信息。
+- 草稿保存和提交时会自动检查（`ta_jira.validate`）：第一段存在且不太长、有 `*1st run*`、重跑同样失败时有 `*2nd run*`、截图文件存在、事实有证据、没有个人信息、用例还在“待你看”时要先确认。页面只在有问题时显示一行提示，另有一行查重提示（同一报错指纹 / 同一用例已有未关闭的单）。
 
 ## 3. Environment（环境）
 
@@ -112,11 +112,12 @@ Executed at: {started_at} (UTC+8)
 | 字段 | 取值规则 | 配置位置 |
 |---|---|---|
 | Project | `ROTQA` | `jira.project_key` |
-| Issue type | 默认 `Bug`；环境问题可配置为 `Task` | `jira.issue_type_by_category` |
-| System（自定义字段） | 来自用例标签，例如 `NBS` | `jira.fields.system` |
-| Components | 默认 `SYSTEM-QA` | `jira.default_components` |
-| Priority | 按下表规则建议，审核人可修改 | `jira.priority_rules` |
-| Labels | `regression`、`auto-triage`、`run-{run_id}`、市场代码 | `jira.default_labels` |
+| Issue type | 默认 `Bug`；Environment、Deployment 可配置为 `Task` | 页面“配置 → Jira 与接口” |
+| System（自定义字段） | 批次的系统，例如 `LAS` | 同上（System 字段 ID） |
+| Root Cause（自定义字段，可选） | 分类代码，例如 `Deployment` | 同上（`rootCauseField`） |
+| Components | 默认 `SYSTEM-QA` | 同上 |
+| Priority | 按下表规则建议，审核人可修改 | 同上 |
+| Labels | `regression`、`auto-triage`、`run-{run_id}`、市场代码，以及自动加的 `triage-<草稿编号>`、`tasig-<报错指纹>` | 同上 |
 | Assignee | 不自动填写，由审核人填写（避免 AI 乱指派） | — |
 | Reporter | 使用 API Token 对应的账号 | — |
 
@@ -124,11 +125,11 @@ Executed at: {started_at} (UTC+8)
 
 | 条件 | 建议优先级 |
 |---|---|
-| 影响出单、核保、支付、金额计算的产品缺陷 | High |
+| 影响出单、核保、支付、金额计算的疑似产品缺陷（PreventProdIncident） | High |
 | 同一原因影响的用例 ≥ 10 个（含相关用例） | High |
 | 环境问题导致整批无法执行 | High |
-| 其他产品缺陷 | Medium |
-| 测试数据问题、脚本稳定性任务 | Low |
+| 其他疑似产品缺陷、部署问题 | Medium |
+| 测试数据问题、脚本问题 | Low |
 
 “影响出单、核保、支付、金额计算”通过模块标签和关键字判断，关键字在页面“配置 → Jira 与接口”的“高优先级关键字”（`config/jira.json` 的 `highKeywords`） 中配置。这只是建议值，审核人有最终决定权。
 

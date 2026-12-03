@@ -36,7 +36,7 @@
 - Selenium 截图和整屏截图；
 - 浏览器版本、驱动版本。
 
-没有接入之前，弹窗类问题大多只能落入 `NEEDS_HUMAN`。
+没有接入之前，弹窗类问题主要靠截图：AI 看图逐字抄下弹窗原文，按提示词库判断；原文没抄到时落入 `TBD`（待判断）。
 
 ## 从源头减少弹窗
 
@@ -76,7 +76,7 @@ options.add_experimental_option("prefs", {
 
 - **公告、Cookie 提示**：请开发在测试环境提供关闭开关（例如配置项或 Cookie），或者在用例开始前统一关闭一次。
 - **会话超时提示**：用例时间过长导致。缩短单个用例的执行时间，或者在测试环境延长会话时间。
-- **业务报错框**：**不要自动关闭了事。** 它是系统返回的真实错误，要截图保存并按 `taxonomy.md` 第 3 节（业务报错：测试数据或产品缺陷）处理。
+- **业务报错框**：**不要自动关闭了事。** 它是系统返回的真实错误，要截图保存并按 `taxonomy.md`“判断顺序”第 7 步（业务报错：测试数据问题或疑似产品缺陷）处理。
 
 ### 统一的弹窗处理函数（可选）
 
@@ -104,11 +104,11 @@ def dismiss_known_noise(driver, noise_patterns, close_selectors):
 
 ## 已知弹窗清单
 
-> 本清单需要测试团队根据实际情况持续补充。新增时在页面“判断规则 → 弹窗清单”里补上，再“下载规则文件”覆盖 `config/rules.json`。下面的条目是首批示例，**上线前请逐条核实是否符合你们系统的实际文字**。
+> 本清单需要测试团队根据实际情况持续补充。干扰弹窗在页面“配置 → 判断规则”的 `noise_popups` 里补；**有明确含义的系统原文（不只是干扰）放进“配置 → 提示词库”**，按系统区分。下面的条目是首批示例，**上线前请逐条核实是否符合你们系统的实际文字**。
 
 | 编号 | 弹窗文字（关键字） | 类型 | 性质 | 来源 | 处理方式 |
 |---|---|---|---|---|---|
-| P001 | Agent record not found | ② 网页弹框 | **业务报错** | NBS 系统返回 | 按数据问题 / 产品缺陷处理（见 ROTQA-5339） |
+| P001 | Agent record not found | ② 网页弹框 | **业务报错** | NBS 系统返回 | 按测试数据问题 / 疑似产品缺陷处理（见 ROTQA-5339） |
 | P002 | Your session has expired / 會話已逾時 | ② 网页弹框 | 干扰 | 用例耗时过长 | 缩短用例或延长测试环境会话时间 |
 | P003 | Save password? / 要保存密码吗 | ③ 浏览器 | 干扰 | Edge 密码管理器 | 浏览器启动参数关闭 |
 | P004 | Restore pages? / 还原页面 | ③ 浏览器 | 干扰 | 浏览器上次异常退出 | 使用 `--inprivate` 或新建配置目录 |
@@ -134,21 +134,37 @@ def dismiss_known_noise(driver, noise_patterns, close_selectors):
 
 | 弹窗/提示原文 | 出现在 | 含义 | 分类 |
 |---|---|---|---|
-| `saveParSurrRecord 1:Transaction failed: A transport-level error has occurred when sending the request to the server. (provider: TCP Provider, error: 0 - An existing connection was forcibly closed by the remote host.)` | No.7 失败；No.15（通过）日志中也有同样报错 | 被测系统与数据库的连接中断 | 环境问题 |
-| `Cannot get MSP Config` | No.10（Billing Change 半年缴） | 缺少某项系统配置；同功能年缴（No.11）通过 | 需人工：配置缺失 → 环境；配置正确 → 缺陷 |
-| `Validation Error: Contract is currently used by other user` | No.23（步骤日志） | 保单被其他会话占用 | 测试数据问题（查占用来源） |
-| `pop-up error:` 后为空 | No.2（Add booster/PDF） | 弹窗出现了，但没有读到文字 | 需人工：看截图；改进读取方式 |
-| `If policy with reg cont, pls remember goes to coverage maintenance update the reg cont premium` / `Record Submitted. Letter will be print out during EOD` | No.13（通过） | 正常提示 | 不是问题 |
-| `Are you sure want to delete this client?` | No.22（通过） | 正常确认框 | 不是问题 |
+| `saveParSurrRecord 1:Transaction failed: A transport-level error has occurred when sending the request to the server. (provider: TCP Provider, error: 0 - An existing connection was forcibly closed by the remote host.)` | No.7 失败；No.15（通过）日志中也有同样报错 | 被测系统与数据库的连接中断 | Environment |
+| `Cannot get MSP Config` | No.10（Billing Change 半年缴） | 缺少某项系统配置；同功能年缴（No.11）通过 | Deployment（建议）：核查后没部署 → Deployment；配置正确 → PreventProdIncident |
+| `Validation Error: Contract is currently used by other user` | No.23（步骤日志） | 保单被其他会话占用 | Data-Issue（查占用来源） |
+| `pop-up error:` 后为空 | No.2（Add booster/PDF） | 弹窗出现了，但没有读到文字 | TBD：看截图抄原文；改进读取方式 |
+| `If policy with reg cont, pls remember goes to coverage maintenance update the reg cont premium` / `Record Submitted. Letter will be print out during EOD` | No.13（通过） | 正常提示 | Not-an-Issue |
+| `Are you sure want to delete this client?` | No.22（通过） | 正常确认框 | Not-an-Issue |
 | `no Microsoft .NET Framework window` | 多个用例日志 | 脚本打印的“**没有**出现 .NET 崩溃窗口” | 排除性信息，不是报错 |
 
-本次回归**没有**出现与被测功能无关的“干扰弹窗”。
+本次回归日志里**没有**干扰弹窗；但截图上能看到几个日志没记下来的弹窗（下一节）。
+
+### 4.2.1 截图上读到的原文（同一批，AI 看图）
+
+日志只有掩盖型报错（`'NoneType' object …`）、找不到控件、控件灰色时，原因在截图上。这些原文已经写进默认提示词库（`config/rules.default.json` 的 `lexicon`）：
+
+| 截图原文 | 用例 | 分类 | 词条 |
+|---|---|---|---|
+| `Requested value 'LHK' was not found.` | No.9 | Deployment（直接确认） | L1 |
+| `Warning` / `Assignment Policy …` | No.3 | Popup_Interference（建议） | L4 |
+| `All short date format are in mm/dd/yyyy` | No.2、No.24 | Data-Issue（建议，核对日期） | L5 |
+| `Database INGPOSU401 is currently unavailable` | No.4 | Environment（`env_patterns` → `SHOT-ENV`） | — |
+| `A transport-level error has occurred when receiving results from the server.` | No.10 | Environment（`env_patterns` → `SHOT-ENV`） | — |
+
+默认词库另有 L2（`Could not load assembly`）、L3（`Invalid object name`）、L6（`session tracing id`）等通用词条。
+
+新遇到的原文：在页面改分类，助手会生成候选词条，在“配置 → 纠错样本”一键采纳。
 
 ### 4.3 判定依据
 
-1. 有 `pop-up error:` 且后面有文字 → 用文字匹配 `config/rules.json`：`env_patterns` → 环境；`lock_messages` → 数据被占用（再核查占用来源）；`config_messages` → 需人工（核查配置）；`crash_messages` → 疑似缺陷；`business_errors` → 业务报错流程（数据核查）；都不匹配 → 按异常类型继续判断，看截图确认，并把原文补进清单。（`noise_popups` 用于原生对话框、网页弹框和截图中抄下的弹窗文字。）
-2. 有 `pop-up error:` 但后面为空 → 需人工（未知弹窗），只能看截图。
-3. 没有 `pop-up error:`，但异常是 `ElementNotEnabled`、`ElementNotVisible`、`MatchError`、找不到窗口 → **可能**是意外对话框挡住或抢了焦点，但仅凭报错无法确认；要看窗口清单（`MatchError` 会列出）或截图。窗口清单里出现了不该有的对话框 → 弹窗干扰（suspected）；出现的是前面用例的窗口 → 残留窗口（脚本清理问题）。
+1. 有 `pop-up error:` 且后面有文字 → 用文字匹配：提示词库（`lexicon`）→ 词条的分类；`env_patterns` → Environment；`lock_messages` → Data-Issue（再核查占用来源）；`config_messages` → Deployment（建议，核查配置）；`crash_messages` → PreventProdIncident（建议）；`business_errors` → 业务报错流程（数据核查）；都不匹配 → 按异常类型继续判断，看截图确认，并把原文补进提示词库。（`noise_popups` 用于原生对话框、网页弹框和截图中抄下的弹窗文字。）
+2. 有 `pop-up error:` 但后面为空 → 看截图：截图上抄到原文按第 1 条判断；没有 → TBD。
+3. 没有 `pop-up error:`，但异常是 `ElementNotEnabled`、`ElementNotVisible`、`MatchError`、找不到窗口，或掩盖型 `'NoneType' object …` → **可能**是意外对话框挡住或抢了焦点，仅凭报错无法确认；要看截图或窗口清单（`MatchError` 会列出）。截图上有弹窗 → 抄原文按第 1 条判断；出现的是前面用例的窗口 → 残留窗口（脚本清理问题）。
 
 ### 4.4 建议改进 `handle_popups`
 

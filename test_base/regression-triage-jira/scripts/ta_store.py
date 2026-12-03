@@ -6,8 +6,10 @@
     workspace/runs/<批次>/shots/     截图
     workspace/ocr.json              截图文字识别结果和画面特征（按图片内容 sha256）
     workspace/baselines.json        人工指定的正常截图（按用例编号；没指定时用这个用例通过时的截图）
+    workspace/history.json          历史记忆：人工确认过的“报错指纹 → 分类”，以后同样的报错直接套用
     workspace/drafts.json           Jira 草稿；workspace/jira_log.json 提交记录；workspace/settings.json 个人设置
-    config/rules.json               判断规则 + 自定义规则 + 修改记录（团队共用）
+    config/categories.json          分类（团队共用）
+    config/rules.json               判断规则 + 提示词库 + 自定义规则 + 修改记录（团队共用）
     config/corrections.json         纠错样本（团队共用）
 """
 from __future__ import annotations
@@ -32,16 +34,39 @@ import ta_ocr
 import ta_shot
 
 ROOT = E.ROOT
+_s = E._s
 CORR_FILE = ROOT / "config" / "corrections.json"
 JIRA_FILE = ROOT / "config" / "jira.json"
 RAW = ("uid", "run", "seq", "id", "name", "result", "error", "stack", "exceptionRaw", "pageText", "screenshot", "start",
        "module", "device", "failed", "parent", "attempt")
-HUMAN = ("obs", "ai", "dataCheck", "dataNote", "override", "rerun", "rerunNote", "rerunReq", "r2")
+HUMAN = ("obs", "ai", "dataCheck", "dataNote", "override", "rerun", "rerunNote", "rerunReq", "r2", "review", "planSet")
 IMG_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/gif": ".gif", "image/bmp": ".bmp", "image/webp": ".webp"}
+SYS_RE = re.compile(r"(?<![A-Za-z])(" + "|".join(re.escape(s) for s in E.SYSTEMS) + r")(?![A-Za-z])", re.I)
+
+
+def detect_system(*texts) -> str:
+    """从批次名、文件名、测试计划、用例名里认出系统（NBS / LAS / Smart / Claims），认不出返回空。"""
+    cnt = {}
+    for t in texts:
+        for m in SYS_RE.finditer(str(t or "")):
+            k = next(s for s in E.SYSTEMS if s.lower() == m.group(1).lower())
+            cnt[k] = cnt.get(k, 0) + 1
+    return max(cnt, key=cnt.get) if cnt else ""
 
 
 def now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _ts(s) -> float:
+    """“2026-10-30 21:00(:00)” → 时间戳；认不出返回 0。"""
+    s = str(s or "").strip()[:19]
+    for f in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s[:len(datetime.now().strftime(f))], f).timestamp()
+        except ValueError:
+            continue
+    return 0.0
 
 
 def read_json(p: Path, default):
@@ -68,7 +93,7 @@ class UserError(Exception):
 
 
 class Store:
-    def __init__(self, ws: Path | None = None, rules_file: Path | None = None, corr_file: Path | None = None, jira_file: Path | None = None, auto_ocr=True):
+    def __init__(self, ws: Path | None = None, rules_file: Path | None = None, corr_file: Path | None = None, jira_file: Path | None = None, auto_ocr=True, lazy=False):
         self.ws = Path(ws or ROOT / "workspace")
         self.rules_file = Path(rules_file or E.RULES_FILE)
         self.corr_file = Path(corr_file or CORR_FILE)
@@ -79,7 +104,31 @@ class Store:
         self.ocr_state = {"running": False, "msg": "", "at": ""}
         self._view = None
         self._rules_mtime = None
-        self.load()
+        self.ready = threading.Event()
+        self.load_error = ""
+        self.runs, self.drafts, self.jira_log, self.settings, self.baselines, self.history = [], [], [], {}, {}, {}
+        if lazy:
+            # 页面启动：先把服务开起来、页面打开，数据在后台读和分析（页面上显示“正在加载”）
+            threading.Thread(target=self._bg_load, daemon=True).start()
+        else:
+            self.load()
+            self.ready.set()
+
+    def _bg_load(self):
+        try:
+            self.load()
+            self.analyzed()
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            self.load_error = str(e)
+        finally:
+            self.ready.set()
+
+    def wait_ready(self, timeout=120):
+        self.ready.wait(timeout)
+        if self.load_error:
+            raise UserError("数据读取失败：" + self.load_error + "（详细信息在 workspace/server.log）")
 
     # ------------------------------------------------------------ 读取
     def load(self):
@@ -92,10 +141,14 @@ class Store:
                     if r and r.get("id"):
                         self.runs.append(r)
             self.runs.sort(key=lambda r: r.get("at", ""))
+            for r in self.runs:
+                if not r.get("system"):
+                    r["system"] = detect_system(r.get("name"), r.get("file"), r.get("plan"), " ".join(_s(c.get("name")) for c in r.get("cases", [])[:30]))
             self.drafts = read_json(self.ws / "drafts.json", [])
             self.jira_log = read_json(self.ws / "jira_log.json", [])
             self.settings = read_json(self.ws / "settings.json", {})
             self.baselines = read_json(self.ws / "baselines.json", {})
+            self.history = read_json(self.ws / "history.json", {})
             self.ocr_idx = ta_ocr.load_index(self.ws / "ocr.json")
             self.load_rules()
             self._view = None
@@ -120,6 +173,10 @@ class Store:
     @property
     def custom(self):
         return self.doc["custom"]
+
+    @property
+    def lexicon(self):
+        return self.doc["lexicon"]
 
     def run_of(self, rid):
         return next((r for r in self.runs if r["id"] == rid), None)
@@ -151,6 +208,7 @@ class Store:
             for r in self.runs:
                 for s in r["cases"]:
                     c = E.make_case(copy.deepcopy(s), self.rules)
+                    c["system"] = r.get("system") or ""
                     c["shots"] = [dict(x, src="/files/" + r["id"] + "/" + x["file"]) for x in s.get("shots") or []]
                     c["shots2"] = [dict(x, src="/files/" + r["id"] + "/" + x["file"]) for x in s.get("shots2") or []]
                     if c.get("failed"):
@@ -159,8 +217,10 @@ class Store:
                             c["ocrText"] = t
                         self._see(c, bases.get(str(c["id"])))
                     cases.append(c)
-            E.classify_all(cases, self.rules, self.custom)
+            E.classify_all(cases, self.rules, self.custom, self.lexicon, self.history)
             ta_shot.groups(cases)
+            known = {d.get("sig"): d.get("issueKey") for d in self.drafts if d.get("status") == "submitted" and d.get("issueKey") and d.get("sig")}
+            E.cross_run(cases, {r["id"]: {"idx": i, "system": r.get("system") or ""} for i, r in enumerate(self.runs)}, known)
             self._view = cases
             self._by_uid = {c["uid"]: c for c in cases}
             return cases
@@ -300,10 +360,12 @@ class Store:
                 r = {"id": rid, "name": info.get("name") or (p["files"][0].rsplit(".", 1)[0] if p["files"] else "批次" + str(len(self.runs) + 1)),
                      "plan": info.get("plan", ""), "device": info.get("device", ""), "env": info.get("env", ""),
                      "file": "、".join(p["files"])[:200], "at": at, "total": len(stored), "cases": stored}
+                sysv = info.get("system") if info.get("system") in E.SYSTEMS else ""
+                r["system"] = sysv or detect_system(r["name"], r["file"], r["plan"], " ".join(_s(c.get("name")) for c in stored[:30]))
                 self.runs.append(r)
                 self.save_run(r)
                 nf = sum(1 for c in stored if c.get("failed"))
-                res = {"run": rid, "msg": "已导入 " + str(len(stored)) + " 条，其中失败 " + str(nf) + " 条" + ("，" + str(nshot) + " 条带截图" if nshot else "")}
+                res = {"run": rid, "msg": "已导入 " + str(len(stored)) + " 条，其中失败 " + str(nf) + " 条" + ("，" + str(nshot) + " 条带截图" if nshot else "") + ("（系统：" + r["system"] + "）" if r["system"] else "")}
             self.parsed.pop(tok, None)
         self.ocr_async()
         return res
@@ -347,7 +409,25 @@ class Store:
             n["shots"], n["screenshot"] = self._attach(r["id"], r2uid, c["id"] + "_2", x["screenshot"], images)
             r["cases"].append(n)
         self.save_run(r)
-        return {"run": r["id"], "rerun": True, "msg": "已匹配 " + str(hit) + " 条重跑结果：通过 " + str(npass) + " 条，仍失败且同一问题 " + str(same) + " 条，仍失败但报错不同 " + str(diff) + " 条"}
+        return {"run": r["id"], "rerun": True, "msg": "已匹配 " + str(hit) + " 条重跑结果：通过 " + str(npass) + " 条（偶发），仍失败且同一问题 " + str(same) + " 条（必现），仍失败但报错不同 " + str(diff) + " 条（要重新分诊）",
+                "pass": npass, "same": same, "diff": diff}
+
+    def update_run(self, rid, values: dict) -> dict:
+        """改批次信息：名称、系统、环境、测试计划、设备。"""
+        with self.lock:
+            r = self.run_of(rid)
+            if not r:
+                raise UserError("找不到批次")
+            for k in ("name", "system", "env", "plan", "device"):
+                if k in values:
+                    v = str(values[k] or "").strip()
+                    if k == "system" and v and v not in E.SYSTEMS:
+                        raise UserError("系统只能是 " + "、".join(E.SYSTEMS))
+                    if k == "name" and not v:
+                        raise UserError("批次名称不能为空")
+                    r[k] = v
+            self.save_run(r)
+        return {"ok": True}
 
     def import_paths(self, paths: list, info: dict) -> dict:
         """命令行导入：文件、报告链接（http/https），或存着 cURL 命令的文本文件（接口导入）。自动猜字段对应，猜不出必需字段时报错。"""
@@ -373,18 +453,41 @@ class Store:
             self._view = None
 
     # ------------------------------------------------------------ 人工记录
-    def set_case(self, uids, values: dict):
+    def set_case(self, uids, values: dict, by: str = ""):
+        """写人工记录。改分类（override）和确认（review）会记进历史记忆；改分类和规则判断不同时自动存成纠错样本。"""
+        values = dict(values)
         bad = [k for k in values if k not in HUMAN]
         if bad:
             raise UserError("不能修改：" + "、".join(bad))
-        if values.get("override") and not str(values["override"].get("reason") or "").strip():
-            raise UserError("人工改判必须写原因")
+        by = by or self.settings.get("reviewer", "")
+        ov = values.get("override")
+        if ov:
+            if not str(ov.get("reason") or "").strip():
+                raise UserError("人工改判必须写原因")
+            cat = E.norm_cat(ov.get("cat"))
+            if not cat:
+                raise UserError("分类不正确")
+            values["override"] = dict(ov, cat=cat, by=ov.get("by") or by, at=ov.get("at") or now())
         o = values.get("obs")
         if o and o.get("kind") and o["kind"] not in E.OBS_KINDS:
             raise UserError("截图观察的现象只能是：" + "、".join(E.OBS_KINDS))
         ai = values.get("ai")
-        if ai and (ai.get("cat") not in E.CATS or not str(ai.get("reason") or "").strip()):
-            raise UserError("AI 判断要写分类（" + "、".join(E.CATS) + "）和原因")
+        if ai:
+            cat = E.norm_cat(ai.get("cat"))
+            if not cat or not str(ai.get("reason") or "").strip():
+                raise UserError("AI 判断要写分类（" + "、".join(E.CATS) + "）和原因")
+            values["ai"] = dict(ai, cat=cat)
+        ps = values.get("planSet")
+        if ps:
+            if ps.get("b") not in ("go", "fix", "no", "other"):
+                raise UserError("重跑安排只能是：" + "、".join(E.PLAN[k] for k in ("go", "fix", "no", "other")))
+            if ps["b"] == "other" and not str(ps.get("note") or "").strip():
+                raise UserError("“其他安排”要写明怎么安排")
+            values["planSet"] = dict(ps, by=ps.get("by") or by, at=ps.get("at") or now())
+        rv = values.get("review")
+        if rv:
+            values["review"] = {"by": rv.get("by") or by or "未署名", "at": rv.get("at") or now()}
+        before = {u: self.case(u) for u in uids} if (ov or rv) else {}
         with self.lock:
             touched = {}
             for u in uids:
@@ -396,10 +499,46 @@ class Store:
                         s.pop(k, None)
                     else:
                         s[k] = v
+                if ov and "review" not in values:
+                    s["review"] = {"by": values["override"]["by"] or "未署名", "at": values["override"]["at"]}
                 touched[s["run"]] = self.run_of(s["run"])
             for r in touched.values():
                 self.save_run(r)
-            return len(uids)
+        if before:
+            self._remember(before, values)
+        return len(uids)
+
+    def _remember(self, before: dict, values: dict):
+        """人工确认 / 改判后：写历史记忆；改判和规则判断不同 → 自动加纠错样本（带候选规则）。"""
+        ov, rv = values.get("override"), values.get("review")
+        changed = False
+        added = []
+        for u, c0 in before.items():
+            if not c0 or not c0.get("failed"):
+                continue
+            cat = ov["cat"] if ov else c0["final"]
+            who = (ov or rv or {}).get("by", "")
+            k = E.hist_key(c0)
+            if c0.get("sig") and (ov or rv):
+                self.history[k] = {"cat": cat, "by": who, "at": now()[:16], "case": str(c0["id"]), "run": (self.run_of(c0["run"]) or {}).get("name", "")}
+                changed = True
+            if ov and cat != c0["auto"]["cat"] and not any((x.get("from") or {}).get("uid") == u for x in self.corr["items"]):
+                added.append((u, cat, ov.get("reason") or "", who))
+        if changed:
+            write_json(self.ws / "history.json", self.history, 1)
+            self._view = None
+        for u, cat, reason, who in added[:20]:
+            try:
+                self.add_correction(u, cat, False, reason, who, auto=True)
+            except UserError:
+                pass
+
+    def forget(self, key) -> dict:
+        with self.lock:
+            self.history.pop(key, None)
+            write_json(self.ws / "history.json", self.history, 1)
+            self._view = None
+        return {"ok": True}
 
     def add_shots(self, uid, items: list[dict], which="shots"):
         """items: [{name, data(base64 或 data: 地址)}]"""
@@ -507,14 +646,35 @@ class Store:
             return n
 
     # ------------------------------------------------------------ 规则、自定义规则、修改记录
-    def _write_rules(self, rules=None, custom=None, entry=None):
+    def _write_rules(self, rules=None, custom=None, entry=None, lexicon=None, removed=None):
         data = read_json(self.rules_file, {}) if self.rules_file.exists() else {}
         doc = {"tool": "ta-rules", "_说明": data.get("_说明") or "团队共用的判断规则。在测试分析助手“配置”里修改会自动保存到这里；直接改文件后运行 python scripts/ta.py check。恢复默认用 rules.default.json。",
-               "v": 2, "rules": rules if rules is not None else self.rules, "custom": custom if custom is not None else self.custom,
+               "v": 3, "rules": rules if rules is not None else self.rules, "custom": custom if custom is not None else self.custom,
+               "lexicon": lexicon if lexicon is not None else self.doc["teamLexicon"], "removed": removed if removed is not None else self.doc.get("removed") or {},
                "changelog": (self.doc["changelog"] + [entry]) if entry else self.doc["changelog"]}
         write_json(self.rules_file, doc, 2)
         self.load_rules()
         self._view = None
+
+    def save_lexicon(self, items: list, by: str, note: str) -> dict:
+        """保存团队的提示词库（默认词库在 rules.default.json；团队里同一条原文的词条会盖过默认的，"off": true 表示停用）。"""
+        items = [dict(x, cat=E.norm_cat(x.get("cat")) or x.get("cat")) for x in items or []]
+        errs = E.validate_lexicon(items)
+        if errs:
+            raise UserError("；".join(errs[:5]))
+        with self.lock:
+            old = {str(x.get("text")).lower(): x for x in self.doc["teamLexicon"]}
+            new = {str(x.get("text")).lower(): x for x in items}
+            what = [("新增 " if k not in old else "修改 ") + str(new[k].get("id") or "") + "“" + str(new[k]["text"])[:30] + "”" for k in new if old.get(k) != new[k]] + \
+                   ["删除“" + str(old[k]["text"])[:30] + "”" for k in old if k not in new]
+            if not what:
+                return {"changed": 0, "corrections": self.test_corrections(), "msg": "没有变化"}
+            for x in items:
+                if old.get(str(x.get("text")).lower()) != x:
+                    x["by"], x["at"] = x.get("by") or by or "", now()[:16]
+            before = self._finals()
+            self._write_rules(lexicon=items, entry={"at": now()[:16], "by": by or "", "what": "提示词库：" + "；".join(what[:6]), "note": note or ""})
+            return self._after_change(before)
 
     def _finals(self):
         return {c["uid"]: c["final"] for c in self.analyzed() if c.get("failed")}
@@ -558,13 +718,22 @@ class Store:
             if not what:
                 return {"changed": 0, "corrections": self.test_corrections(), "msg": "规则没有变化"}
             before = self._finals()
-            self._write_rules(rules=new, entry={"at": now()[:16], "by": by or "", "what": "修改判断规则：" + "；".join(what), "note": note or ""})
+            # 默认清单里有、团队删掉的关键字记下来，升级时不再自动加回
+            removed = dict(self.doc.get("removed") or {})
+            for k, b in base.items():
+                if isinstance(b, list) and isinstance(new.get(k), list):
+                    gone = sorted(set(b) - set(new[k]))
+                    if gone:
+                        removed[k] = gone
+                    else:
+                        removed.pop(k, None)
+            self._write_rules(rules=new, removed=removed, entry={"at": now()[:16], "by": by or "", "what": "修改判断规则：" + "；".join(what), "note": note or ""})
             return self._after_change(before)
 
     def reset_rules(self, by, note) -> dict:
         with self.lock:
             before = self._finals()
-            self._write_rules(rules=E.default_rules(), entry={"at": now()[:16], "by": by or "", "what": "判断规则恢复默认（自定义规则保留）", "note": note or ""})
+            self._write_rules(rules=E.default_rules(), removed={}, entry={"at": now()[:16], "by": by or "", "what": "判断规则恢复默认（提示词库、自定义规则保留）", "note": note or ""})
             return self._after_change(before)
 
     def import_rules(self, text: str, by: str) -> dict:
@@ -574,14 +743,14 @@ class Store:
             raise UserError("不是 JSON 文件")
         if not isinstance(d, dict) or d.get("tool") != "ta-rules":
             raise UserError("不是测试分析助手的规则文件（rules.json）")
-        errs = E.validate_custom(d.get("custom") or [])
+        errs = E.validate_custom(d.get("custom") or []) + E.validate_lexicon(d.get("lexicon") or [])
         if errs:
-            raise UserError("自定义规则有问题：" + errs[0])
+            raise UserError("规则文件有问题：" + errs[0])
         with self.lock:
             before = self._finals()
             rules = {**E.default_rules(), **(d.get("rules") or {})}
-            self._write_rules(rules=rules, custom=d.get("custom") or [],
-                              entry={"at": now()[:16], "by": by or "", "what": "导入规则文件（" + str(len(d.get("custom") or [])) + " 条自定义规则）", "note": ""})
+            self._write_rules(rules=rules, custom=d.get("custom") or [], lexicon=d.get("lexicon") or [], removed=d.get("removed") or {},
+                              entry={"at": now()[:16], "by": by or "", "what": "导入规则文件（" + str(len(d.get("custom") or [])) + " 条自定义规则，" + str(len(d.get("lexicon") or [])) + " 条提示词）", "note": ""})
             return self._after_change(before)
 
     def save_custom(self, items: list, by: str, note: str) -> dict:
@@ -623,8 +792,9 @@ class Store:
     def save_corr(self):
         write_json(self.corr_file, self.corr, 1)
 
-    def add_correction(self, uid, category, keep_rule, reason, by) -> dict:
-        if category not in E.CATS:
+    def add_correction(self, uid, category, keep_rule, reason, by, auto=False) -> dict:
+        category = E.norm_cat(category)
+        if not category:
             raise UserError("分类不正确")
         if not str(reason or "").strip():
             raise UserError("请写明为什么应该是这个分类")
@@ -638,19 +808,45 @@ class Store:
             exp = {"category": category}
             if keep_rule:
                 exp["rule"] = c["auto"]["rule"]
-            item = {"id": sid, "expect": exp, "reason": reason.strip(), "by": by or "", "at": now()[:16],
-                    "from": {"run": run.get("name", ""), "case_id": c["id"], "was": {"category": c["auto"]["cat"], "rule": c["auto"]["rule"]}}, "case": E.sample_of(c)}
+            item = {"id": sid, "expect": exp, "reason": reason.strip(), "by": by or "", "at": now()[:16], "auto": bool(auto),
+                    "from": {"run": run.get("name", ""), "case_id": c["id"], "uid": uid, "was": {"category": c["auto"]["cat"], "rule": c["auto"]["rule"]}},
+                    "case": E.sample_of(c)}
+            sg = E.suggest_rule(c, category)
+            if sg:
+                item["suggest"] = sg
             self.corr["items"].append(item)
             self.save_corr()
-            return {"id": sid, "test": next(t for t in self.test_corrections() if t["id"] == sid)}
+            return {"id": sid, "test": next(t for t in self.test_corrections() if t["id"] == sid), "suggest": sg}
+
+    def adopt_correction(self, sid, by) -> dict:
+        """采纳纠错样本里的候选规则：加进提示词库或自定义规则，然后重新检查全部纠错样本。"""
+        it = next((x for x in self.corr["items"] if x.get("id") == sid), None)
+        if not it or not it.get("suggest"):
+            raise UserError("这个样本没有候选规则")
+        sg = it["suggest"]
+        note = "采纳纠错样本 " + sid + "：" + str(it.get("reason") or "")
+        if sg["type"] == "lexicon":
+            team = list(self.doc["teamLexicon"])
+            ids = [int(str(x.get("id"))[1:]) for x in self.lexicon + team if re.fullmatch(r"L\d+", str(x.get("id")))]
+            item = dict(sg["item"], id="L%d" % (max(ids, default=0) + 1), by=by or "", at=now()[:16])
+            out = self.save_lexicon(team + [item], by, note)
+        else:
+            items = copy.deepcopy(self.custom)
+            ids = [int(str(u.get("id"))[1:]) for u in items if re.fullmatch(r"U\d+", str(u.get("id")))]
+            item = dict(sg["item"], id="U%d" % (max(ids, default=0) + 1), enabled=True)
+            out = self.save_custom(items + [item], by, note)
+        with self.lock:
+            it["adopted"] = now()[:16]
+            self.save_corr()
+        return dict(out, adopted=item.get("id"))
 
     def del_correction(self, sid):
         with self.lock:
             self.corr["items"] = [x for x in self.corr["items"] if x.get("id") != sid]
             self.save_corr()
 
-    def test_corrections(self, rules=None, custom=None):
-        return E.test_corrections(self.corr["items"], rules or self.rules, self.custom if custom is None else custom)
+    def test_corrections(self, rules=None, custom=None, lex=None):
+        return E.test_corrections(self.corr["items"], rules or self.rules, self.custom if custom is None else custom, self.lexicon if lex is None else lex)
 
     # ------------------------------------------------------------ Jira 草稿
     @property
@@ -726,7 +922,7 @@ class Store:
             elif act == "approve":
                 v = J.validate(d, self.case(d["uids"][0]), self.drafts, self._case_of)
                 if not v["ok"]:
-                    raise UserError("还有必须修改的问题：" + (v["errs"] or ["请确认“待复核”"])[0])
+                    raise UserError("还有必须修改的问题：" + (v["errs"] or ["请先在失败分诊确认这条用例"])[0])
                 d.update(status="approved", reviewedAt=now())
                 hist("审核通过")
             elif act == "unapprove":
@@ -844,39 +1040,68 @@ class Store:
 
     # ------------------------------------------------------------ 给页面和命令行的数据
     def cases_view(self) -> list[dict]:
+        """页面用的用例列表。完整日志和证据不放这里（太大，拖慢打开），点开证据时再取（case_detail）。"""
         out = []
         for c in self.analyzed():
-            v = {k: c.get(k) for k in ("uid", "run", "seq", "id", "name", "result", "failed", "module", "device", "start", "parent", "attempt")}
+            v = {k: c.get(k) for k in ("uid", "run", "seq", "id", "name", "result", "failed", "module", "device", "start", "parent", "attempt", "system")}
             if c.get("failed"):
-                v.update({k: c.get(k) for k in HUMAN + ("screenshot", "exception", "sig", "ocrText")})
+                v.update({k: c.get(k) for k in HUMAN + ("screenshot", "exception", "sig", "level", "short", "reviewed", "queue", "grp", "tags", "persistN", "knownKey", "histUsed")})
                 v["error1"] = (c.get("error") or c.get("stack") or "").split("\n")[0][:300]
                 v["shots"] = [{"name": s["name"], "src": s["src"]} for s in c["shots"]]
                 v["shots2"] = [{"name": s["name"], "src": s["src"]} for s in c["shots2"]]
                 a = c["auto"]
-                v["auto"] = {k: a.get(k) for k in ("cat", "status", "rule", "why", "need", "hits", "flags", "brief", "checkKind", "reason", "phase", "ocr", "custom")}
-                v["auto"]["ev"] = [{k: e.get(k) for k in ("id", "kind", "label", "text", "src", "derived")} for e in a["ev"]]
+                v["auto"] = {k: a.get(k) for k in ("cat", "status", "rule", "why", "need", "hits", "flags", "brief", "checkKind", "reason", "phase", "ocr", "custom", "screen", "src", "cliff")}
                 v["final"], v["plan"], v["ruleName"], v["aiUsed"] = c["final"], c["plan"], E.rule_name(c), c.get("aiUsed")
                 v["auto"]["seen"] = a.get("seen")
+                v["hasOcr"] = bool(c.get("ocrText"))
                 if c.get("seen"):
-                    v["seen"] = {k: x for k, x in c["seen"].items() if k != "fp"}
+                    v["seen"] = {k: x for k, x in c["seen"].items() if k not in ("fp", "base")}
                 v["shotGroup"] = c.get("shotGroup")
                 v["baseline"] = (self.baselines.get(str(c["id"])) or {}).get("at")
             out.append(v)
         return out
 
+    def case_detail(self, uid) -> dict:
+        """证据抽屉：完整日志、全部证据、截图识别结果。"""
+        c = self.case(uid)
+        if not c:
+            raise UserError("找不到用例")
+        if not c.get("failed"):
+            return {"uid": uid, "log": "\n".join(x for x in [c.get("error"), c.get("stack")] if x)}
+        a = c["auto"]
+        return {"uid": uid, "log": "\n".join(x for x in [c.get("error"), c.get("stack")] if x), "hits": a["hits"] + ([c["exception"]] if c.get("exception") else []),
+                "ev": [{k: e.get(k) for k in ("id", "kind", "label", "text", "src")} for e in a["ev"] if e["kind"] != "shot"],
+                "ocrText": c.get("ocrText") or "", "seen": {k: x for k, x in (c.get("seen") or {}).items() if k != "fp"} or None,
+                "histRuns": c.get("histRuns") or [], "histKey": E.hist_key(c) if c.get("histUsed") else ""}
+
+    def _insights(self, cases):
+        by = {}
+        for c in cases:
+            by.setdefault(c["run"], []).append(c)
+        out, last = {}, {}
+        for r in self.runs:
+            k = r.get("system") or r.get("env") or ""
+            prev = last.get(k)
+            out[r["id"]] = E.insights(r, by.get(r["id"], []), by.get(prev, []) if prev else None)
+            last[k] = r["id"]
+        return out
+
     def state(self) -> dict:
+        self.wait_ready()
         with self.lock:
             cases = self.cases_view()
             cfg = self.jira_cfg
             return {
-                "meta": {"CATS": E.CATS, "PLAN": E.PLAN, "PLAN_COLOR": E.PLAN_COLOR, "OBS_KINDS": E.OBS_KINDS, "CHECK_KINDS": E.CHECK_KINDS, "RULE_NAMES": E.RULE_NAMES,
-                         "REASONS": E.REASONS, "FIELDS": [{k: f.get(k) for k in ("key", "name", "req")} for f in I.FIELDS], "CUSTOM_SOURCES": E.CUSTOM_SOURCES,
-                         "JIRA_FIELDS": J.FIELD_NAMES, "DEFAULT_RULES": E.default_rules(), "ocr": ta_ocr.available()[0],
+                "meta": {"CATS": E.CATS, "CAT_ORDER": E.CAT_ORDER, "LEVELS": E.LEVELS, "LEVEL_COLOR": E.LEVEL_COLOR, "TAGS": E.TAGS, "SYSTEMS": E.SYSTEMS,
+                         "PLATFORM": E.CAT_DOC["platform"], "PLAN": E.PLAN, "PLAN_COLOR": E.PLAN_COLOR, "OBS_KINDS": E.OBS_KINDS, "CHECK_KINDS": E.CHECK_KINDS,
+                         "RULE_NAMES": E.RULE_NAMES, "REASONS": E.REASONS, "FIELDS": [{k: f.get(k) for k in ("key", "name", "req")} for f in I.FIELDS],
+                         "CUSTOM_SOURCES": E.CUSTOM_SOURCES, "JIRA_FIELDS": J.FIELD_NAMES, "DEFAULT_RULES": E.default_rules(), "ocr": ta_ocr.available()[0],
                          "jiraEnv": bool(os.environ.get("JIRA_API_TOKEN")) and bool(os.environ.get("JIRA_BASE_URL") or cfg.get("baseUrl"))},
                 "runs": [{k: v for k, v in r.items() if k != "cases"} for r in self.runs],
-                "cases": cases,
-                "rules": self.rules, "custom": self.custom, "changelog": self.doc["changelog"],
-                "corrections": [dict({k: x.get(k) for k in ("id", "expect", "reason", "by", "at", "from")}, test=t) for x, t in zip(self.corr["items"], self.test_corrections())],
+                "cases": cases, "insights": self._insights(self.analyzed()),
+                "rules": self.rules, "custom": self.custom, "lexicon": self.lexicon, "teamLexicon": self.doc["teamLexicon"], "changelog": self.doc["changelog"],
+                "corrections": [dict({k: x.get(k) for k in ("id", "expect", "reason", "by", "at", "from", "suggest", "adopted", "auto")}, test=t) for x, t in zip(self.corr["items"], self.test_corrections())],
+                "history": len(self.history),
                 "drafts": [self.draft_view(d) for d in self.drafts], "jira": cfg, "jiraLog": self.jira_log[-100:],
                 "settings": self.settings, "ocr": dict(self.ocr_state),
             }
@@ -889,11 +1114,22 @@ class Store:
         if not r:
             raise UserError("没有批次 " + str(rid))
         st = json.loads(json.dumps(self.state(), ensure_ascii=False))
-        st["runs"] = [x for x in st["runs"] if x["id"] == rid]
-        st["cases"] = [c for c in st["cases"] if c.get("run") == rid]
+        # 工作台顶部是周期统计、下面有趋势和各系统对比：带上这一批之前 90 天内的批次（最多 30 个，列表数据，不含截图和日志）
+        t0 = _ts(r.get("at"))
+        keep = [x for x in st["runs"] if x["id"] == rid or (t0 and 0 <= t0 - _ts(x.get("at")) <= 90 * 86400)]
+        keep = sorted(keep, key=lambda x: _ts(x.get("at")))[-30:]
+        if not any(x["id"] == rid for x in keep):
+            keep.append(r if isinstance(r, dict) else {"id": rid})
+        ids = {x["id"] for x in keep}
+        st["runs"] = [x for x in st["runs"] if x["id"] in ids]
+        st["cases"] = [c for c in st["cases"] if c.get("run") in ids]
+        for c in st["cases"]:
+            if c.get("run") != rid:
+                c["shots"], c["shots2"] = [], []
+        st["insights"] = {k: v for k, v in (st.get("insights") or {}).items() if k in ids}
         st["drafts"] = [d for d in st["drafts"] if d.get("run") == rid]
         st["jiraLog"], st["ocr"] = [], {}
-        st["settings"] = {"seenRules": len(st["changelog"]), "reviewer": self.settings.get("reviewer", "")}
+        st["settings"] = {"reviewer": self.settings.get("reviewer", "")}
         cache = {}
 
         def inline(src):
@@ -909,12 +1145,15 @@ class Store:
             for k in ("shots", "shots2"):
                 for x in c.get(k) or []:
                     x["src"] = inline(x["src"])
-            for e in (c.get("auto") or {}).get("ev") or []:
-                if e.get("src"):
-                    e["src"] = inline(e["src"])
-            if (c.get("seen") or {}).get("base"):
-                c["seen"]["base"]["src"] = inline(c["seen"]["base"].get("src"))
-        snap = {"state": st, "at": now(), "run": r["name"], "csv": self.cases_csv(rid), "port": port}
+        # 报告里不能再向服务要证据：每条失败用例的完整日志和证据一起放进文件
+        st["details"] = {}
+        for c in st["cases"]:
+            if c.get("failed") and c.get("run") == rid:
+                d = json.loads(json.dumps(self.case_detail(c["uid"]), ensure_ascii=False))
+                if (d.get("seen") or {}).get("base"):
+                    d["seen"]["base"]["src"] = inline(d["seen"]["base"].get("src"))
+                st["details"][c["uid"]] = d
+        snap = {"state": st, "at": now(), "run": r["name"], "focus": rid, "csv": self.cases_csv(rid), "port": port}
         js = lambda s: s.replace("</", "<\\/")
         page = (ROOT / "assets" / "index.html").read_text(encoding="utf-8")
         page = page.replace('<link rel="stylesheet" href="app.css">', "<style>\n" + (ROOT / "assets" / "app.css").read_text(encoding="utf-8") + "\n</style>")
@@ -934,15 +1173,17 @@ class Store:
         return p
 
     def cases_csv(self, rid=None) -> str:
-        rows = [["批次", "用例编号", "名称", "第几次", "分类", "判定", "规则", "判断依据", "处理方", "重跑建议", "重跑结果", "截图观察", "核查结果", "人工改判原因"]]
-        runs = {r["id"]: r["name"] for r in self.runs}
+        rows = [["批次", "系统", "编号", "用例ID", "名称", "第几次", "分类", "Root Cause", "判定", "已复核", "复核人", "判定依据", "详细依据", "处理方", "重跑安排", "重跑结果", "标记", "截图观察", "核查结果", "人工改判原因"]]
+        runs = {r["id"]: r for r in self.runs}
         for c in self.analyzed():
             if not c.get("failed") or (rid and c["run"] != rid):
                 continue
             a, o = c["auto"], c.get("obs") or {}
-            rows.append([runs.get(c["run"], ""), c["id"], c.get("name", ""), "2" if c.get("parent") else "1", E.CATS[c["final"]]["name"],
-                         "人工已改" if c.get("override") else "规则确认" if a["status"] == "confirmed" else "待复核", E.rule_name(c), a["brief"], E.CATS[c["final"]]["owner"],
-                         E.PLAN[c["plan"]["b"]], {"pass": "通过", "fail": "失败"}.get(c.get("rerun"), ""),
+            r = runs.get(c["run"]) or {}
+            rows.append([r.get("name", ""), r.get("system", ""), c["seq"], c["id"], c.get("name", ""), "2" if c.get("parent") else "1", E.CATS[c["final"]]["name"], c["final"],
+                         E.LEVELS.get(c.get("level"), ""), "是" if c.get("reviewed") else "", (c.get("review") or {}).get("by", ""), c.get("short", ""), a["brief"], E.CATS[c["final"]]["owner"],
+                         E.PLAN[c["plan"]["b"]] + ("（" + (c.get("planSet") or {}).get("note", "") + "）" if (c.get("planSet") or {}).get("note") else ""),
+                         {"pass": "通过", "fail": "失败"}.get(c.get("rerun"), ""), "、".join(E.TAGS.get(t, {}).get("name", t) for t in c.get("tags") or []),
                          (E.OBS_KINDS.get(o.get("kind"), "") + (" " + o["text"] if o.get("text") else "")).strip(), E.DATA_CHECK.get(c.get("dataCheck"), ""),
                          (c.get("override") or {}).get("reason", "")])
         return J.to_csv(rows)
@@ -954,6 +1195,12 @@ class Store:
             raise UserError(str(e))
 
     def save_setting(self, k, v):
+        if k == "idleMin":
+            try:
+                v = max(0, int(v))
+            except (TypeError, ValueError):
+                raise UserError("自动退出时间要填分钟数（0 表示不自动退出）")
+            self.idle_min = v
         with self.lock:
             self.settings[k] = v
             self.save_settings()

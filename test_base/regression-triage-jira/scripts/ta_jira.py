@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import hashlib
 import io
 import json
 import mimetypes
@@ -30,7 +31,7 @@ DEFAULT_CFG = {
     "envMode": "field", "titleTpl": "[{system} Regression] {market} - {module} {case} failed due to {cause}",
     "descTpl": "{env} {system} - {module} encounter {problem} when {action}. Could you help to check? Thanks!",
     "highKeywords": ["issue", "underwriting", "核保", "payment", "支付", "premium", "保费", "amount", "金额", "quotation", "报价"],
-    "draftCats": ["PRODUCT_DEFECT", "NEEDS_HUMAN"], "rerunUrl": "", "maskOnExport": True,
+    "draftCats": ["PreventProdIncident", "Deployment"], "rerunUrl": "", "maskOnExport": True, "rootCauseField": "",
 }
 FIELD_NAMES = {"summary": "Summary", "issueType": "Issue Type", "priority": "Priority", "system": "System", "components": "Components",
                "labels": "Labels", "environment": "Environment", "data": "Test Data", "desc": "Description"}
@@ -48,7 +49,7 @@ def load_cfg(path: Path) -> dict:
     c = {**DEFAULT_CFG, **{k: v for k, v in c.items() if not k.startswith("_")}}
     if c["titleTpl"] == OLD_TPL:
         c["titleTpl"] = DEFAULT_CFG["titleTpl"]
-    c["draftCats"] = [k for k in c.get("draftCats") or [] if k in E.CATS]
+    c["draftCats"] = list(dict.fromkeys(E.norm_cat(k) for k in c.get("draftCats") or [] if E.norm_cat(k)))
     if os.environ.get("JIRA_BASE_URL") and not c.get("baseUrl"):
         c["baseUrl"] = os.environ["JIRA_BASE_URL"]
     return c
@@ -104,8 +105,7 @@ def mask(text):
 
 
 # ============================================================ 英文短句
-CAT_EN = {"ENVIRONMENT": "Environment issue", "POPUP_INTERFERENCE": "Popup interference", "SCRIPT_ISSUE": "Test script issue", "TEST_DATA": "Test data issue",
-          "PRODUCT_DEFECT": "Suspected product defect", "NEEDS_HUMAN": "Needs manual analysis"}
+CAT_EN = {k: v.get("en") or k for k, v in E.CATS.items()}
 CHECK_EN = {"ok": "data exists and is in the expected state", "missing": "data does not exist", "used": "data has already been used", "invalid": "data state does not meet the test precondition",
             "lock_prev": "locked by an earlier failed case in the same run (not released)", "lock_other": "locked by another user or run", "lock_unknown": "lock owner not found",
             "cfg_missing": "the configuration should exist but is missing in the test environment", "cfg_ok": "the configuration is correct but the system still fails",
@@ -178,7 +178,8 @@ def english(c) -> dict:
         basis += " The business transaction had already been submitted successfully; the failure occurred during result verification."
     if c.get("override"):
         basis = "Reviewer conclusion: " + _s(c["override"].get("reason")) + " (" + CAT_EN[c["override"]["cat"]] + ")"
-    return {"cat": CAT_EN[c["final"]], "status": "confirmed by reviewer" if c.get("override") else "confirmed by rule" if a["status"] == "confirmed" else "to be confirmed",
+    lv = c.get("level")
+    return {"cat": CAT_EN[c["final"]], "status": "confirmed by reviewer" if c.get("override") or c.get("reviewed") else "to be confirmed" if lv in E.QUEUE_LEVELS else "confirmed (" + {"rule": "rule", "history": "history", "ai": "AI screenshot reading", "shot": "screenshot"}.get(lv, "rule") + ")",
             "basis": basis, "next": t[1]}
 
 
@@ -223,7 +224,7 @@ def jira_phrase(c) -> dict:
         "AST1": "an assertion failure (expected and actual values are different)", "AST2": "an assertion failure",
         "OBS-BLANK": "a blank/error page", "OBS-OTHER": "the wrong window/page", "OBS-DIS": "a disabled control", "OBS-DESK": "a locked/disconnected desktop", "OBS-OK": "the element not found error",
     }
-    if sys_ and re.match(r"^(SYS|DATA|CHK-LOCK|CHK-CFG|BIZ|POP1|POP2|OBS-POP)", a["rule"]):
+    if sys_ and re.match(r"^(SYS|DATA|CHK-LOCK|CHK-CFG|BIZ|POP1|POP2|OBS-POP|LEX|SHOT-ENV)", a["rule"]):
         problem = 'the popup error "' + _cut(sys_, 100) + '"'
     elif re.match(r"^BIZ", a["rule"]) or (a.get("custom") and hit):
         problem = 'the "' + _cut(hit, 80) + '" error'
@@ -270,11 +271,15 @@ def cause_phrase(c) -> dict:
         src = "\n".join(x for x in [c.get("pageText"), c.get("alertText"), sys_, c.get("error")] if x)
         line = next((l for l in src.split("\n") if _s(hit).lower() in l.lower()), hit)
         return {"text": _words(line).lower(), "sure": True}
-    if sys_ and re.match(r"^(SYS|DATA|CHK-LOCK|CHK-CFG|OBS-POP)", a["rule"]):
+    if sys_ and re.match(r"^(SYS|DATA|CHK-LOCK|CHK-CFG|OBS-POP|LEX)", a["rule"]):
         return {"text": 'popup error "' + _words(sys_) + '"', "sure": True}
-    if cat == "ENVIRONMENT":
+    if a["rule"] == "LEX" and hit:
+        return {"text": 'system message "' + _words(hit) + '"', "sure": True}
+    if cat == E.ENV:
         return {"text": "test environment error (" + _words(hit or c.get("exception") or "unknown") + ")", "sure": bool(hit)}
-    if cat == "POPUP_INTERFERENCE":
+    if cat == E.DEP:
+        return {"text": "deployment / configuration missing" + (' "' + _words(hit) + '"' if hit else ""), "sure": bool(hit)}
+    if cat == E.POP:
         return {"text": "unexpected popup" + (' "' + _words(hit) + '"' if hit else ""), "sure": bool(hit)}
     if c.get("exception") in EXC_EN:
         return {"text": EXC_EN[c["exception"]], "sure": False}
@@ -288,18 +293,20 @@ def cause_phrase(c) -> dict:
          "SCR2": "invalid locator", "SCR3": "test code error (" + _s(c.get("exception")) + ")" + fn, "OBS-OK": "element not found although the page is displayed" + fn,
          "OBS-BLANK": "page not displayed correctly", "OBS-OTHER": "previous step did not take effect" + fn, "OBS-DIS": "control disabled" + fn, "OBS-DESK": "execution machine desktop unavailable"}
     if a["rule"] in R:
-        return {"text": R[a["rule"]], "sure": a["status"] == "confirmed" or bool(c.get("override"))}
+        return {"text": R[a["rule"]], "sure": a["status"] == "confirmed" or bool(c.get("override")) or bool(c.get("reviewed"))}
     return {"text": "[cause TBD]", "sure": False}
 
 
 def priority_of(c, cfg) -> dict:
     cat = c["final"]
-    if cat == "PRODUCT_DEFECT":
+    if cat == E.DEF:
         txt = " ".join(_s(c.get(k)) for k in ("name", "module", "error")).lower()
         kw = next((w for w in cfg["highKeywords"] if w.lower() in txt), None)
         return {"v": "High", "why": "产品问题，涉及“" + kw + "”（出单/核保/支付/金额类）"} if kw else {"v": "Medium", "why": "其他产品问题"}
-    if cat in ("TEST_DATA", "SCRIPT_ISSUE", "POPUP_INTERFERENCE"):
-        return {"v": "Low", "why": "测试数据 / 脚本 / 弹窗类问题"}
+    if cat == E.DEP:
+        return {"v": "Medium", "why": "部署 / 配置问题"}
+    if cat in (E.DATA, E.SCR, E.POP, E.VC, E.NAI):
+        return {"v": "Low", "why": "测试数据 / 脚本 / 弹窗 / 需求变更类问题"}
     return {"v": "Medium", "why": "默认"}
 
 
@@ -351,18 +358,19 @@ def script_fields(d, c, run, cfg, case_of) -> dict:
     mod = c.get("module") or feature_of(c) or "Regression"
     cause, P, pr = cause_phrase(c), jira_phrase(c), priority_of(c, cfg)
     redundant = re.sub(r"^(processing|running) ", "", P["action"]) == mod.lower() or P["action"].startswith("running ")
-    summary = (cfg["titleTpl"].replace("{system}", cfg["system"]).replace("{market}", cfg["market"]).replace("{module}", mod)
+    system = _s(run.get("system")) or cfg["system"]
+    summary = (cfg["titleTpl"].replace("{system}", system).replace("{market}", cfg["market"]).replace("{module}", mod)
                .replace("{case}", _s(c["id"]) + (" (rerun)" if c.get("parent") else "")).replace("{cases}", "case").replace("{n}", "1").replace("{cause}", cause["text"]))
     summary = re.sub(r"\s+", " ", summary).strip()
     tpl = cfg["descTpl"].replace(" when {action}", "") if redundant else cfg["descTpl"]
-    opening = (tpl.replace("{env}", run.get("env") or "").replace("{system}", cfg["system"]).replace("{market}", cfg["market"]).replace("{module}", mod)
+    opening = (tpl.replace("{env}", run.get("env") or "").replace("{system}", system).replace("{market}", cfg["market"]).replace("{module}", mod)
                .replace("{case}", _s(c["id"])).replace("{problem}", P["problem"]).replace("{action}", P["action"]))
     opening = re.sub(r"^\s*-\s*", "", re.sub(r"\s+", " ", opening)).strip()
     chk = "I checked the test data: " + (CHECK_EN.get(c["dataCheck"]) or E.DATA_CHECK.get(c["dataCheck"], "")) + (" (" + c["dataNote"] + ")" if c.get("dataNote") else "") + "." if c.get("dataCheck") else ""
     environment = "\n".join(["Environment: " + (run.get("env") or "-"), "Device: " + (c.get("device") or run.get("device") or "-"), "Run: " + (run.get("name") or "-"),
                              "Test plan: " + (run.get("plan") or "-"), "Executed at: " + (c.get("start") or run.get("at") or "-") + " (UTC+8)"])
     sh = shot_list(c.get("shots"), c.get("screenshot")) + ([] if c.get("parent") else shot_list(c.get("shots2"), (c.get("r2") or {}).get("screenshot")))
-    return {"summary": summary, "issueType": cfg["issueTypeEnv"] if c["final"] == "ENVIRONMENT" else cfg["issueType"], "priority": pr["v"], "system": cfg["system"],
+    return {"summary": summary, "issueType": cfg["issueTypeEnv"] if c["final"] in (E.ENV, E.DEP) else cfg["issueType"], "priority": pr["v"], "system": system,
             "components": cfg["components"], "labels": cfg["labels"], "environment": environment,
             "desc": "\n".join(x for x in [opening, chk] if x) + "\n\n" + "\n".join(run_lines(c, case_of)),
             "data": "\n".join(k + ": " + v for k, v in test_data(c).items()),
@@ -434,8 +442,8 @@ def validate(d, c, drafts, case_of) -> dict:
     txt = "\n".join(_s(f.get(k)) for k in ("summary", "environment", "desc", "data"))
     if mask(txt) != txt:
         errs.append("内容中有疑似个人信息（证件号、手机号、邮箱、卡号）")
-    if c and not c.get("override") and c["auto"]["status"] == "suspected" and not d.get("ack"):
-        warns.append({"k": "sus", "t": "这个用例的分类还是“待复核”（" + c["auto"]["brief"] + "）"})
+    if c and c.get("queue") and not d.get("ack"):
+        warns.append({"k": "sus", "t": "这个用例的分类还没确认（" + (c.get("short") or c["auto"]["brief"]) + "），确认后再提交"})
     meta = d.get("meta") or {}
     if meta and not meta.get("causeSure") and d["src"].get("summary") == "脚本":
         warns.append({"t": "标题中的原因由异常类型推出，不一定是真正原因，请对照证据修改"})
@@ -448,8 +456,13 @@ def validate(d, c, drafts, case_of) -> dict:
 
 
 # ============================================================ 导出、提交
+def sig_label(sig) -> str:
+    """同一报错指纹的单都带这个标签，提交前按它在 Jira 里查重（跨批次也能找到）。"""
+    return "tasig-" + hashlib.sha1(_s(sig).encode("utf-8")).hexdigest()[:10]
+
+
 def labels_of(d) -> list[str]:
-    lst = [x for x in re.split(r"[,，\s]+", d["f"].get("labels") or "") if x] + ["triage-" + d["id"]]
+    lst = [x for x in re.split(r"[,，\s]+", d["f"].get("labels") or "") if x] + ["triage-" + d["id"]] + ([sig_label(d["sig"])] if d.get("sig") else [])
     return [re.sub(r"\s+", "-", x) for x in dict.fromkeys(lst)]
 
 
@@ -466,9 +479,12 @@ def payload(d, cfg, cases, run) -> dict:
         fields["environment"] = mk(f["environment"])
     if cfg.get("systemField"):
         fields[cfg["systemField"]] = {"value": f["system"]}
+    if cfg.get("rootCauseField"):
+        fields[cfg["rootCauseField"]] = {"value": d["cat"]}
     c = cases[0] if cases else {}
     pool = (c.get("shots") or []) + (c.get("shots2") or [])
     return {"draftId": d["id"], "mode": d["mode"], "target": d.get("target") if d["mode"] == "comment" else None, "idempotencyLabel": "triage-" + d["id"],
+            "sigLabel": sig_label(d["sig"]) if d.get("sig") else "",
             "fields": fields if d["mode"] == "create" else None,
             "comment": mk("h4. Automated regression " + _s(run.get("name")) + ": occurred again in " + _s(c.get("id")) + "\n\n" + wiki(d, cfg)) if d["mode"] == "comment" else None,
             "attachments": [{"fileName": n, "file": next((s.get("file") for s in pool if _base(s["name"]) == n), None)} for n in (d.get("meta") or {}).get("attach") or []],
@@ -565,13 +581,15 @@ def submit(items: list[dict], cfg: dict, dry_run: bool, file_of) -> list[dict]:
                 continue
             if p["mode"] == "create":
                 cid = p["cases"][0]["id"] if p["cases"] else ""
-                dup = j.search("project = " + _jql_str(cfg["project"]) + " AND statusCategory != Done AND summary ~ " + _jql_str(cid), n=3) if cid else []
+                dup = j.search("labels = " + _jql_str(p["sigLabel"]) + " AND statusCategory != Done", n=3) if p.get("sigLabel") else []
+                if not dup and cid:
+                    dup = j.search("project = " + _jql_str(cfg["project"]) + " AND statusCategory != Done AND summary ~ " + _jql_str(cid), n=3)
                 if dup:
                     r.update(duplicateOf=dup[0]["key"], duplicateSummary=dup[0]["fields"].get("summary", ""))
             else:
                 j.req("GET", "/rest/api/2/issue/" + p["target"] + "?fields=summary")
             if dry_run:
-                r["message"] = "可以提交" if not r.get("duplicateOf") else "有未关闭的单标题里有同一个用例编号"
+                r["message"] = "可以提交" if not r.get("duplicateOf") else "已有未关闭的单是同一报错或同一用例：" + r["duplicateOf"]
                 out.append(r)
                 continue
             if p["mode"] == "create":

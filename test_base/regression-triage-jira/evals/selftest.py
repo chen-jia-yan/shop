@@ -14,6 +14,7 @@ import tempfile
 import threading
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -142,11 +143,11 @@ def t_shot():
     E.classify_all(cs, rules)
     S.groups(cs)
     a1 = cs[0]["auto"]
-    check("自动看图：弹窗文字命中清单、和日志不矛盾 → 直接确定", cs[0]["final"] == "TEST_DATA" and a1["status"] == "confirmed" and "自动看图" in a1["flags"], (cs[0]["final"], a1["status"], a1["rule"], a1["flags"]))
+    check("自动看图：弹窗文字命中清单、和日志不矛盾 → 直接确定", cs[0]["final"] == "Data-Issue" and a1["status"] == "confirmed" and "自动看图" in a1["flags"], (cs[0]["final"], a1["status"], a1["rule"], a1["flags"]))
     check("自动看图：证据写进依据", any("自动看图" in w for w in a1["why"]) and any(e["kind"] == "obs" and "弹窗" in e["text"] for e in a1["ev"]), a1["why"])
-    check("自动看图：只靠新出现的文字 → 待复核", cs[2]["final"] == "TEST_DATA" and cs[2]["auto"]["status"] == "suspected", (cs[2]["final"], cs[2]["auto"]["status"]))
-    check("自动看图：白屏 → 疑似环境、建议重跑", cs[3]["auto"]["rule"] == "SHOT-BLANK" and cs[3]["final"] == "ENVIRONMENT" and cs[3]["plan"]["b"] == "go", (cs[3]["auto"]["rule"], cs[3]["plan"]))
-    check("自动看图：日志已确认时以日志为准", cs[4]["final"] == "ENVIRONMENT" and cs[4]["auto"]["status"] == "confirmed", (cs[4]["final"], cs[4]["auto"]["rule"]))
+    check("自动看图：只靠新出现的文字 → 建议", cs[2]["final"] == "Data-Issue" and cs[2]["auto"]["status"] == "suspected", (cs[2]["final"], cs[2]["auto"]["status"]))
+    check("自动看图：白屏 → 疑似环境、建议重跑", cs[3]["auto"]["rule"] == "SHOT-BLANK" and cs[3]["final"] == "Environment" and cs[3]["plan"]["b"] == "go", (cs[3]["auto"]["rule"], cs[3]["plan"]))
+    check("自动看图：日志已确认时以日志为准", cs[4]["final"] == "Environment" and cs[4]["auto"]["status"] == "confirmed", (cs[4]["final"], cs[4]["auto"]["rule"]))
     g = cs[0].get("shotGroup")
     check("自动看图：同一个弹窗归成一组", g and g["n"] == 3 and cs[1].get("shotGroup", {}).get("id") == g["id"] and cs[4].get("shotGroup", {}).get("id") == g["id"], g)
 
@@ -164,20 +165,20 @@ def t_store(tmp: Path):
     r = st.do_import(p["token"], 0, MAP, {"name": "批次1", "env": "U401"})
     rid = r["run"]
     cs = {c["id"]: c for c in st.analyzed()}
-    check("锁单判为测试数据", cs["TC01"]["final"] == "TEST_DATA", cs["TC01"]["final"])
+    check("锁单判为测试数据", cs["TC01"]["final"] == "Data-Issue", cs["TC01"]["final"])
     check("截图存成文件", len(cs["TC01"]["shots"]) == 1 and (tmp / "ws" / "runs" / rid / "shots" / st.stored(cs["TC01"]["uid"])["shots"][0]["file"]).exists())
-    check("桌面不可用判为环境", cs["TC03"]["final"] == "ENVIRONMENT")
+    check("桌面不可用判为环境", cs["TC03"]["final"] == "Environment" and cs["TC03"]["level"] == "rule" and not cs["TC03"]["queue"], (cs["TC03"]["final"], cs["TC03"].get("level")))
     u4 = cs["TC04"]["uid"]
     # 人工记录
     st.set_case([u4], {"obs": {"kind": "popup", "text": "Policy is being edited by batch job"}})
     check("截图观察后重新分析", st.case(u4)["auto"]["rule"].startswith("OBS"), st.case(u4)["auto"]["rule"])
-    # AI 看图（ta.py record）：分类要变，结论是“待复核”
+    # AI 看图（ta.py record）：分类要变；只是现象（页面正常）→ “建议”
     st.set_case([u4], {"obs": {"kind": "normal", "by": "AI"}})
     c4 = st.case(u4)
-    check("AI 看图后重新分类", c4["final"] == "SCRIPT_ISSUE" and c4["auto"]["status"] == "suspected", (c4["final"], c4["auto"]["status"]))
-    st.set_case([u4], {"obs": None, "ai": {"cat": "TEST_DATA", "reason": "批处理占用保单"}})
+    check("AI 看图后重新分类", c4["final"] == "Automation_script" and c4["auto"]["status"] == "suspected" and c4["level"] == "suggest", (c4["final"], c4["auto"]["status"], c4.get("level")))
+    st.set_case([u4], {"obs": None, "ai": {"cat": "TEST_DATA", "reason": "批处理占用保单"}})  # 旧分类代码也认
     c4 = st.case(u4)
-    check("AI 判断补充规则", c4["final"] == "TEST_DATA" and c4["aiUsed"] and "AI 判断" in c4["auto"]["flags"], (c4["final"], c4["auto"]["flags"]))
+    check("AI 判断补充规则（没引用原文 → 建议）", c4["final"] == "Data-Issue" and c4["level"] == "suggest" and c4["aiUsed"] and "AI 判断" in c4["auto"]["flags"], (c4["final"], c4["auto"]["flags"]))
     for bad_v in ({"obs": {"kind": "nope"}}, {"ai": {"cat": "NOPE", "reason": "x"}}, {"ai": {"cat": "TEST_DATA", "reason": ""}}):
         try:
             st.set_case([u4], bad_v)
@@ -231,10 +232,61 @@ def t_store(tmp: Path):
     check("Jira CSV", csv_text.startswith("﻿Summary") and "triage-" + d["id"] in csv_text)
     pl = st.jira_payloads([d["id"]])[0]
     check("提交内容", pl["fields"]["project"]["key"] == "ROTQA" and "triage-" + d["id"] in pl["fields"]["labels"])
+    check("提交内容：报错指纹标签（查重用）", pl.get("sigLabel", "").startswith("tasig-") and pl["sigLabel"] in pl["fields"]["labels"], pl.get("sigLabel"))
     check("导出 CSV", "TC04" in st.cases_csv(rid))
+    # 复核标记 √、重跑安排
+    st.set_case([u1], {"review": {"by": "自检"}}, "自检")
+    c1 = st.case(u1)
+    check("复核：打上 √（复核人、时间）", c1["reviewed"] and c1["review"]["by"] == "自检" and c1["review"].get("at") and not c1["queue"], c1.get("review"))
+    st.set_case([u1], {"review": None})
+    check("复核：可以取消", not st.case(u1)["reviewed"])
+    try:
+        st.set_case([u4], {"planSet": {"b": "other"}})
+        check("其他安排要写明", False)
+    except T.UserError:
+        pass
+    st.set_case([u4], {"planSet": {"b": "other", "note": "等下周版本"}}, "自检")
+    check("重跑安排：人工改为其他安排", st.case(u4)["plan"]["b"] == "other" and "等下周版本" in st.case(u4)["plan"]["why"], st.case(u4)["plan"])
+    st.set_case([u4], {"planSet": None})
+    # AI 判断引用了日志 / 截图里能找到的原文 → AI 确认（不用人再看）
+    st.set_case([u4], {"ai": {"cat": "Data-Issue", "reason": "批处理占用保单", "quote": "Policy is being edited by batch job"}})
+    st.save_custom([], "自检", "暂时去掉自定义规则")
+    c4 = st.case(u4)
+    check("AI 引用原文 → AI 确认", c4["aiUsed"] and c4["level"] == "ai" and not c4["queue"], (c4["final"], c4.get("level"), c4["auto"]["rule"]))
+    st.set_case([u4], {"ai": None})
+    st.save_custom([rule], "自检", "恢复自定义规则")
+    # 人工改判：自动存成纠错样本（带候选规则）+ 历史记忆；候选规则一键采纳
+    n0 = len(st.corr["items"])
+    st.set_case([u3], {"override": {"cat": "PreventProdIncident", "reason": "自检：假设是产品问题"}}, "自检")
+    c3 = st.case(u3)
+    check("改判：自动打 √、等级为人工改判", c3["reviewed"] and c3["level"] == "manual", (c3.get("review"), c3.get("level")))
+    auto_items = [x for x in st.corr["items"][n0:] if x.get("auto")]
+    check("改判：自动存成纠错样本", len(auto_items) == 1 and auto_items[0]["expect"]["category"] == "PreventProdIncident" and auto_items[0].get("suggest"), st.corr["items"][n0:])
+    check("改判：写进历史记忆", len(st.history) >= 1 and any(h.get("cat") == "PreventProdIncident" for h in st.history.values()), st.history)
+    if auto_items:
+        out = st.adopt_correction(auto_items[0]["id"], "自检")
+        t = next(x for x in st.test_corrections() if x["id"] == auto_items[0]["id"])
+        check("采纳候选规则后样本判对", t["ok"] and out.get("adopted"), (t, out.get("adopted")))
+        st.save_custom([rule], "自检", "去掉采纳的规则")
+        st.corr["items"] = [x for x in st.corr["items"] if x["id"] != auto_items[0]["id"]]
+        st.save_corr()
+    st.set_case([u3], {"override": None, "review": None})
+    # 证据抽屉：完整日志按需取；列表里不带大段证据
+    det = st.case_detail(u1)
+    check("证据：完整日志", "currently used by other user" in det["log"] and det["ev"], det.get("log", "")[:80])
+    v = next(x for x in st.cases_view() if x["uid"] == u1)
+    check("列表不带大段证据、带编号和归组", "ev" not in v["auto"] and v.get("seq") and v.get("grp") and v.get("short"), list(v["auto"]))
     s = st.state()
     json.dumps(s, ensure_ascii=False)
-    check("页面数据", len(s["cases"]) >= 5 and s["meta"]["CATS"] and s["corrections"][0]["test"]["ok"])
+    check("页面数据", len(s["cases"]) >= 5 and s["meta"]["CATS"] and s["meta"]["LEVELS"] and s["corrections"][0]["test"]["ok"])
+    check("批次洞察", (s["insights"].get(rid) or {}).get("headline", "").startswith("共执行"), s["insights"].get(rid))
+    gs = E.groups_of([c for c in st.analyzed() if c.get("run") == rid])
+    check("同一原因归组", gs and all(g["n"] == len(g["cases"]) for g in gs), [(g["key"], g["n"]) for g in gs])
+    check("编号区间", E.seq_ranges([15, 16, 17, 18, 19, 21, 22, 30]) == "15–19、21、22、30" or E.seq_ranges([15, 16, 17, 18, 19, 21, 22, 30]).startswith("15–19"), E.seq_ranges([15, 16, 17, 18, 19, 21, 22, 30]))
+    # 后台加载：页面先打开，数据加载完再响应
+    st3 = T.Store(ws=tmp / "ws", rules_file=cfg / "rules.json", corr_file=cfg / "corrections.json", jira_file=cfg / "jira.json", auto_ocr=False, lazy=True)
+    st3.wait_ready()
+    check("后台加载", st3.ready.is_set() and len(st3.runs) == 1)
     # 重新打开（读文件）结果相同
     st2 = T.Store(ws=tmp / "ws", rules_file=cfg / "rules.json", corr_file=cfg / "corrections.json", jira_file=cfg / "jira.json", auto_ocr=False)
     check("重新打开结果相同", {c["uid"]: c["final"] for c in st2.analyzed() if c.get("failed")} == {c["uid"]: c["final"] for c in st.analyzed() if c.get("failed")})
@@ -355,7 +407,10 @@ def t_report(st, rid):
     snap = json.loads(m.group(1)) if m else {}
     shots = [x["src"] for c in (snap.get("state") or {}).get("cases", []) for x in c.get("shots") or []]
     check("分析报告：数据和截图都在文件里", m and shots and all(s.startswith("data:image/") for s in shots) and "<script src=" not in page and "<link rel" not in page, shots[:1])
-    check("分析报告：只含这个批次", {c["run"] for c in snap["state"]["cases"]} == {rid} and len(snap["state"]["runs"]) == 1)
+    check("分析报告：只带这一批和它之前的批次，默认显示这一批", rid in {r["id"] for r in snap["state"]["runs"]} and snap.get("focus") == rid and len(snap["state"]["runs"]) <= 30, [r["id"] for r in snap["state"]["runs"]])
+    check("分析报告：别的批次不带截图", all(not c.get("shots") for c in snap["state"]["cases"] if c["run"] != rid))
+    det = (snap.get("state") or {}).get("details") or {}
+    check("分析报告：带着这一批每条失败用例的完整日志", det and all(c["uid"] in det for c in snap["state"]["cases"] if c.get("failed") and c["run"] == rid), list(det)[:3])
     p = st.write_report(rid)
     check("分析报告：固定位置", p.name == "测试分析报告.html" and p.exists(), p)
 
@@ -371,6 +426,9 @@ def t_server(st, rid):
         html = urllib.request.urlopen(base + "/", timeout=10).read().decode("utf-8")
         check("服务：页面", "测试分析助手" in html)
         check("服务：心跳", json.loads(urllib.request.urlopen(base + "/api/ping", timeout=10).read()).get("tool") == "ta-server")
+        u = next(c["uid"] for c in s["cases"] if c.get("failed"))
+        dj = json.loads(urllib.request.urlopen(base + "/api/case/detail?uid=" + urllib.parse.quote(u), timeout=10).read())
+        check("服务：证据按需取", dj.get("uid") == u and "log" in dj, list(dj))
         req = urllib.request.Request(base + "/api/case", data=b'{"uids":[],"set":{}}', method="POST", headers={"Content-Type": "application/json"})
         try:
             urllib.request.urlopen(req, timeout=10)
