@@ -1,0 +1,339 @@
+# 对比一个 case：旧版 vs 新版。只用代码判断，结果可复现。
+import bisect, difflib
+from collections import Counter, defaultdict
+from common import fitz, mask, data_kind
+
+GAP_LINES = 1    # 两处差异之间相同的行 ≤1 行，算同一处
+PART_GAP = 2     # 同一处里两个改动之间相同的词 ≤2 个，合成一个改动
+SECTION_W = 120  # 一边 ≥120 词、另一边 ≤10%：整节新增 / 删除
+MOVE_MIN = 6     # 删掉的一段和新增的一段 ≥6 个词完全相同：只是挪了位置
+CTX = 4          # 归组时用改动前后各 4 个词当“位置指纹”
+
+
+def _lis(pairs):
+    tails, idx, prev = [], [], [None] * len(pairs)
+    for k, (_, j) in enumerate(pairs):
+        p = bisect.bisect_left(tails, j)
+        if p == len(tails):
+            tails.append(j); idx.append(k)
+        else:
+            tails[p] = j; idx[p] = k
+        prev[k] = idx[p - 1] if p else None
+    out, k = [], idx[-1] if idx else None
+    while k is not None:
+        out.append(pairs[k]); k = prev[k]
+    return out[::-1]
+
+
+def _pdiff(a, b, alo, ahi, blo, bhi, out):
+    """锚点对齐：两边各只出现一次的行做锚点（patience），锚点之间递归，没有锚点再逐行细比。"""
+    while alo < ahi and blo < bhi and a[alo] == b[blo]:
+        alo += 1; blo += 1
+    while alo < ahi and blo < bhi and a[ahi - 1] == b[bhi - 1]:
+        ahi -= 1; bhi -= 1
+    if alo == ahi or blo == bhi:
+        if alo < ahi or blo < bhi:
+            out.append((alo, ahi, blo, bhi))
+        return
+    ca, cb = Counter(a[alo:ahi]), Counter(b[blo:bhi])
+    pos = {b[j]: j for j in range(blo, bhi) if cb[b[j]] == 1}
+    anchors = _lis([(i, pos[a[i]]) for i in range(alo, ahi) if ca[a[i]] == 1 and a[i] in pos])
+    if not anchors:
+        if (ahi - alo) * (bhi - blo) > 4_000_000:
+            out.append((alo, ahi, blo, bhi)); return
+        sm = difflib.SequenceMatcher(None, a[alo:ahi], b[blo:bhi], autojunk=False)
+        for t, i1, i2, j1, j2 in sm.get_opcodes():
+            if t != "equal":
+                out.append((alo + i1, alo + i2, blo + j1, blo + j2))
+        return
+    i0, j0 = alo, blo
+    for i, j in anchors:
+        _pdiff(a, b, i0, i, j0, j, out)
+        i0, j0 = i + 1, j + 1
+    _pdiff(a, b, i0, ahi, j0, bhi, out)
+
+
+def _line_gaps(do, dn):
+    a, b = [l["key"] for l in do["L"]], [l["key"] for l in dn["L"]]
+    raw = []
+    _pdiff(a, b, 0, len(a), 0, len(b), raw)
+    m = []
+    for g in sorted(raw):
+        if m and g[0] - m[-1][1] <= GAP_LINES and g[2] - m[-1][3] <= GAP_LINES:
+            x = m[-1]; m[-1] = (x[0], max(x[1], g[1]), x[2], max(x[3], g[3]))
+        else:
+            m.append(g)
+    return m
+
+
+def _wr(doc, i1, i2):
+    L = doc["L"]
+    if i1 < i2:
+        return L[i1]["w0"], L[i2 - 1]["w1"]
+    p = L[i1]["w0"] if i1 < len(L) else len(doc["W"])
+    return p, p
+
+
+def _k2(doc):
+    """行尾连字符去掉后的键：Supple- / ment 和 Supplement 视为同一词。"""
+    ends = {l["w1"] - 1 for l in doc["L"]}
+    return [w[6][:-1] if (j in ends and w[6].endswith("-") and len(w[6]) > 1) else w[6] for j, w in enumerate(doc["W"])]
+
+
+def compare(do, dn):
+    """返回 {hunks, margin, scans, page_map, check}。hunk 的 a/b 是词下标区间，parts 是区间里每个改动 [a0, a1, b0, b1]。"""
+    ka, kb = [w[6] for w in do["W"]], [w[6] for w in dn["W"]]
+    ja, jb = _k2(do), _k2(dn)
+    J = lambda arr, x, y: "".join(arr[x:y])
+    hunks = []
+    for i1, i2, j1, j2 in _line_gaps(do, dn):
+        a0, a1 = _wr(do, i1, i2)
+        b0, b1 = _wr(dn, j1, j2)
+        nla = len({do["W"][j][7] for j in range(a0, a1)})
+        nlb = len({dn["W"][j][7] for j in range(b0, b1)})
+        if J(ja, a0, a1) == J(jb, b0, b1):
+            hunks.append(dict(a=(a0, a1), b=(b0, b1), parts=[], kind="wrap", why="去掉空格、换行后两边文字完全相同"))
+            continue
+        if nla >= 2 and nlb >= 2 and Counter(ka[a0:a1]) == Counter(kb[b0:b1]):
+            hunks.append(dict(a=(a0, a1), b=(b0, b1), parts=[], kind="reorder", why="词完全相同，只是读取顺序不同（多半是表格或两栏）"))
+            continue
+        sm = difflib.SequenceMatcher(None, ka[a0:a1], kb[b0:b1], autojunk=False)
+        parts = []
+        for t, x1, x2, y1, y2 in sm.get_opcodes():
+            if t == "equal":
+                continue
+            x = (a0 + x1, a0 + x2, b0 + y1, b0 + y2)
+            if parts and x[0] - parts[-1][1] <= PART_GAP and x[2] - parts[-1][3] <= PART_GAP and \
+                    _one_line(do, parts[-1][0], x[1]) and _one_line(dn, parts[-1][2], x[3]):
+                p = parts[-1]; parts[-1] = (p[0], x[1], p[2], x[3])
+            else:
+                parts.append(x)
+        parts = [list(p) for p in parts if J(ja, p[0], p[1]) != J(jb, p[2], p[3])]
+        if not parts:
+            hunks.append(dict(a=(a0, a1), b=(b0, b1), parts=[], kind="wrap", why="去掉空格、换行后两边文字完全相同"))
+            continue
+        # 同一段落（版面块）里的改动合成一处；不同段落各自一处。
+        # 日期 / 编号类的改动不和别的改动合在一起：PDF 常把“保单号、日期”和下面的段落放在同一个块里
+        isd = lambda p: bool(data_kind(J(ka, p[0], p[1])) and data_kind(J(ka, p[0], p[1])) == data_kind(J(kb, p[2], p[3])))
+        groups = []
+        for p in parts:
+            q = groups[-1][-1] if groups else None
+            if q and isd(p) == isd(q) and (_blk(do, p[0], p[1]) == _blk(do, q[0], q[1]) or _blk(dn, p[2], p[3]) == _blk(dn, q[2], q[3])):
+                groups[-1].append(p)
+            else:
+                groups.append([p])
+        for k, gp in enumerate(groups):
+            sa0 = a0 if k == 0 else gp[0][0]
+            sb0 = b0 if k == 0 else gp[0][2]
+            sa1 = a1 if k == len(groups) - 1 else gp[-1][1]
+            sb1 = b1 if k == len(groups) - 1 else gp[-1][3]
+            hunks.append(dict(a=(sa0, sa1), b=(sb0, sb1), parts=gp))
+    _moved(hunks, ka, kb)
+    for h in hunks:
+        if "kind" not in h:
+            h["kind"], h["why"] = _kind(h, ka, kb)
+    _repeated_data(hunks, ka, kb)
+    pm = _page_map(do, dn, hunks)
+    return dict(hunks=hunks, margin=_margins(do, dn, pm), scans=_scans(do, dn), page_map=pm,
+                check=_reconstruct(ja, jb, hunks))
+
+
+def _one_line(doc, a, b):
+    """词 a..b-1 都在同一行（空区间也算）：只有同一行里的两处改动才合成一个改动。"""
+    if a >= b:
+        return True
+    W = doc["W"]
+    return W[a][7] == W[b - 1][7]
+
+
+def _blk(doc, a, b):
+    W, L = doc["W"], doc["L"]
+    if not W:
+        return None
+    j = a if a < b else a - 1
+    j = min(max(j, 0), len(W) - 1)
+    return L[W[j][7]]["g"]
+
+
+def _kind(h, ka, kb):
+    P = h["parts"]
+    if not P:
+        return ("moved", "整段只是挪了位置，内容相同") if h.get("moved_parts") else ("wrap", "去掉空格、换行后两边文字完全相同")
+    no = sum(p[1] - p[0] for p in P)
+    nn = sum(p[3] - p[2] for p in P)
+    if nn >= SECTION_W and no <= nn * 0.1:
+        return "section_add", ""
+    if no >= SECTION_W and nn <= no * 0.1:
+        return "section_del", ""
+    if all(mask("".join(ka[p[0]:p[1]])) == mask("".join(kb[p[2]:p[3]])) for p in P):
+        return "num", ""
+    if all(p[0] == p[1] for p in P):
+        return "add", ""
+    if all(p[2] == p[3] for p in P):
+        return "del", ""
+    return "chg", ""
+
+
+def _moved(hunks, ka, kb):
+    """一段字在旧版某处被删、在新版别处原样出现：只是挪了位置，不算内容变化。"""
+    dels, adds = defaultdict(list), defaultdict(list)
+    for hi, h in enumerate(hunks):
+        for pi, p in enumerate(h["parts"]):
+            if p[2] == p[3] and p[1] - p[0] >= MOVE_MIN:
+                dels["".join(ka[p[0]:p[1]])].append((hi, pi))
+            if p[0] == p[1] and p[3] - p[2] >= MOVE_MIN:
+                adds["".join(kb[p[2]:p[3]])].append((hi, pi))
+    mv = defaultdict(set)
+    for k, ds in dels.items():
+        for d, a in zip(ds, adds.get(k, [])):
+            mv[d[0]].add(d[1]); mv[a[0]].add(a[1])
+    for hi, s in mv.items():
+        h = hunks[hi]
+        h["moved_parts"] = [h["parts"][i] for i in sorted(s)]
+        h["parts"] = [p for i, p in enumerate(h["parts"]) if i not in s]
+
+
+def _repeated_data(hunks, ka, kb):
+    """日期 / 纯数字编号，且同一个“旧值 → 新值”在本 case 里出现 ≥2 次：每次生成都会变的值（保单号、出单日期）。
+    只出现 1 次的不过滤，留给跨 case 判断和人工确认。金额永远不算。"""
+    cnt = Counter()
+    for h in hunks:
+        for p in h["parts"]:
+            o, n = "".join(ka[p[0]:p[1]]), "".join(kb[p[2]:p[3]])
+            if data_kind(o) and data_kind(o) == data_kind(n):
+                cnt[(o, n)] += 1
+    for h in hunks:
+        if h["kind"] in ("wrap", "reorder", "moved") or not h["parts"]:
+            continue
+        flags = []
+        for p in h["parts"]:
+            o, n = "".join(ka[p[0]:p[1]]), "".join(kb[p[2]:p[3]])
+            k = data_kind(o)
+            flags.append(bool(k and k == data_kind(n) and cnt[(o, n)] >= 2))
+            p.append(k if (k and k == data_kind(n)) else None)     # p[4]：这个改动是不是日期 / 编号
+        if all(flags):
+            h["kind"] = "data"
+            h["why"] = "日期 / 编号：同一个旧值 → 新值在本 case 里统一替换了多处，是每次生成都会变的值"
+
+
+def _page_map(do, dn, hunks):
+    """旧版第几页对应新版第几页：用相同的词投票。"""
+    votes = defaultdict(Counter)
+    pa = pb = 0
+    for h in sorted(hunks, key=lambda h: h["a"]) + [dict(a=(len(do["W"]),) * 2, b=(len(dn["W"]),) * 2)]:
+        for k in range(min(h["a"][0] - pa, h["b"][0] - pb)):
+            votes[do["W"][pa + k][0]][dn["W"][pb + k][0]] += 1
+        pa, pb = h["a"][1], h["b"][1]
+    pm = {p: c.most_common(1)[0][0] for p, c in votes.items()}
+    for p in range(len(do["P"])):
+        if p not in pm and p < len(dn["P"]):
+            pm[p] = p
+    return pm
+
+
+def _tok_only_pageno(o, n):
+    a, b = o.split(), n.split()
+    if len(a) != len(b):
+        return False
+    d = [(x, y) for x, y in zip(a, b) if x != y]
+    return bool(d) and all(x.isdigit() and y.isdigit() and len(x) <= 4 and len(y) <= 4 for x, y in d)
+
+
+def _margins(do, dn, pm):
+    """页眉页脚单独比：不参与正文对齐，但有变化（版本号、新增一行）要报出来，不能悄悄丢掉。"""
+    agg = {}
+    st = Counter()
+    for p, q in sorted(pm.items()):
+        if q >= len(dn["M"]):
+            continue
+        mo = [m for m in do["M"][p] if not m["pn"]]
+        mn = [m for m in dn["M"][q] if not m["pn"]]
+        st["page_no"] += sum(1 for m in do["M"][p] if m["pn"])
+        ko, kn = {m["key"] for m in mo}, {m["key"] for m in mn}
+        ro = [m for m in mo if m["key"] not in kn]
+        rn = [m for m in mn if m["key"] not in ko]
+        st["same"] += len(mo) - len(ro)
+        used = set()
+        for m in ro:
+            cy = (m["r"][1] + m["r"][3]) / 2
+            best = min((x for x in range(len(rn)) if x not in used),
+                       key=lambda x: abs((rn[x]["r"][1] + rn[x]["r"][3]) / 2 - cy), default=None)
+            if best is not None and abs((rn[best]["r"][1] + rn[best]["r"][3]) / 2 - cy) < 15:
+                used.add(best)
+                n = rn[best]
+                if _tok_only_pageno(m["text"], n["text"]):
+                    st["page_counter"] += 1
+                    continue
+                _agg(agg, "chg", m, n, p, q)
+            else:
+                _agg(agg, "del", m, None, p, q)
+        for x, n in enumerate(rn):
+            if x not in used:
+                _agg(agg, "add", None, n, p, q)
+    return dict(items=list(agg.values()), stat=dict(st))
+
+
+def _agg(agg, sub, m, n, p, q):
+    k = (sub, m["key"] if m else "", n["key"] if n else "")
+    if k not in agg:
+        agg[k] = dict(sub=sub, old=m["text"] if m else "", new=n["text"] if n else "", pages=[],
+                      ro=list(m["r"]) if m else None, rn=list(n["r"]) if n else None, p=p, q=q)
+    agg[k]["pages"].append([p, q])
+
+
+def _gray(pg):
+    return pg.get_pixmap(dpi=50, colorspace=fitz.csGRAY, alpha=False)
+
+
+def _scans(do, dn):
+    """扫描页：按图片指纹对齐（插页、删页也能对上），图片相同就不用看；不同再比像素，并记下差异区域。"""
+    so = [i for i, p in enumerate(do["P"]) if p["kind"] in ("scan", "mixed")]
+    sn = [i for i, p in enumerate(dn["P"]) if p["kind"] in ("scan", "mixed")]
+    ho, hn = [do["P"][i]["img"] for i in so], [dn["P"][i]["img"] for i in sn]
+    out, st = [], Counter()
+    for t, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ho, hn, autojunk=False).get_opcodes():
+        if t == "equal":
+            st["same_image"] += i2 - i1
+            continue
+        for k in range(max(i2 - i1, j2 - j1)):
+            p = so[i1 + k] if i1 + k < i2 else None
+            q = sn[j1 + k] if j1 + k < j2 else None
+            if p is None or q is None:
+                out.append(dict(sub="add" if p is None else "del", p=p, q=q, box=None))
+                continue
+            a, b = _gray(do["pdf"][p]), _gray(dn["pdf"][q])
+            if (a.width, a.height) != (b.width, b.height):
+                out.append(dict(sub="size", p=p, q=q, box=None)); continue
+            if a.samples == b.samples:
+                st["same_pixels"] += 1; continue
+            n, x0, y0, x1, y1 = 0, a.width, a.height, -1, -1
+            for idx, (u, v) in enumerate(zip(a.samples, b.samples)):
+                if abs(u - v) > 24:
+                    n += 1
+                    y, x = divmod(idx, a.stride)
+                    x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+            if n < a.width * a.height * 0.0005:
+                st["noise"] += 1; continue
+            s = 72 / 50
+            out.append(dict(sub="chg", p=p, q=q, box=[x0 * s, y0 * s, (x1 + 1) * s, (y1 + 1) * s],
+                            mixed=do["P"][p]["kind"] == "mixed"))
+    return dict(items=out, stat=dict(st), old=len(so), new=len(sn))
+
+
+def _reconstruct(ja, jb, hunks):
+    """自检：各处差异之间“相同”的部分，两边文字必须真的相同（只允许行尾连字符不同），最后一处之后也一样。
+    不满足就说明对齐有错，不能出交付。"""
+    pa = pb = 0
+    bad = 0
+    for h in sorted(hunks, key=lambda h: (h["a"], h["b"])):
+        (a0, a1), (b0, b1) = h["a"], h["b"]
+        if a0 < pa or b0 < pb or "".join(ja[pa:a0]) != "".join(jb[pb:b0]):
+            bad += 1
+        pa, pb = max(pa, a1), max(pb, b1)
+    if "".join(ja[pa:]) != "".join(jb[pb:]):
+        bad += 1
+    cov = Counter()
+    for h in hunks:
+        cov[h["kind"]] += h["a"][1] - h["a"][0]
+    eq = len(ja) - sum(h["a"][1] - h["a"][0] for h in hunks)
+    return dict(ok=bad == 0, bad=bad, words_old=len(ja), words_new=len(jb), words_equal=eq, words_by_kind=dict(cov))

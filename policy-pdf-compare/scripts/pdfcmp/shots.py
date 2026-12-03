@@ -1,0 +1,133 @@
+# 截图：位置在对比时就已确定（词下标 → 页码 + 坐标），这里只负责画框、裁图，不再“回 PDF 搜文字”
+from collections import defaultdict
+from common import fitz
+
+ZOOM = 2.0
+MIN_H, MAX_H = 230, 620     # 截图高度（pt）：至少 230，最多 620
+PAD = 50
+MANY = 12                   # 一页上超过 12 个框（整节新增等）就合成一个大框
+RED = (0.85, 0, 0)
+
+
+def _runs(doc, rngs, side):
+    """每个改动 → 每一行上连续改动的词合成一个框；空的一边 → 插入点（竖虚线）。"""
+    W = doc["W"]
+    boxes, ins = defaultdict(list), defaultdict(list)
+    for p in rngs:
+        a, b = (p[0], p[1]) if side == 0 else (p[2], p[3])
+        if a < b:
+            run = None
+            for k in range(a, b):
+                w = W[k]
+                if run and run[0] == w[7]:
+                    run[2:] = [min(run[2], w[1]), min(run[3], w[2]), max(run[4], w[3]), max(run[5], w[4])]
+                else:
+                    if run:
+                        boxes[run[1]].append(run[2:])
+                    run = [w[7], w[0], w[1], w[2], w[3], w[4]]
+            if run:
+                boxes[run[1]].append(run[2:])
+        elif W:
+            if 0 < a <= len(W):
+                w = W[a - 1]; ins[w[0]].append((w[3] + 1.5, w[2], w[4]))
+            else:
+                w = W[0]; ins[w[0]].append((w[1] - 1.5, w[2], w[4]))
+    return boxes, ins
+
+
+def _clip(pg, rects):
+    pr = pg.rect
+    y0 = min(r[1] for r in rects) - PAD
+    y1 = max(r[3] for r in rects) + PAD
+    if y1 - y0 < MIN_H:
+        d = (MIN_H - (y1 - y0)) / 2; y0 -= d; y1 += d
+    if y1 - y0 > MAX_H:
+        y1 = y0 + MAX_H
+    if y0 < 0:
+        y1 -= y0; y0 = 0
+    if y1 > pr.height:
+        y0 = max(0, y0 - (y1 - pr.height)); y1 = pr.height
+    return fitz.Rect(12, y0, pr.width - 12, y1)
+
+
+def _render(pg, clip, boxes, ins, png, zoom=ZOOM):
+    ann = []
+    try:
+        for r in boxes:
+            a = pg.add_rect_annot(fitz.Rect(r) + (-1.5, -1.5, 1.5, 1.5))
+            a.set_colors(stroke=RED); a.set_border(width=1.3); a.update(); ann.append(a)
+        for x, y0, y1 in ins:
+            a = pg.add_line_annot(fitz.Point(x, y0 - 2), fitz.Point(x, y1 + 2))
+            a.set_colors(stroke=RED); a.set_border(width=1.8, dashes=[2, 2]); a.update(); ann.append(a)
+            b = pg.add_rect_annot(fitz.Rect(x - 4, y0 - 4, x + 4, y1 + 4))
+            b.set_colors(stroke=RED); b.set_border(width=0.8, dashes=[1, 2]); b.update(); ann.append(b)
+        pg.get_pixmap(matrix=fitz.Matrix(zoom, zoom), clip=clip, annots=True).save(str(png))
+    finally:
+        for a in ann:
+            pg.delete_annot(a)
+
+
+def _side(doc, occ, side, png):
+    boxes, ins = _runs(doc, occ["rng"], side)
+    pages = sorted(set(boxes) | set(ins))
+    if not pages:
+        return dict(png=None, page=None, note="这一边没有对应的文字")
+    p = pages[0]
+    bx = boxes.get(p, [])
+    if len(bx) > MANY:
+        bx = [[min(r[0] for r in bx), min(r[1] for r in bx), max(r[2] for r in bx), max(r[3] for r in bx)]]
+    pts = [[x - 4, y0, x + 4, y1] for x, y0, y1 in ins.get(p, [])]
+    pg = doc["pdf"][p]
+    _render(pg, _clip(pg, bx + pts), bx, ins.get(p, []), png)
+    note = ""
+    if ins.get(p) and not bx:
+        note = "虚线处是插入位置（这一边没有这段文字）"
+    if len(pages) > 1:
+        note = (note + "；" if note else "") + "改动跨到第 " + "、".join(str(x + 1) for x in pages[1:4]) + " 页，这里只截第 " + str(p + 1) + " 页"
+    return dict(png=png.name, page=p + 1, note=note)
+
+
+def _margin_side(doc, p, r, other_r, png, missing):
+    if p is None or p >= len(doc["pdf"]):
+        return dict(png=None, page=None, note=missing)
+    pg = doc["pdf"][p]
+    rr = r or other_r
+    clip = _clip(pg, [rr])
+    _render(pg, clip, [r] if r else [], [], png)
+    return dict(png=png.name, page=p + 1, note="" if r else missing)
+
+
+def _scan_side(doc, p, box, png, missing):
+    if p is None:
+        return dict(png=None, page=None, note=missing)
+    pg = doc["pdf"][p]
+    if box:
+        _render(pg, _clip(pg, [box]), [box], [], png)
+        return dict(png=png.name, page=p + 1, note="扫描页，框出的是像素不同的区域，需要人工看")
+    _render(pg, pg.rect, [], [], png, zoom=1.2)
+    return dict(png=png.name, page=p + 1, note="扫描页整页")
+
+
+def shoot(diffs, docs, shot_dir):
+    """docs：{case: (do, dn)}。每个要交付的 Difference 截第一处出现的位置（两边）。"""
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    st = dict(ok=0, one_side=0, none=0)
+    for g in diffs:
+        o = g["occ"][0]
+        do, dn = docs[o["case"]]
+        po, pn = shot_dir / (g["id"] + "_old.png"), shot_dir / (g["id"] + "_new.png")
+        try:
+            if g["kind"] == "margin":
+                so = _margin_side(do, o["p"], o["ro"], o["rn"], po, "旧版这一页没有这一行")
+                sn = _margin_side(dn, o["q"], o["rn"], o["ro"], pn, "新版这一页没有这一行")
+            elif g["kind"] == "scan":
+                so = _scan_side(do, o["p"], o["box"], po, "旧版没有这一页")
+                sn = _scan_side(dn, o["q"], o["box"], pn, "新版没有这一页")
+            else:
+                so, sn = _side(do, o, 0, po), _side(dn, o, 1, pn)
+        except Exception as e:
+            so = sn = dict(png=None, page=None, note="截图失败：" + type(e).__name__)
+        o["shot"] = dict(old=so, new=sn)
+        n = (so["png"] is not None) + (sn["png"] is not None)
+        st["ok" if n == 2 else "one_side" if n == 1 else "none"] += 1
+    return st
