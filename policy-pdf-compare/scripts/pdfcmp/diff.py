@@ -102,12 +102,12 @@ def compare(do, dn):
         for t, x1, x2, y1, y2 in sm.get_opcodes():
             if t == "equal":
                 continue
-            x = (a0 + x1, a0 + x2, b0 + y1, b0 + y2)
-            if parts and x[0] - parts[-1][1] <= PART_GAP and x[2] - parts[-1][3] <= PART_GAP and \
-                    _one_line(do, parts[-1][0], x[1]) and _one_line(dn, parts[-1][2], x[3]):
-                p = parts[-1]; parts[-1] = (p[0], x[1], p[2], x[3])
-            else:
-                parts.append(x)
+            for x in _split(do, dn, a0 + x1, a0 + x2, b0 + y1, b0 + y2):
+                if parts and x[0] - parts[-1][1] <= PART_GAP and x[2] - parts[-1][3] <= PART_GAP and \
+                        _one_line(do, parts[-1][0], x[1]) and _one_line(dn, parts[-1][2], x[3]):
+                    p = parts[-1]; parts[-1] = (p[0], x[1], p[2], x[3])
+                else:
+                    parts.append(x)
         parts = [list(p) for p in parts if J(ja, p[0], p[1]) != J(jb, p[2], p[3])]
         if not parts:
             hunks.append(dict(a=(a0, a1), b=(b0, b1), parts=[], kind="wrap", why="去掉空格、换行后两边文字完全相同"))
@@ -136,6 +136,33 @@ def compare(do, dn):
     pm = _page_map(do, dn, hunks)
     return dict(hunks=hunks, margin=_margins(do, dn, pm), scans=_scans(do, dn), page_map=pm,
                 check=_reconstruct(ja, jb, hunks))
+
+
+def _segs(doc, a, b):
+    """词 a..b-1 按行切开：[(起, 止), ...]"""
+    W, out, s = doc["W"], [], a
+    for k in range(a + 1, b + 1):
+        if k == b or W[k][7] != W[s][7]:
+            out.append((s, k)); s = k
+    return out
+
+
+def _sim(da, a, b, db, c, d):
+    return difflib.SequenceMatcher(None, "".join(w[6] for w in da["W"][a:b]), "".join(w[6] for w in db["W"][c:d]),
+                                   autojunk=False).ratio()
+
+
+def _split(do, dn, a, b, c, d):
+    """一个“替换”一边只在一行内、另一边跨了几行（例如改了一个词，后面紧跟着新增一整段）：
+    只把最像的那一行算“修改”，其余整行单独算新增 / 删除。否则新增的段落会粘在修改上，挪位置也认不出来。"""
+    if a < b and c < d:
+        if _one_line(do, a, b) and not _one_line(dn, c, d):
+            s, e = max(_segs(dn, c, d), key=lambda x: _sim(do, a, b, dn, *x))
+            return ([(a, a, c, s)] if s > c else []) + [(a, b, s, e)] + ([(b, b, e, d)] if e < d else [])
+        if _one_line(dn, c, d) and not _one_line(do, a, b):
+            s, e = max(_segs(do, a, b), key=lambda x: _sim(do, *x, dn, c, d))
+            return ([(a, s, c, c)] if s > a else []) + [(s, e, c, d)] + ([(e, b, d, d)] if e < b else [])
+    return [(a, b, c, d)]
 
 
 def _one_line(doc, a, b):

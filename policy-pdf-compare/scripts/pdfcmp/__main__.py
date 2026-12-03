@@ -91,7 +91,9 @@ def run(a):
     for c, (po, pn) in sorted(pairs.items()):
         t0 = time.time()
         do, dn = model.load(po), model.load(pn)
+        t1 = time.time()
         res = diff.compare(do, dn)
+        t2 = time.time()
         kinds = Counter(h["kind"] for h in res["hunks"])
         checks[c] = res["check"]
         stats[c] = dict(pages=[len(do["P"]), len(dn["P"])],
@@ -99,14 +101,17 @@ def run(a):
                         twocol=[sum(p["twocol"] for p in do["P"]), sum(p["twocol"] for p in dn["P"])],
                         hf_kinds=[do["rep"], dn["rep"]], hunks=dict(kinds), margin=res["margin"]["stat"],
                         margin_items=len(res["margin"]["items"]), scans=res["scans"]["stat"], scan_items=len(res["scans"]["items"]),
-                        sec=round(time.time() - t0, 1))
+                        sec=round(time.time() - t0, 1), t_load=round(t1 - t0, 1), t_compare=round(t2 - t1, 1),
+                        t_old=do.get("t"), t_new=dn.get("t"))
         C.append(dict(case=c, do=do, dn=dn, res=res, marks_old=group.run_marks(po), marks_new=group.run_marks(pn)))
         docs[c] = (do, dn)
         log(f"  Case{c}：{len(do['P'])} / {len(dn['P'])} 页｜差异段 {sum(kinds.values())}（"
             + "，".join(f"{group.CAT[k]} {v}" for k, v in kinds.most_common()) + f"）｜页眉页脚变化 {len(res['margin']['items'])}"
             + f"｜扫描页变化 {len(res['scans']['items'])}｜自检 {'通过' if res['check']['ok'] else '不通过'}｜{stats[c]['sec']}s")
     diffs = group.build(C)
+    t3 = time.time()
     shot_st = shots.shoot(diffs, docs, sd)
+    shot_st["sec"] = round(time.time() - t3, 1)
     for d in docs.values():
         d[0]["pdf"].close(); d[1]["pdf"].close()
     old_edits = prev.get("edits", {}) if prev.get("version") == VERSION else {}
@@ -122,7 +127,7 @@ def run(a):
     fc = Counter(g["cat"] for g in diffs if g["filtered"])
     log(f"结果：要交付候选 {len(kept)} 条（" + "，".join(f"{k} {v}" for k, v in Counter(g['cat'] for g in kept).most_common())
         + "）｜已过滤 " + str(sum(fc.values())) + " 条（" + "，".join(f"{k} {v}" for k, v in fc.most_common()) + "）")
-    log(f"截图：两边都有 {shot_st['ok']}，只有一边 {shot_st['one_side']}，没有 {shot_st['none']}")
+    log(f"截图：两边都有 {shot_st['ok']}，只有一边 {shot_st['one_side']}，没有 {shot_st['none']}｜{shot_st['sec']}s")
     if not all(ck["ok"] for ck in checks.values()):
         log("✗ 自检没通过：对齐结果拼不回新版。不要交付，运行 diag 把输出发给维护者")
     log(f"审核页：{out / '差异汇总.html'}")
@@ -186,6 +191,12 @@ def diag(a):
             f"｜自检 {'通过' if ck['ok'] else '不通过 ' + str(ck['bad'])}｜词 {ck['words_old']}/{ck['words_new']} 相同 {ck['words_equal']}｜{s['sec']}s")
     D = state["diffs"]
     log("Difference：" + str(dict(Counter((g["cat"], g["filtered"]) for g in D))))
+    for c, s in state["stats"].items():
+        log(f"Case{c} 用时：读 PDF {s.get('t_load')}s（旧 {s.get('t_old')}，新 {s.get('t_new')}）｜对比 {s.get('t_compare')}s")
+    for g in D:
+        if not g["filtered"]:
+            o = g["occ"][0]
+            log(f"  {g['no']} {g['kind']}｜case {len(g['cases'])}｜旧 p{o['pages_old'][:3]} 新 p{o['pages_new'][:3]}｜改动 {len(o['parts'])} 处，词数 旧 {sum(len(p['old'].split()) for p in o['parts'])} / 新 {sum(len(p['new'].split()) for p in o['parts'])}")
     log("截图：" + str(state["shots"]) + "｜跨 case 出现次数：" + str(dict(Counter(len(g["cases"]) for g in D if not g["filtered"]))))
     log(f"AI 待办：{len(ai.problems(state))}｜已写：" + str({k: len(v) for k, v in state.get("edits", {}).items() if isinstance(v, (dict, list))}))
     log("（以上只有数字，没有保单内容和文件名）")

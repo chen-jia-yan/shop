@@ -1,5 +1,5 @@
 # 读 PDF：页面分类、带坐标的词、阅读顺序、页眉页脚分离、标题识别
-import hashlib
+import hashlib, time
 from collections import Counter, defaultdict
 from common import fitz, key, mask, PAGE_NO
 
@@ -140,14 +140,19 @@ def load(path):
     """
     d = fitz.open(str(path))
     P, raw, sty = [], [], []
+    T = Counter()      # 各步用时，diag 里看慢在哪
     for pg in d:
+        t0 = time.time()
         kind, cov = _kind(pg)
         r = pg.rect
         P.append(dict(kind=kind, w=r.width, h=r.height, rot=pg.rotation, cov=round(cov, 2), twocol=False,
                       img=_img_hash(d, pg) if kind in ("scan", "mixed") else None))
+        T["kind_img"] += time.time() - t0; t0 = time.time()
         txt = kind in ("text", "mixed")
         raw.append(_raw_lines(pg) if txt else [])
+        T["words"] += time.time() - t0; t0 = time.time()
         sty.append(_styles(pg) if txt else [])
+        T["styles"] += time.time() - t0
 
     tp = sum(1 for x in raw if x)
     need = max(3, int(tp * REP_MIN))
@@ -180,7 +185,10 @@ def load(path):
             else:
                 body.append(l)
         blocks = _blocks(body)
-        if P[i]["kind"] == "text" and _is_twocol(d[i], blocks, w, h):
+        t0 = time.time()
+        tc = P[i]["kind"] == "text" and _is_twocol(d[i], blocks, w, h)
+        T["twocol"] += time.time() - t0
+        if tc:
             P[i]["twocol"] = True
             order = _twocol_order(blocks, w)
         else:
@@ -197,7 +205,8 @@ def load(path):
                     L.append(dict(p=i, r=l["r"], g=g, w0=w0, w1=len(W),
                                   key="".join(W[j][6] for j in range(w0, len(W))),
                                   hd=_heading(l, sty[i], body_size)))
-    return dict(path=str(path), pdf=d, P=P, W=W, L=L, M=M, rep=len(rep), body_size=body_size)
+    return dict(path=str(path), pdf=d, P=P, W=W, L=L, M=M, rep=len(rep), body_size=body_size,
+                t={k: round(v, 1) for k, v in T.items()})
 
 
 def _heading(l, ss, body_size):
