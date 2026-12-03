@@ -291,7 +291,7 @@ def _margins(do, dn, pm):
         return by, n_pn
     A, na = collect(do)
     B, nb = collect(dn)
-    items, st = [], Counter(page_no=na, same=0)
+    items, dels, adds, st = [], [], [], Counter(page_no=na, same=0)
     for sig in sorted(set(A) | set(B)):
         a, b = A.get(sig, {}), B.get(sig, {})
         ta, tb = set(a), set(b)
@@ -309,10 +309,25 @@ def _margins(do, dn, pm):
                     items.append(_item("chg", a[ko], b[kn]))
         elif a:
             for ko in oa:
-                items.append(_item("del", a[ko], None))
+                dels.append(a[ko])
         else:
             for kn in ob:
-                items.append(_item("add", None, b[kn]))
+                adds.append(b[kn])
+    # 只有一边有的页脚：和另一边只有一边有的、文字相似（≥60%）的配成一条“变化”。
+    # 例：V042024H → V112026I，字母也变了，字形不同，但其实是同一行页脚。
+    used = set()
+    for xa in dels:
+        ka = key(xa[0][2])
+        best = max(((difflib.SequenceMatcher(None, ka, key(xb[0][2]), autojunk=False).ratio(), i)
+                    for i, xb in enumerate(adds) if i not in used), default=(0, None))
+        if best[1] is not None and best[0] >= 0.6:
+            used.add(best[1])
+            items.append(_item("chg", xa, adds[best[1]]))
+        else:
+            items.append(_item("del", xa, None))
+    for i, xb in enumerate(adds):
+        if i not in used:
+            items.append(_item("add", None, xb))
     return dict(items=items, stat=dict(st))
 
 
