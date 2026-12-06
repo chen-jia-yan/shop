@@ -24,17 +24,17 @@ from pathlib import Path
 # ---------------------------------------------------------------- 字段
 
 FIELDS = [
-    {"key": "id", "name": "用例编号", "req": True, "guess": ["caseid", "case_id", "case id", "标识", "用例编号", "用例id", "案例编号", "案例id", "testcaseid", "编号", "id", "historyid", "methodname"]},
-    {"key": "name", "name": "用例名称", "guess": ["casename", "用例名称", "案例名称", "用例标题", "案例标题", "用例描述", "案例描述", "description", "名称", "testname", "name", "title", "标题", "fullname", "scenario", "场景", "用例", "案例"]},
-    {"key": "result", "name": "执行结果", "req": True, "guess": ["result", "结果", "status", "状态", "执行结果", "outcome"]},
+    {"key": "id", "name": "用例编号", "req": True, "guess": ["caseid", "case_id", "case id", "标识", "用例编号", "用例id", "案例编号", "案例id", "testcaseid", "casenum", "casenumber", "casecode", "编号", "id", "historyid", "methodname", "testmethod"]},
+    {"key": "name", "name": "用例名称", "guess": ["casename", "testcasedescription", "casedesc", "用例名称", "案例名称", "用例标题", "案例标题", "用例描述", "案例描述", "description", "名称", "testname", "name", "title", "标题", "fullname", "scenario", "场景", "用例", "案例"]},
+    {"key": "result", "name": "执行结果", "req": True, "guess": ["result", "caseresult", "testresult", "executeresult", "runresult", "casestatus", "结果", "status", "状态", "执行结果", "outcome"]},
     {"key": "error", "name": "报错信息", "guess": ["message", "errormessage", "error", "失败原因", "错误信息", "报错", "异常信息", "reason", "statusdetails.message", "failure"]},
     {"key": "stack", "name": "堆栈/日志", "guess": ["trace", "stacktrace", "stack", "堆栈", "详细日志", "日志", "log", "statusdetails.trace", "system-out", "detail"]},
     {"key": "exceptionRaw", "name": "异常类型", "guess": ["exception", "exceptiontype", "异常类型", "type", "errortype"]},
     {"key": "pageText", "name": "页面/弹窗文字", "guess": ["pagetext", "alerttext", "弹窗", "页面提示", "dialog", "popup", "toast"]},
     {"key": "screenshot", "name": "截图", "guess": ["截图", "screenshot", "attachments", "image", "picture", "img"]},
-    {"key": "start", "name": "开始时间", "guess": ["starttime", "start", "开始时间", "执行时间", "time", "date"]},
+    {"key": "start", "name": "开始时间", "guess": ["casestarttime", "starttime", "start", "开始时间", "执行时间", "time", "date"]},
     {"key": "duration", "name": "耗时", "guess": ["duration", "耗时", "time(s)", "duration(ms)", "elapsed", "spendtime"]},
-    {"key": "module", "name": "模块/套件", "guess": ["module", "模块", "suite", "套件", "feature", "classname", "目录", "path"]},
+    {"key": "module", "name": "模块/套件", "guess": ["module", "testclass", "模块", "suite", "套件", "feature", "classname", "目录", "path"]},
     {"key": "device", "name": "执行设备", "guess": ["device", "设备", "执行设备", "browser", "浏览器", "platform"]},
 ]
 CN_WORD = re.compile(r"^[一-鿿]{2,}$")
@@ -1131,6 +1131,7 @@ def _parse_file(name: str, data: bytes | str) -> dict:
             raise ValueError("JSON 格式不正确（第 " + str(e.lineno) + " 行）")
         if is_allure(obj):
             return {"kind": "Allure 结果", "tables": [{"path": "allure", "rows": [allure_row(obj)]}], "images": {}}
+        obj = unwrap_json(obj)   # 接口把列表包成字符串返回（Response<String>）时先拆开
         arrs = find_arrays(obj)
         if not arrs and isinstance(obj, dict):
             return {"kind": "JSON", "tables": [{"path": "(根)", "rows": [flatten(obj)]}], "images": {}}
@@ -1140,11 +1141,95 @@ def _parse_file(name: str, data: bytes | str) -> dict:
     return {"kind": kind, "tables": [{"path": "表格", "rows": parse_delimited(text)}], "images": {}}
 
 
-def parse_many(files: list[tuple], urls: list[str] | tuple = ()) -> dict:
+def unwrap_json(obj, depth=0):
+    """字符串里装着 JSON（例如 {"code":0,"data":"[{...}]"}）时解析出来，最多拆 3 层。"""
+    if depth > 3:
+        return obj
+    if isinstance(obj, str):
+        s = obj.strip()
+        if len(s) > 1 and s[0] in "[{" and s[-1] in "]}":
+            try:
+                return unwrap_json(json.loads(s), depth + 1)
+            except ValueError:
+                return obj
+        return obj
+    if isinstance(obj, list):
+        return [unwrap_json(x, depth) for x in obj]
+    if isinstance(obj, dict):
+        return {k: unwrap_json(v, depth) for k, v in obj.items()}
+    return obj
+
+
+# ---- TAP 接口：按执行记录的 logId 直接取用例结果
+TAP_PATH = "/api/task/automation/test/result/list"
+TAP_OK = {"0", "200", "0000", "00000", "success", "ok", "true"}
+
+
+def tap_url(base: str) -> str:
+    """配置里填 TAP 地址（https://tap.xxx.com）或接口完整地址都可以。"""
+    b = (base or os.environ.get("TA_TAP_URL") or "").strip().rstrip("/")
+    if not b:
+        raise ValueError("还没有配置 TAP 接口地址：把 config/tap.example.json 复制成 config/tap.json，填上 url（或设置环境变量 TA_TAP_URL）")
+    if not re.match(r"https?://", b, re.I):
+        raise ValueError("TAP 接口地址要以 http:// 或 https:// 开头：" + b)
+    return b if b.endswith(TAP_PATH) or "/api/" in urllib.parse.urlparse(b).path else b + TAP_PATH
+
+
+def tap_items(base: str, log_ids, token_header: str = "Authorization"):
+    """POST {"logIdList": [...]} → 用例列表。登录凭证：环境变量 TA_TAP_TOKEN（放进 token_header 请求头）、TA_REPORT_COOKIE，
+    或这次会话里粘贴过的同一网站 cURL 带来的凭证。都只在内存里用，不写进文件。"""
+    ids = [str(x).strip() for x in (log_ids if isinstance(log_ids, (list, tuple)) else re.split(r"[\s,，;；]+", str(log_ids or ""))) if str(x).strip()]
+    if not ids:
+        raise ValueError("请填写执行记录的 logId（多个用逗号或换行隔开）")
+    url = tap_url(base)
+    hd = {"Content-Type": "application/json", "Accept": "application/json"}
+    if os.environ.get("TA_TAP_TOKEN"):
+        hd[(token_header or "Authorization").strip() or "Authorization"] = os.environ["TA_TAP_TOKEN"].strip()
+    # logId 是数字时按数字发（接口要 list，元素类型不确定：纯数字发数字，其余发字符串）
+    body = json.dumps({"logIdList": [int(x) if re.fullmatch(r"\d{1,15}", x) else x for x in ids]})
+    try:
+        data, ctype, final = fetch(url, method="POST", headers=hd, body=body)
+    except ValueError as e:
+        if "需要登录" in str(e):
+            raise ValueError("TAP 接口要登录：设置环境变量 TA_TAP_TOKEN（或 TA_REPORT_COOKIE），或在“报告链接”框粘贴一次这个请求的 cURL，之后同一网站会自动带上凭证")
+        raise
+    text = decode_text(data)
+    try:
+        obj = unwrap_json(json.loads(text.lstrip("﻿")))
+    except ValueError:
+        if _login_page(text) or "<html" in text[:500].lower():
+            raise ValueError("TAP 接口返回的是网页不是数据，多半是没有登录凭证或已过期（设置 TA_TAP_TOKEN，或重新粘贴一次 cURL）")
+        raise ValueError("TAP 接口返回的不是 JSON（" + (ctype.split(";")[0] or "未知类型") + "）")
+    if isinstance(obj, dict) and "code" in obj and str(obj.get("code")).strip().lower() not in TAP_OK and not find_arrays(obj.get("data")):
+        raise ValueError("TAP 接口返回失败：code=" + str(obj.get("code")) + "，" + str(obj.get("message") or "") + (("（tid " + str(obj["tid"]) + "）") if obj.get("tid") else ""))
+    rows = obj.get("data") if isinstance(obj, dict) and "data" in obj else obj
+    if not find_arrays(rows) and not (isinstance(rows, list) and rows):
+        raise ValueError("TAP 接口没有返回用例（logId：" + "、".join(ids[:5]) + "）。请确认 logId 是“执行记录”的编号")
+    name = "TAP 执行记录 " + "、".join(ids[:3]) + ("…" if len(ids) > 3 else "")
+    # 检查有没有执行结果、报错这两类关键字段（文档里列的字段不含这两项时提醒）
+    arr = next((a["arr"] for a in find_arrays(rows)), rows if isinstance(rows, list) else [])
+    cols = columns_of([flatten(x) for x in arr[:50] if isinstance(x, dict)])
+    m = guess_mapping(cols)
+    notes = ["TAP 接口：取到 " + str(len(arr)) + " 条用例，字段：" + "、".join(cols[:20])]
+    if not m.get("result"):
+        notes.append("TAP 接口返回里没认出“执行结果”字段（通过 / 失败）。如果接口有这个字段，在下面字段对应里选上；如果确实没有，需要接口补上，否则分不出哪些失败")
+    if not m.get("error") and not m.get("stack"):
+        notes.append("TAP 接口返回里没认出“报错 / 日志”字段，分析只能靠截图；建议接口补上失败原因和日志")
+    return [(name + ".json", json.dumps(rows, ensure_ascii=False).encode("utf-8"), final)], notes
+
+
+def parse_many(files: list[tuple], urls: list[str] | tuple = (), tap: dict | None = None) -> dict:
     """多个文件 / 报告链接一起导入：每个文件只有一张表时合并成一张。
     files 里每项是 (文件名, 内容) 或 (文件名, 内容, 所在文件夹)。返回 {kind, files, tables, images, errors, notes}。"""
     tables, kinds, errors, images, notes = [], [], [], {}, []
     items = list(files)
+    if tap and tap.get("logIds"):
+        try:
+            got, tn = tap_items(tap.get("url") or "", tap["logIds"], tap.get("tokenHeader") or "Authorization")
+            items += got
+            notes += tn
+        except ValueError as e:
+            errors.append("TAP 接口：" + str(e))
     for u in urls or ():
         u = u.strip()
         if not u:

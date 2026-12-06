@@ -1,5 +1,5 @@
 # 对比一个 case：旧版 vs 新版。只用代码判断，结果可复现。
-import bisect, difflib
+import re, bisect, difflib
 from collections import Counter, defaultdict
 from common import fitz, key, mask, data_kind
 
@@ -85,13 +85,15 @@ def compare(do, dn):
     ka, kb = [w[6] for w in do["W"]], [w[6] for w in dn["W"]]
     ja, jb = _k2(do), _k2(dn)
     J = lambda arr, x, y: "".join(arr[x:y])
+    # 两边文字“相同”：原样拼起来相同，或去掉行尾连字符后相同（pre-existing 断成 pre- / existing 两种都算）
+    same = lambda x0, x1, y0, y1: J(ka, x0, x1) == J(kb, y0, y1) or J(ja, x0, x1) == J(jb, y0, y1)
     hunks = []
     for i1, i2, j1, j2 in _line_gaps(do, dn):
         a0, a1 = _wr(do, i1, i2)
         b0, b1 = _wr(dn, j1, j2)
         nla = len({do["W"][j][7] for j in range(a0, a1)})
         nlb = len({dn["W"][j][7] for j in range(b0, b1)})
-        if J(ja, a0, a1) == J(jb, b0, b1):
+        if same(a0, a1, b0, b1):
             hunks.append(dict(a=(a0, a1), b=(b0, b1), parts=[], kind="wrap", why="去掉空格、换行后两边文字完全相同"))
             continue
         if nla >= 2 and nlb >= 2 and Counter(ka[a0:a1]) == Counter(kb[b0:b1]):
@@ -108,7 +110,7 @@ def compare(do, dn):
                     p = parts[-1]; parts[-1] = (p[0], x[1], p[2], x[3])
                 else:
                     parts.append(x)
-        parts = [list(p) for p in parts if J(ja, p[0], p[1]) != J(jb, p[2], p[3])]
+        parts = [list(p) for p in parts if not same(*p)]
         if not parts:
             hunks.append(dict(a=(a0, a1), b=(b0, b1), parts=[], kind="wrap", why="去掉空格、换行后两边文字完全相同"))
             continue
@@ -129,15 +131,82 @@ def compare(do, dn):
             sb1 = b1 if k == len(groups) - 1 else gp[-1][3]
             hunks.append(dict(a=(sa0, sa1), b=(sb0, sb1), parts=gp))
     _moved(hunks, ka, kb)
+    nhdr = _repeated_lines(hunks, do, dn)
     pm = _page_map(do, dn, hunks)
     nrel = _relocated(hunks, do, dn, pm)
     for h in hunks:
         if "kind" not in h:
             h["kind"], h["why"] = _kind(h, ka, kb)
     _repeated_data(hunks, ka, kb)
-    ck = _reconstruct(ja, jb, hunks)
-    ck["relocated_parts"] = nrel
+    nmerge = _merge_near(hunks, do, dn)
+    ck = _reconstruct(ka, kb, ja, jb, hunks)
+    ck.update(relocated_parts=nrel, header_parts=nhdr, merged_near=nmerge)
     return dict(hunks=hunks, margin=_margins(do, dn, pm), scans=_scans(do, dn), page_map=pm, check=ck)
+
+
+HDR_WIN = 2      # 表头 / 标题重复：同一份文档里前后 2 页内同样的整行再出现过
+NEAR_W = 30      # 同一页上相隔不超过 30 个词的两处改动，合成一处（同一个截图位置）
+CONTENT = ("chg", "add", "del", "num", "section_add", "section_del")
+
+
+def _repeated_lines(hunks, do, dn):
+    """表格跨页时表头会在下一页重复一次；分页位置变了，这些重复的整行就会一边多、一边少。
+    一处纯新增 / 纯删除，如果全是整行，而且每一行在同一份文档前后 2 页内都另有一模一样的行，归为“表头重复”。"""
+    def pages_of(doc):
+        by = defaultdict(set)
+        for l in doc["L"]:
+            by[l["key"]].add(l["p"])
+        return by
+    PA, PB = pages_of(do), pages_of(dn)
+    def whole_repeated(doc, by, a, b):
+        W, L = doc["W"], doc["L"]
+        lines = sorted({W[k][7] for k in range(a, b)})
+        if not lines or L[lines[0]]["w0"] != a or L[lines[-1]]["w1"] != b:
+            return False
+        for li in lines:
+            l = L[li]
+            if len(l["key"]) < 4 or not any(p != l["p"] and abs(p - l["p"]) <= HDR_WIN for p in by[l["key"]]):
+                return False
+        return True
+    n = 0
+    for h in hunks:
+        if not h["parts"]:
+            continue
+        keep = []
+        for p in h["parts"]:
+            if (p[2] == p[3] and p[0] < p[1] and whole_repeated(do, PA, p[0], p[1])) or \
+               (p[0] == p[1] and p[2] < p[3] and whole_repeated(dn, PB, p[2], p[3])):
+                h.setdefault("moved_parts", []).append(p); n += 1
+            else:
+                keep.append(p)
+        h["parts"] = keep
+        if not keep:
+            h["kind"], h["why"] = "moved", "表头 / 标题跨页重复：这几行在附近页上原样出现过，只是分页位置不同"
+    return n
+
+
+def _merge_near(hunks, do, dn):
+    """同一页上挨得很近的几处内容改动合成一处：交付时是同一个截图位置，不该拆成几个 Difference。"""
+    hunks.sort(key=lambda h: (h["a"], h["b"]))
+    out, n = [], 0
+    for h in hunks:
+        q = out[-1] if out else None
+        isd = lambda x: any(len(p) > 4 and p[4] for p in x["parts"])     # 日期 / 编号的改动不合进别的改动
+        if q and q["kind"] in CONTENT and h["kind"] in CONTENT and q["parts"] and h["parts"] and not isd(q) and not isd(h):
+            pa = lambda doc, i: doc["W"][min(i, len(doc["W"]) - 1)][0] if doc["W"] else 0
+            same_page = pa(do, q["parts"][-1][0]) == pa(do, h["parts"][0][0]) and pa(dn, q["parts"][-1][2]) == pa(dn, h["parts"][0][2])
+            if same_page and h["parts"][0][0] - q["parts"][-1][1] <= NEAR_W and h["parts"][0][2] - q["parts"][-1][3] <= NEAR_W:
+                q["parts"] += h["parts"]
+                q["a"], q["b"] = (q["a"][0], h["a"][1]), (q["b"][0], h["b"][1])
+                if h.get("moved_parts"):
+                    q.setdefault("moved_parts", []).extend(h["moved_parts"])
+                if q["kind"] != h["kind"]:
+                    q["kind"] = "chg"
+                n += 1
+                continue
+        out.append(h)
+    hunks[:] = out
+    return n
 
 
 REL_WIN = 1      # 附近几页：前后各 1 页
@@ -243,6 +312,13 @@ def _kind(h, ka, kb):
         return ("moved", "整段只是挪了位置，内容相同") if h.get("moved_parts") else ("wrap", "去掉空格、换行后两边文字完全相同")
     no = sum(p[1] - p[0] for p in P)
     nn = sum(p[3] - p[2] for p in P)
+    old_w = [w for p in P for w in ka[p[0]:p[1]]]
+    new_w = [w for p in P for w in kb[p[2]:p[3]]]
+    if len(old_w) >= 2 and Counter(old_w) == Counter(new_w):
+        return "reorder", "改动里删掉的词和新增的词完全一样，只是顺序 / 位置不同（多半是表格跨页或读取顺序）"
+    alnum = lambda s: _NONW.sub("", s)
+    if all(alnum("".join(ka[p[0]:p[1]])) == alnum("".join(kb[p[2]:p[3]])) for p in P):
+        return "punct", "只有标点符号不同（字母、数字都一样）"
     if nn >= SECTION_W and no <= nn * 0.1:
         return "section_add", ""
     if no >= SECTION_W and nn <= no * 0.1:
@@ -255,6 +331,8 @@ def _kind(h, ka, kb):
         return "del", ""
     return "chg", ""
 
+
+_NONW = re.compile(r"[\W_]+")
 
 def _moved(hunks, ka, kb):
     """一段字在旧版某处被删、在新版别处原样出现：只是挪了位置，不算内容变化。"""
@@ -285,7 +363,7 @@ def _repeated_data(hunks, ka, kb):
             if data_kind(o) and data_kind(o) == data_kind(n):
                 cnt[(o, n)] += 1
     for h in hunks:
-        if h["kind"] in ("wrap", "reorder", "moved") or not h["parts"]:
+        if h["kind"] in ("wrap", "reorder", "moved", "punct") or not h["parts"]:
             continue
         flags = []
         for p in h["parts"]:
@@ -463,20 +541,21 @@ def _scans(do, dn):
     return dict(items=out, stat=dict(st), old=len(so), new=len(sn))
 
 
-def _reconstruct(ja, jb, hunks):
+def _reconstruct(ka, kb, ja, jb, hunks):
     """自检：各处差异之间“相同”的部分，两边文字必须真的相同（只允许行尾连字符不同），最后一处之后也一样。
     不满足就说明对齐有错，不能出交付。"""
+    eqs = lambda x0, x1, y0, y1: "".join(ka[x0:x1]) == "".join(kb[y0:y1]) or "".join(ja[x0:x1]) == "".join(jb[y0:y1])
     pa = pb = 0
     bad = 0
     for h in sorted(hunks, key=lambda h: (h["a"], h["b"])):
         (a0, a1), (b0, b1) = h["a"], h["b"]
-        if a0 < pa or b0 < pb or "".join(ja[pa:a0]) != "".join(jb[pb:b0]):
+        if a0 < pa or b0 < pb or not eqs(pa, a0, pb, b0):
             bad += 1
         pa, pb = max(pa, a1), max(pb, b1)
-    if "".join(ja[pa:]) != "".join(jb[pb:]):
+    if not eqs(pa, len(ka), pb, len(kb)):
         bad += 1
     cov = Counter()
     for h in hunks:
         cov[h["kind"]] += h["a"][1] - h["a"][0]
-    eq = len(ja) - sum(h["a"][1] - h["a"][0] for h in hunks)
-    return dict(ok=bad == 0, bad=bad, words_old=len(ja), words_new=len(jb), words_equal=eq, words_by_kind=dict(cov))
+    eq = len(ka) - sum(h["a"][1] - h["a"][0] for h in hunks)
+    return dict(ok=bad == 0, bad=bad, words_old=len(ka), words_new=len(kb), words_equal=eq, words_by_kind=dict(cov))

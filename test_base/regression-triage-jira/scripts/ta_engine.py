@@ -171,7 +171,7 @@ def load_rule_doc(path: str | Path | None = None) -> dict:
     team_lex = list(data.get("lexicon") or []) if p != DEFAULT_RULES_FILE else []
     custom = [dict(u, then=dict(u.get("then") or {}, category=norm_cat((u.get("then") or {}).get("category")) or TBD)) for u in data.get("custom") or []]
     return {"rules": merged, "custom": custom, "lexicon": merge_lexicon(default_lexicon(), team_lex), "teamLexicon": team_lex,
-            "removed": removed, "changelog": list(data.get("changelog") or [])}
+            "removed": removed, "changelog": list(data.get("changelog") or []), "requests": list(data.get("requests") or []) if p != DEFAULT_RULES_FILE else []}
 
 
 def load_rules(path: str | Path | None = None) -> dict:
@@ -610,7 +610,7 @@ def classify_core(c, ctx, rules, use_ocr):
             return out(POP, "confirmed", "POP1", ["出现原生对话框（" + _s(E("exc")) + "），文字“" + noise["hit"] + "”在干扰弹窗清单中（" + _s(E("page") or E("msg")) + "）"], [], [noise["hit"]])
         if not find_any(alert_text, rules.get("business_errors")):
             return out(TBD, "suspected", "POP1-未知", ["出现原生对话框（" + _s(E("exc")) + "）" + ("，文字为“" + alert_text + "”" if alert_text else "，但报错里没有带出弹窗文字")],
-                       ["判断这个弹窗是干扰还是业务报错，并补充到“规则配置 → 提示词库”"], [alert_text] if alert_text else [], reason="unknown_popup")
+                       ["判断这个弹窗是干扰还是业务报错，并补充到“配置 → 判断依据 → 新增依据”"], [alert_text] if alert_text else [], reason="unknown_popup")
 
     # ---------- 业务报错 ----------
     is_assert = has_exc(exc, rules.get("assertion_exceptions"))
@@ -840,6 +840,78 @@ def validate_custom(items) -> list[str]:
     return errs
 
 
+# ======================= 新增依据：一句话描述 → 提示词库词条 =======================
+# 页面“判断依据 → 新增依据”只让人写一句话，例如：
+#   LAS 弹窗提示 “Policy is being edited by batch” 时，判为测试数据问题
+# 能读出【原文】和【分类】的，直接变成一条提示词库词条（不用 AI，马上生效）；读不出的存成“待转换”，
+# 由 AI 在下次分析时用 ta.py basis 转成规则（或交给人补全）。
+BASIS_CAT_WORDS = [  # 先长后短，避免“数据问题”先命中“问题”
+    ("疑似产品缺陷", DEF), ("产品缺陷", DEF), ("系统缺陷", DEF), ("缺陷", DEF), ("bug", DEF), ("生产问题", DEF),
+    ("需求变更", VC), ("需求改", VC), ("需求调整", VC),
+    ("测试数据问题", DATA), ("数据问题", DATA), ("测试数据", DATA), ("数据被占用", DATA),
+    ("弹窗干扰", POP), ("干扰弹窗", POP), ("弹窗问题", POP),
+    ("脚本问题", SCR), ("自动化脚本", SCR), ("脚本", SCR),
+    ("部署问题", DEP), ("没部署", DEP), ("未部署", DEP), ("部署", DEP), ("配置缺失", DEP),
+    ("环境问题", ENV), ("环境不可用", ENV), ("环境", ENV),
+    ("不是问题", NAI), ("不算问题", NAI), ("偶发", NAI),
+    ("待判断", TBD),
+]
+_BASIS_QUOTES = [r"“([^”]{3,300})”", r"「([^」]{3,300})」", r"『([^』]{3,300})』", r"\"([^\"]{3,300})\"", r"‘([^’]{3,300})’"]
+_BASIS_SUGGEST = re.compile(r"建议|可能|疑似|要人|人工确认|需确认|需要确认|待确认|先看|核对|核查")
+
+
+def parse_basis(text: str, systems=None) -> dict:
+    """一句话描述 → {"ok", "item"(提示词库词条), "quote", "cat", "level", "system", "missing": [缺什么]}。只做确定的识别，认不准就不猜。"""
+    t = _s(text).strip()
+    systems = list(systems or SYSTEMS)
+    quote = ""
+    for rx in _BASIS_QUOTES:
+        qs = [q.strip() for q in re.findall(rx, t) if len(q.strip()) >= 6]
+        if qs:
+            quote = max(qs, key=len)
+            break
+    if not quote:
+        # 没加引号时：取最长的一段英文原文（至少 3 个词），例如 Policy is being edited by batch
+        segs = [m.group(0).strip(" .,:;-") for m in re.finditer(r"[A-Za-z][A-Za-z0-9 '_\-.:/()\[\]#=]{7,300}", t)]
+        segs = [x for x in segs if len(x.split()) >= 3 and not re.fullmatch(r"(?i)(nbs|las|smart|claims)( .*)?", x)]
+        quote = max(segs, key=len) if segs else ""
+    rest = t.replace(quote, " ") if quote else t
+    low = rest.lower()
+    cat = None
+    # 有“判为 / 归为 / 算 / 属于 / 是”时，取它后面的第一个分类；否则全文只能认出一个分类才算
+    m = re.search(r"(判为|判成|归为|归到|归类为|算作|算成|属于|定为|分类为|分类是|就是)", rest) or re.search(r"(算|是)", rest)
+    scope = rest[m.end():] if m else rest
+    found = []
+    for w, k in BASIS_CAT_WORDS:
+        i = scope.lower().find(w.lower())
+        if i >= 0:
+            found.append((i, -len(w), k))
+    for code in CATS:
+        i = scope.find(code)
+        if i >= 0:
+            found.append((i, -len(code), code))
+    if found:
+        found.sort()
+        cat = found[0][2] if m else (found[0][2] if len({f[2] for f in found}) == 1 else None)
+    system = next((s for s in systems if re.search(r"(?<![A-Za-z])" + re.escape(s) + r"(?![A-Za-z])", rest, re.I)), "")
+    if re.search(r"所有系统|全部系统|通用", rest):
+        system = ""
+    level = "suggest" if _BASIS_SUGGEST.search(low) or (cat and human_only(cat)) else "confirm"
+    missing = []
+    if not quote:
+        missing.append("系统提示的原文（照抄，至少 6 个字，最好加引号）")
+    if not cat:
+        missing.append("判为哪一类（例如：判为部署问题）")
+    item = None
+    if quote and cat:
+        item = {"text": quote, "cat": cat, "level": level}
+        if system:
+            item["system"] = system
+        item["short"] = re.sub(r"\s+", " ", quote)[:24]
+        item["desc"] = t
+    return {"ok": bool(item), "item": item, "quote": quote, "cat": cat, "level": level, "system": system, "missing": missing}
+
+
 def validate_lexicon(items) -> list[str]:
     errs, ids = [], set()
     for i, x in enumerate(items or [], 1):
@@ -962,7 +1034,7 @@ def _classify(c, ctx, rules, custom=None):
                     ["对照截图核对脚本的定位条件（窗口标题、控件名称、序号）和取控件的逻辑，改好后重跑验证"])
     if k == "popup":
         if T:
-            return setr(TBD, "suspected", "OBS-POPU", "截图中有弹窗挡在前面，文字" + T + "不在任何清单中", ["判断这个弹窗是干扰（与被测功能无关）还是系统报错，然后在“配置 → 提示词库”里补上，以后会自动判断"], reason="unknown_popup")
+            return setr(TBD, "suspected", "OBS-POPU", "截图中有弹窗挡在前面，文字" + T + "不在任何清单中", ["判断这个弹窗是干扰（与被测功能无关）还是系统报错，然后在“配置 → 判断依据 → 新增依据”里补上，以后会自动判断"], reason="unknown_popup")
         return setr(POP, "suspected", "OBS-POP", "截图中有弹窗挡在前面", ["把弹窗上的文字写进截图观察（ta.py record），会判断它是干扰还是系统报错"])
     if k == "blank":
         return setr(DEF, "suspected", "OBS-BLANK", "截图中页面没有正常显示（空白、报错页或一直在加载）", ["手工打开同一页面确认能否重现：能重现 → 提缺陷；不能重现 → 重跑确认是否偶发"])

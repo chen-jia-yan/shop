@@ -5,7 +5,7 @@ from common import key, mask, sid, clip_words
 from model import section_of
 from diff import CTX
 
-FILTERED = {"wrap": "只是换行", "reorder": "读取顺序不同", "moved": "只是挪了位置", "data": "每次生成都会变的值"}
+FILTERED = {"wrap": "只是换行", "reorder": "读取顺序不同", "moved": "只是挪了位置", "data": "每次生成都会变的值", "punct": "只有标点不同"}
 CAT = {"chg": "内容变化", "add": "新版新增", "del": "新版删除", "num": "数字变化", "section_add": "整节新增",
        "section_del": "整节删除", "margin": "页眉页脚 / 版本号", "scan": "扫描页变化", "data1": "日期 / 编号（待确认）"}
 CAT.update(FILTERED)
@@ -203,3 +203,28 @@ def _nopn(t):
     while len(ws) > 1 and ws[-1].isdigit() and len(ws[-1]) <= 4:
         ws = ws[:-1]
     return mask(key(" ".join(ws)))
+
+
+SEC_KINDS = ("chg", "add", "del", "num", "section_add", "section_del")
+SEC_PAGES = 3     # 同一条款的改动，相邻两处相隔不超过 3 页才合（防止标题没认出来时把半本书合成一条）
+
+
+def section_merges(diffs):
+    """按条款汇总（和同事交付的粒度一致）：同一个条款标题下的内容改动合成一个 Difference。
+    只是建议的默认值：AI 可以用 split 拆出来，也可以用 merge 另外合。"""
+    groups, cur = [], {}
+    for g in diffs:
+        if g["filtered"] or g["kind"] not in SEC_KINDS:
+            continue
+        o = g["occ"][0]
+        sec = key(o.get("section") or "")
+        if not sec:
+            continue
+        page = (o["pages_old"] or o["pages_new"] or [0])[0]
+        last = cur.get(sec)
+        if last and page - last["page"] <= SEC_PAGES:
+            last["ids"].append(g["id"]); last["page"] = page
+        else:
+            cur[sec] = dict(ids=[g["id"]], page=page)
+            groups.append(cur[sec])
+    return [x["ids"] for x in groups if len(x["ids"]) > 1]

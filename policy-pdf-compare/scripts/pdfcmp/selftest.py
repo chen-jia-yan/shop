@@ -45,12 +45,16 @@ def doc_pair(c, pno_old, pno_new, amt_old, amt_new):
     old = [[(13, "Part 1 General Provisions")] + wrap(A, 12) + [(10, f"Policy No. {pno_old}"), (10, "Issue Date: 19/10/2026")]
            + wrap(B1 + mid_old + B2, 12),
            [(13, "Benefit Schedule"), (10, f"Aggregate limit per Disability HKD{amt_old}")] + wrap(C, 12) + wrap(M, 10),
-           [(13, "Part 2 Claims")] + wrap(D, 12) + [(10, f"Policy No. {pno_old}")],
+           [(13, "Part 2 Claims")] + wrap(D, 12) + [(10, f"Policy No. {pno_old}"),
+            (10, "exclusions for conditions pre-existing at the date of claim"), (10, "\u2022 hospital benefit list item"),
+            (10, "as stated in Section 4; and the schedule")],
            [(13, "Part 3 Other Terms")] + wrap(E, 12)]
     new = [[(13, "Part 1 General Provisions")] + wrap(A, 12) + [(10, f"Policy No. {pno_new}"), (10, "Issue Date: 03/11/2026")]
            + wrap(B1 + mid_new + B2, 12),
            [(13, "Benefit Schedule"), (10, f"Aggregate limit per Disability HKD{amt_new}")] + wrap(C, 9),
-           [(13, "Part 2 Claims")] + wrap(D, 12) + [(10, f"Policy No. {pno_new}")] + wrap(M, 10),
+           [(13, "Part 2 Claims")] + wrap(D, 12) + [(10, f"Policy No. {pno_new}"),
+            (10, "exclusions for conditions pre-"), (10, "existing at the date of claim"), (10, "hospital benefit list item"),
+            (10, "as stated in Section 4, and the schedule")] + wrap(M, 10),
            [(13, "Part 3 Other Terms")] + wrap(E, 12) + [(13, "Supplement Extra Benefits")] + wrap(S, 12)]
     return old, new
 
@@ -92,6 +96,7 @@ def main():
         fk = sorted({g["kind"] for g in D if g["filtered"]})
         ok("保单号、日期被认成“每次生成都会变的值”", "data" in fk and not any(g["kind"] in ("data1",) for g in kept), fk)
         ok("挪位置的段落被认出来", "moved" in fk, fk)
+        ok("只有标点不同被单独归类（不进交付，但要 AI 确认）", "punct" in fk, fk)
         ok("页码不算差异", all(s["margin"].get("page_counter", 0) == 0 for s in st["stats"].values()) and len([g for g in kept if g["kind"] == "margin"]) == 1)
         shots = [g["occ"][0].get("shot", {}) for g in kept]
         ok("每条都有两边截图", all(s.get("old", {}).get("png") and s.get("new", {}).get("png") for s in shots), shots)
@@ -99,7 +104,7 @@ def main():
 
         print("2. AI 判断与验收", flush=True)
         ids = [g["id"] for g in kept]
-        fids = [g["id"] for g in D if g["filtered"] and g["kind"] in ("data", "moved", "reorder")]
+        fids = [g["id"] for g in D if g["filtered"] and g["kind"] in ("data", "moved", "reorder", "punct")]
         good = dict(judge={i: {"real": True, "reason": ""} for i in ids}, title={i: "T " + i for i in ids},
                     desc={i: "Changed, please confirm." for i in ids}, shot_ok={i: True for i in ids}, filter_ok=fids,
                     group={i: "2 Wording changes" for i in ids})
@@ -111,6 +116,9 @@ def main():
         M.edit(argparse.Namespace(file=str(tmp / "bad.json"), out=str(out)))
         st = read_json(out / ".pdfcmp" / "state.json")
         import ai
+        r = ai.redact("Name of Policyowner 保單持有人姓名: CHAN TAI MAN Policy Number(s) 16133912 email a.b@x.com HKD650,000 ABDOMINAL AND DIGESTIVE SYSTEM")
+        ok("给 AI 的文字遮掉姓名、保单号、邮箱，金额和正文标题不动", "CHAN" not in r and "[NAME]" in r and "16133912" not in r and "[EMAIL]" in r
+           and "HKD650,000" in r and "ABDOMINAL AND DIGESTIVE SYSTEM" in r, r)
         P = ai.problems(st)
         ok("说明写“不是真变化”还留在交付里：拦下", any("不是真变化" in x for x in P), P)
         ok("说明引用了原文里没有的字：拦下", any("找不到" in x for x in P), P)

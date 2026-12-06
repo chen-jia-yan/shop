@@ -1,6 +1,6 @@
 /* 框架：和本机服务通信、菜单、通用组件。页面不做任何分析，数据和结论都来自 /api/state。 */
 window.APP = (function () {
-  const S = { runs: [], cases: [], drafts: [], rules: {}, custom: [], lexicon: [], teamLexicon: [], changelog: [], corrections: [], insights: {}, jira: {}, jiraLog: [], settings: {}, ocr: {}, view: {}, byUid: {} };
+  const S = { runs: [], cases: [], drafts: [], rules: {}, custom: [], lexicon: [], teamLexicon: [], changelog: [], corrections: [], basis: [], insights: {}, jira: {}, jiraLog: [], settings: {}, ocr: {}, view: {}, byUid: {} };
   const M = {};  // 分类、判定等级、重跑建议、规则名称等（来自 Python）
   // 分析报告（ta.py report 生成的单个 HTML 文件）：数据和截图都在文件里，只能查看，不连本机服务
   const SNAP = window.TA_SNAPSHOT || null;
@@ -192,9 +192,9 @@ window.APP = (function () {
     { grp: "缺陷提报" },
     { id: "jira", name: "Jira 提报", crumb: "缺陷提报 / Jira 提报", ic: "✎", badge: () => S.drafts.filter(d => d.status === "draft").length },
     { grp: "设置" },
-    { id: "config", name: "配置", crumb: "设置 / 配置", ic: "⚙", badge: () => S.corrections.filter(x => !x.test.ok).length },
+    { id: "config", name: "配置", crumb: "设置 / 配置", ic: "⚙", badge: () => S.corrections.filter(x => !x.test.ok).length + (S.basis || []).filter(x => x.status === "pending").length },
   ].filter(m => !(SNAP && m.id === "import"));
-  const ALIAS = { rerun: ["triage", "rerun"], dispatch: ["triage", "dispatch"], rules: ["config", "rules"], custom: ["config", "custom"], lexicon: ["config", "lexicon"], corrections: ["config", "corrections"], changelog: ["config", "changelog"], categories: ["config", "cats"] };
+  const ALIAS = { rerun: ["triage", "rerun"], dispatch: ["triage", "dispatch"], rules: ["config", "rules"], custom: ["config", "rules", "add"], lexicon: ["config", "rules", "add"], corrections: ["config", "rules", "corr"], changelog: ["config", "rules", "log"], categories: ["config", "rules"] };
   const SUBS = {}, PAGES = {}, hist = [];
   let cur = "home";
   function composite(id, tabs) {
@@ -209,12 +209,14 @@ window.APP = (function () {
   }
   function go(id, opts, noPush) {
     let target = id;
-    if (ALIAS[id]) { const [p, s] = ALIAS[id]; id = p; (S.view[p] = S.view[p] || {}).sub = s; target = p + ":" + s; }
+    if (ALIAS[id]) { const [p, s, t] = ALIAS[id]; id = p; (S.view[p] = S.view[p] || {}).sub = s; target = p + ":" + s; (S.view[target] = S.view[target] || {}).tab = t || (s === "rules" ? "basis" : undefined); }
     else if (SUBS[id] && opts) { const s = opts.sub || (S.view[id] || {}).sub || SUBS[id][0][0]; (S.view[id] = S.view[id] || {}).sub = s; target = id + ":" + s; opts = Object.assign({}, opts); delete opts.sub; }
     else if (SUBS[id]) target = id + ":" + ((S.view[id] || {}).sub || SUBS[id][0][0]);
     if (!MENU.find(x => x.id === id)) return;
     const before = cur + ":" + ((S.view[cur] || {}).sub || "");
     if (!noPush && id + ":" + ((S.view[id] || {}).sub || "") !== before) { hist.push(before); if (hist.length > 30) hist.shift(); }
+    // 失败分诊：每次从别的页面进来，分类都恢复成折叠
+    if (target === "triage:main" && before !== "triage:main" && S.view[target]) delete S.view[target].open;
     cur = id;
     if (opts && Object.keys(opts).length) S.view[target] = Object.assign(S.view[target] || {}, opts);
     $("#content").scrollTop = 0;
@@ -240,6 +242,15 @@ window.APP = (function () {
     $("#crumbHome").onclick = () => go("home");
     const fb = failed().filter(c => !c.parent).length, q = S.cases.filter(c => c.failed && c.queue).length;
     $("#projInfo").innerHTML = (S.runs.length ? "已导入 " + S.runs.length + " 个批次" : "尚未导入数据") + "<small>" + (S.runs.length ? "失败 " + fb + " 条 · 待你看 " + q + " 条" : "&nbsp;") + "</small>";
+    const wb = $("#whoBtn");
+    if (wb) {
+      if (SNAP) wb.remove();
+      else {
+        wb.textContent = "复核人：" + (who() || "未设置") + " · 改";
+        wb.onclick = () => dialog("复核人", '<p class="hint" style="margin-top:0">确认、改判、修改判断依据时记下的名字（√ 标识里显示）。</p><label class="fi"><span>姓名</span><input class="inp" id="whoNew" value="' + esc(who()) + '"></label>',
+          [{ t: "取消" }, { t: "保存", pri: true, fn: async () => { const n = $("#whoNew").value.trim(); if (!n) { toast("请填写姓名", true); return false; } await act("/api/settings", { key: "reviewer", value: n }, "已保存"); } }]);
+      }
+    }
   }
   function render() {
     if (!ready) return;

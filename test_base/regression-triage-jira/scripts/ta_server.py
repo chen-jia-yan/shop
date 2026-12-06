@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ta_store as T
 
 ASSETS = T.ROOT / "assets"
+VERSION = "3.0.0"   # 和 SKILL.md 的 version 一致；ta.py open 发现开着的是别的版本 / 别的目录的助手会先把它关掉
 MAX_BODY = 400 * 1024 * 1024  # 报告网页另存的 mhtml 可能很大
 
 
@@ -31,7 +32,7 @@ def routes(st: T.Store):
     """POST 接口：路径 → 处理函数(请求 JSON) → 返回 JSON。"""
     by = lambda b: str(b.get("by") or st.settings.get("reviewer") or "")
     return {
-        "/api/parse": lambda b: st.parse([(f["name"], _b64(f["data"])) for f in b.get("files") or []] or ([] if b.get("urls") else [("粘贴内容" + (".html" if b.get("html") else ""), b.get("text", "").encode("utf-8"))]), b.get("urls") or []),
+        "/api/parse": lambda b: st.parse([(f["name"], _b64(f["data"])) for f in b.get("files") or []] or ([] if b.get("urls") or b.get("tap") else [("粘贴内容" + (".html" if b.get("html") else ""), b.get("text", "").encode("utf-8"))]), b.get("urls") or [], b.get("tap")),
         "/api/parse/preview": lambda b: st.preview(b["token"], int(b.get("table", 0)), b.get("map") or {}),
         "/api/import": lambda b: st.do_import(b["token"], int(b.get("table", 0)), b.get("map") or {}, b.get("info") or {}),
         "/api/run/delete": lambda b: st.delete_run(b["run"]),
@@ -49,6 +50,11 @@ def routes(st: T.Store):
         "/api/rules/import": lambda b: st.import_rules(b.get("text", ""), by(b)),
         "/api/custom/save": lambda b: st.save_custom(b.get("custom") or [], by(b), b.get("note", "")),
         "/api/custom/test": lambda b: st.custom_test(b.get("item") or {}),
+        "/api/basis/parse": lambda b: st.basis_parse(b.get("text") or ""),
+        "/api/basis/add": lambda b: st.basis_add(b.get("text") or "", by(b)),
+        "/api/basis/apply": lambda b: st.basis_apply(b.get("items") or [], by(b) or "AI"),
+        "/api/basis/toggle": lambda b: st.basis_toggle(b["id"], by(b)),
+        "/api/basis/delete": lambda b: st.basis_delete(b["id"], by(b)),
         "/api/lexicon/save": lambda b: st.save_lexicon(b.get("items") or [], by(b), b.get("note", "")),
         "/api/corrections/add": lambda b: st.add_correction(b["uid"], b.get("category"), bool(b.get("keepRule")), b.get("reason", ""), by(b)),
         "/api/corrections/adopt": lambda b: st.adopt_correction(b["id"], by(b)),
@@ -106,7 +112,7 @@ def make_handler(st: T.Store, port: int):
             st.last_seen = time.time()   # 页面有任何请求都算“还开着”（见 ta.py open 的自动退出）
             try:
                 if p == "/api/ping":
-                    return self._json(200, {"tool": "ta-server", "ready": st.ready.is_set(), "idleMin": getattr(st, "idle_min", 0)})
+                    return self._json(200, {"tool": "ta-server", "v": VERSION, "root": str(T.ROOT.resolve()), "ready": st.ready.is_set(), "idleMin": getattr(st, "idle_min", 0)})
                 if p.startswith("/api/"):
                     st.wait_ready()
                 if p == "/api/state":

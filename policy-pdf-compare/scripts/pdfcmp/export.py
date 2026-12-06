@@ -1,11 +1,11 @@
 # 产物：审核页（差异汇总.html）、交付文档.docx、交付文档.xlsx
 import re, html, struct
-from ai import final_list, problems
+from ai import final_list, problems, SHOTS_PER_DIFF
 
 CAT_EN = {"chg": "Content changed", "add": "Added in new version", "del": "Missing in new version", "num": "Number changed",
           "section_add": "New section", "section_del": "Section removed", "margin": "Header / footer / version code",
           "scan": "Scanned page changed", "data1": "Date / number (to confirm)", "data": "Generated value",
-          "moved": "Moved", "reorder": "Reading order", "wrap": "Line break only"}
+          "moved": "Moved", "reorder": "Reading order", "wrap": "Line break only", "punct": "Punctuation only"}
 _BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
@@ -81,26 +81,35 @@ def write_docx(state, path, shot_dir):
         flag = _shot_flag(state, g)
         if flag:
             doc.add_paragraph("Screenshot needs manual check: " + flag).paragraph_format.keep_with_next = True
-        t = doc.add_table(rows=2, cols=2)
-        t.style = "Table Grid"
-        t.autofit = False
-        sh = o.get("shot") or {}
-        for col, side, label in ((0, "old", "Old (baseline)"), (1, "new", "New")):
-            s = sh.get(side) or {}
-            cap = f"{label} · Case{o['case']} · " + (f"p.{s['page']}" if s.get("page") else "-") + (f" · {s['note']}" if s.get("note") else "")
-            t.cell(0, col).text = cap
-            cell = t.cell(1, col)
-            for c in (t.cell(0, col), cell):
-                c.width = Cm(13.6)
-            if s.get("png") and (shot_dir / s["png"]).exists():
-                w, hgt = _png_size(shot_dir / s["png"])
-                width = 13.2 if hgt / w * 13.2 <= 14.5 else 14.5 * w / hgt
-                cell.paragraphs[0].add_run().add_picture(str(shot_dir / s["png"]), width=Cm(width))
-            else:
-                cell.paragraphs[0].add_run(s.get("note") or "No screenshot")
-        for row in t.rows:
-            trPr = row._tr.get_or_add_trPr()
-            trPr.append(OxmlElement("w:cantSplit"))
+        members = [g] + g.get("merged", [])[:SHOTS_PER_DIFF - 1]
+        for k, m in enumerate(members):
+            mo = m["occ"][0]
+            sh = mo.get("shot") or {}
+            if k:                            # 同一条款的第 2、3、4 处：另起一页，标题写明是第几处
+                hp = doc.add_paragraph(f"Difference {n} (continued, {k + 1}/{len(members)}): old {_pages(mo, 'old')} | new {_pages(mo, 'new')}")
+                hp.paragraph_format.page_break_before = True
+                hp.paragraph_format.keep_with_next = True
+            t = doc.add_table(rows=2, cols=2)
+            t.style = "Table Grid"
+            t.autofit = False
+            for col, side, label in ((0, "old", "Old (baseline)"), (1, "new", "New")):
+                s = sh.get(side) or {}
+                cap = f"{label} · Case{mo['case']} · " + (f"p.{s['page']}" if s.get("page") else "-") + (f" · {s['note']}" if s.get("note") else "")
+                t.cell(0, col).text = cap
+                cell = t.cell(1, col)
+                for c in (t.cell(0, col), cell):
+                    c.width = Cm(13.6)
+                if s.get("png") and (shot_dir / s["png"]).exists():
+                    w, hgt = _png_size(shot_dir / s["png"])
+                    width = 13.2 if hgt / w * 13.2 <= 14.5 else 14.5 * w / hgt
+                    cell.paragraphs[0].add_run().add_picture(str(shot_dir / s["png"]), width=Cm(width))
+                else:
+                    cell.paragraphs[0].add_run(s.get("note") or "No screenshot")
+            for row in t.rows:
+                trPr = row._tr.get_or_add_trPr()
+                trPr.append(OxmlElement("w:cantSplit"))
+        if len(g.get("merged", [])) >= SHOTS_PER_DIFF:
+            doc.add_paragraph(f"Screenshots show the first {SHOTS_PER_DIFF} places; other places are listed under “Also at”.")
     doc.save(str(path))
 
 
@@ -183,7 +192,8 @@ def write_html(state, path):
                  f"{' ｜ ' + _e(o['section']) if o.get('section') else ''} ｜ id {g['id']}</div>"
                  + (f"<div class='meta' style='color:#b00'>截图需人工核对：{_e(flag)}</div>" if flag else "")
                  + "".join(f"<div class='meta'>也在：{_e(x)}</div>" for x in _also(g))
-                 + _changes(o) + _pair(o) + "</div>")
+                 + _changes(o) + _pair(o)
+                 + "".join(_changes(m["occ"][0]) + _pair(m["occ"][0]) for m in g.get("merged", [])[:SHOTS_PER_DIFF - 1]) + "</div>")
     if out:
         h.append("<h2>没放进交付的</h2><p class='meta'>觉得不对，告诉 AI“把 Fx / Dx 加回来”。</p>")
         for g, why in out:

@@ -2,11 +2,64 @@
 import re
 from common import key, read_json, write_json, VERSION
 
-REVIEW_KINDS = ("data", "moved", "reorder")      # 这几类过滤要 AI 逐条确认；“只是换行”是文字完全相同，不需要
+REVIEW_KINDS = ("data", "moved", "reorder", "punct")      # 这几类过滤要 AI 逐条确认；“只是换行”是文字完全相同，不需要
 NOTREAL = re.compile(r"not\s+an?\s+(real|actual|true|genuine)\s+(change|difference)|no\s+(real|actual|substantive)\s+(change|difference)|"
                      r"only\s+(a\s+)?(line\s*break|wrap|layout|position)|same\s+text|identical\s+text|"
                      r"不是真|没有实际|只是换行|只是断行|内容相同|文字相同|没有变化")
 QUOTE = re.compile("[\u201c\"]([^\u201d\"]{2,200})[\u201d\"]")
+
+
+# 给 AI 看的文字先遮掉个人信息。只影响 for_ai.json，不影响对比、截图和交付文档。
+# 1) 有固定格式的：邮箱、香港身份证号、电话、长串数字（保单号 / 证件号）
+# 2) 姓名 / 地址：没有固定格式，按“字段名”认 —— 跟在 Name / Policyowner / Insured / Adviser / Address / 姓名 / 地址 这类字段名后面的值
+_RD = [(re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "[EMAIL]"),
+       (re.compile(r"\b[A-Z]{1,2}\d{6}\s?\(?[0-9A]\)?"), "[ID]"),
+       (re.compile(r"(?<![\d,.])(\+?852[\s-]?)?[2-9]\d{3}[\s-]?\d{4}(?![\d,.])"), "[PHONE]"),
+       (re.compile(r"(?<![\d,.])\d{6,}(?![\d,.])"), "[NUMBER]")]
+_LABEL = re.compile(r"(?i)(name\s+of\s+(?:the\s+)?(?:policy\s*(?:owner|holder)|insured(?:\s+person)?|life\s+insured|beneficiary|assignee)|"
+                    r"policy\s*(?:owner|holder)(?:'s)?\s+name|insured\s+person(?:'s)?\s+name|adviser\s+name|broker\s+name|agent\s+name|"
+                    r"(?:correspondence|residential|mailing)?\s*address|"
+                    "姓名|地址|理財顧問|經紀公司|持有人)"
+                    r"\s*(?:\([^)]{0,30}\))?\s*[:：]?\s*")
+_CAPS = re.compile(r"^(?:[A-Z][A-Z'.\-]+|\([A-Z]{2,}\))$")            # 全大写的英文词（姓名多是全大写）
+_CJK = re.compile("^[一-鿿㐀-䶿·]{2,6}$")         # 2–6 个汉字（中文姓名）
+_KEEP = {"HKD", "VHIS", "FPC", "LBE", "FWD", "HK", "USD", "RMB", "N/A", "NA", "DD/MM/YYYY", "(DD/MM/YYYY)"}
+
+
+def _mask_after_labels(s):
+    """字段名后面紧跟的姓名 / 地址换成 [NAME] / [ADDRESS]：全大写英文词连成一串，或 2–6 个汉字。遇到下一个字段名就停。"""
+    out, pos = [], 0
+    for m in _LABEL.finditer(s):
+        if m.start() < pos:
+            continue
+        out.append(s[pos:m.end()])
+        rest = s[m.end():]
+        ws = rest.split(" ")
+        n = 0
+        while n < len(ws) and n < 12 and ws[n] and ws[n] not in _KEEP and (_CAPS.match(ws[n]) or _CJK.match(ws[n])) \
+                and not _LABEL.match(" ".join(ws[n:])):
+            n += 1
+        if n:
+            tag = "[ADDRESS]" if "address" in m.group(1).lower() or "地址" in m.group(1) else "[NAME]"
+            out.append(tag + (" " if n < len(ws) else ""))
+            pos = m.end() + len(" ".join(ws[:n])) + (1 if n < len(ws) else 0)
+        else:
+            pos = m.end()
+    out.append(s[pos:])
+    return "".join(out)
+
+
+def redact(s):
+    if not s:
+        return s
+    for r, t in _RD:
+        s = r.sub(t, s)
+    return _mask_after_labels(s)
+
+
+def pii_left(s):
+    """AI 写回来的文字里还有没有个人信息（遮完和原文不一样，就说明有）。"""
+    return bool(s) and redact(s) != s
 
 
 def for_ai(state, shot_dir):
@@ -18,10 +71,10 @@ def for_ai(state, shot_dir):
         base = dict(id=g["id"], no=g["no"], category=g["cat"], section=o.get("section", ""),
                     cases=["Case" + str(c) for c in g["cases"]], in_cases=f"{len(g['cases'])}/{g['n_cases']}",
                     pages_old=o["pages_old"], pages_new=o["pages_new"],
-                    changes=[dict(old=p["old"], new=p["new"]) for p in o["parts"]],
-                    old_text=o["old"], new_text=o["new"], old_paragraph=o["old_para"], new_paragraph=o["new_para"])
+                    changes=[dict(old=redact(p["old"]), new=redact(p["new"])) for p in o["parts"]],
+                    old_text=redact(o["old"]), new_text=redact(o["new"]), old_paragraph=redact(o["old_para"]), new_paragraph=redact(o["new_para"]))
         if len(g["occ"]) > 1:
-            base["other_occurrences"] = [dict(case="Case" + str(x["case"]), changes=[dict(old=p["old"], new=p["new"]) for p in x["parts"]])
+            base["other_occurrences"] = [dict(case="Case" + str(x["case"]), changes=[dict(old=redact(p["old"]), new=redact(p["new"])) for p in x["parts"]])
                                          for x in g["occ"][1:6]]
         if g["filtered"]:
             if g["kind"] in REVIEW_KINDS:
@@ -35,6 +88,7 @@ def for_ai(state, shot_dir):
             kept.append(base)
     return dict(version=VERSION, how_to="见 SKILL.md 第 2 步。所有判断用 id，不用 D 编号。",
                 differences=kept, filtered_to_review=filt, merge_hints=hints,
+                merged_groups=[dict(head=grp[0], members=grp[1:]) for grp in merge_groups(state)],
                 current=state.get("edits", {}))
 
 
@@ -53,7 +107,7 @@ def _merge_edits(old, new):
 def apply_edits(state, new):
     """把 ai.json 累加进 state['edits']，返回发现的问题（不会因为问题而丢掉已写的内容）。"""
     by = {g["id"]: g for g in state["diffs"]}
-    known = {"judge", "title", "desc", "shot_ok", "merge", "restore", "filter_ok", "human", "group", "by"}
+    known = {"judge", "title", "desc", "shot_ok", "merge", "split", "restore", "filter_ok", "human", "group", "by"}
     errs = [f"不认识的字段：{k}" for k in new if k not in known]
     for sec in ("judge", "title", "desc", "shot_ok", "restore", "human", "group"):
         for i in (new.get(sec) or {}):
@@ -63,52 +117,82 @@ def apply_edits(state, new):
         for i in grp:
             if i not in by:
                 errs.append(f"merge 里的 id 不存在：{i}")
-    for i in new.get("filter_ok") or []:
+    for i in (new.get("filter_ok") or []) + (new.get("split") or []):
         if i not in by:
-            errs.append(f"filter_ok 里的 id 不存在：{i}")
+            errs.append(f"filter_ok / split 里的 id 不存在：{i}")
     for i, v in (new.get("judge") or {}).items():
         if not isinstance(v, dict) or "real" not in v:
             errs.append(f"judge[{i}] 要写成 {{\"real\": true/false, \"reason\": \"...\"}}")
         elif v["real"] is False and not v.get("reason"):
             errs.append(f"judge[{i}] 判为不是真变化，必须写 reason")
+    for sec in ("title", "desc", "group"):          # AI 写回来的文字里不能带个人信息：自动遮掉，并提示
+        for i, v in list((new.get(sec) or {}).items()):
+            if isinstance(v, str) and pii_left(v):
+                new[sec][i] = redact(v)
+                errs.append(f"{sec}[{i}] 里有个人信息（姓名 / 证件号 / 电话等），已自动换成占位符。以后请照 for_ai.json 的占位符写")
+    for i, v in (new.get("judge") or {}).items():
+        if isinstance(v, dict) and pii_left(v.get("reason", "")):
+            v["reason"] = redact(v["reason"])
     state["edits"] = _merge_edits(state.get("edits", {}), {k: v for k, v in new.items() if k in known})
     return errs
 
 
+def merge_groups(state):
+    """最终的合并组：先用工具按条款自动合的组（AI 用 split 拆出来的不算），再加 AI 自己写的 merge。
+    一个 id 只能在一个组里；AI 的 merge 优先。"""
+    E = state.get("edits", {})
+    ids = {g["id"] for g in state["diffs"]}
+    split = set(E.get("split", []))
+    manual = [[i for i in grp if i in ids] for grp in E.get("merge", [])]
+    taken = {i for grp in manual for i in grp}
+    auto = []
+    for grp in state.get("auto_merge", []):
+        g2 = [i for i in grp if i in ids and i not in split and i not in taken]
+        if len(g2) > 1:
+            auto.append(g2)
+            taken.update(g2)
+    return [g for g in manual if len(g) > 1] + auto
+
+
 def final_list(state):
-    """最终放进交付的 Difference（按顺序），以及没放进去的和原因。"""
+    """最终放进交付的 Difference（按顺序），以及没放进去的和原因。
+    合并进别条的：不单独成条，作为 “Also at” 跟在组头后面；被判为不是真变化的不跟。"""
     E = state.get("edits", {})
     by = {g["id"]: g for g in state["diffs"]}
     human = E.get("human", {})
+    J = E.get("judge", {})
+
+    def why_out(g):
+        i = g["id"]
+        if human.get(i) == "include":
+            return None
+        if human.get(i) == "exclude":
+            return "用户移出"
+        if g["filtered"] and i not in E.get("restore", {}):
+            return "已过滤：" + g["why"]
+        if J.get(i, {}).get("real") is False:
+            return "AI 认为不是真变化：" + J[i].get("reason", "")
+        return None
+
     absorbed = {}
-    for grp in E.get("merge", []):
-        head = next((i for i in grp if i in by), None)
-        for i in grp:
-            if i != head and i in by:
-                absorbed[i] = head
+    for grp in merge_groups(state):
+        live = [i for i in grp if why_out(by[i]) is None]
+        for i in live[1:]:
+            absorbed[i] = live[0]
     inc, out = [], []
     for g in state["diffs"]:
         i = g["id"]
+        why = why_out(g)
         if i in absorbed:
             continue
-        restored = i in E.get("restore", {})
-        why = None
-        if g["filtered"] and not restored:
-            why = "已过滤：" + g["why"]
-        elif E.get("judge", {}).get(i, {}).get("real") is False:
-            why = "AI 认为不是真变化：" + E["judge"][i].get("reason", "")
-        if human.get(i) == "include":
-            why = None
-        elif human.get(i) == "exclude":
-            why = "用户移出"
-        if g["filtered"] and not restored and human.get(i) != "include":
-            continue
+        if why and g["filtered"] and why.startswith("已过滤"):
+            out.append((g, why)); continue
         g2 = dict(g)
         g2["merged"] = [by[x] for x, h in absorbed.items() if h == i]
         if g2["merged"]:
             g2["cases"] = sorted(set(g["cases"]).union(*[set(m["cases"]) for m in g2["merged"]]))
         (out if why else inc).append((g2, why))
-    # 交付顺序：先按类别（版本号 → 内容 → 新增 / 删除 / 整节 → 数字 → 日期编号 → 扫描页），同类里按页码
+    # 交付顺序：先按分组，再按类别（版本号 → 内容 → 新增 / 删除 / 整节 → 数字 → 日期编号 → 扫描页），同类里按页码
     order = {"margin": 0, "chg": 1, "add": 2, "del": 3, "section_add": 4, "section_del": 5, "num": 6, "data1": 7, "scan": 8}
     grp = E.get("group", {})
     inc.sort(key=lambda t: (grp.get(t[0]["id"], "~"), order.get(t[0]["kind"], 9), (t[0]["occ"][0]["pages_old"] or t[0]["occ"][0]["pages_new"] or [9999])[0]))
@@ -125,11 +209,11 @@ def problems(state):
     inc, _ = final_list(state)
     J = E.get("judge", {})
     for g in state["diffs"]:
-        if not g["filtered"] and g["id"] not in J and g["id"] not in {x for grp in E.get("merge", []) for x in grp[1:]}:
+        if not g["filtered"] and g["id"] not in J:
             P.append(f"{g['no']}（{g['id']}）还没有判断是不是真变化（judge）")
     ok_f = set(E.get("filter_ok", [])) | set(E.get("restore", {}))
     for g in state["diffs"]:
-        if g["filtered"] and g["kind"] in ("data", "moved", "reorder") and g["id"] not in ok_f:
+        if g["filtered"] and g["kind"] in REVIEW_KINDS and g["id"] not in ok_f:
             P.append(f"{g['no']}（{g['id']}）已过滤（{g['cat']}），还没确认过滤得对（filter_ok 或 restore）")
     for g in inc:
         i = g["id"]
@@ -138,13 +222,18 @@ def problems(state):
             P.append(f"{g['no']}（{i}）缺标题或说明")
         if NOTREAL.search(t + " " + d):
             P.append(f"{g['no']}（{i}）的标题或说明写着“不是真变化”，却还在交付里。不是真变化请用 judge 标 real=false")
-        texts = " ".join(key(x) for o in g["occ"] + [m["occ"][0] for m in g.get("merged", [])]
-                         for x in [o["old_para"], o["new_para"], o["old"], o["new"]] + [p["old"] + p["new"] for p in o["parts"]])
+        texts = " ".join(key(y) for o in g["occ"] + [m["occ"][0] for m in g.get("merged", [])]
+                         for x in [o["old_para"], o["new_para"], o["old"], o["new"]] + [p["old"] + p["new"] for p in o["parts"]]
+                         for y in (x, redact(x)))     # AI 看到的是遮掉个人信息的文字，引用遮掉后的写法也算对
         for q in QUOTE.findall(d):
             if key(q) and key(q) not in texts:
                 P.append(f"{g['no']}（{i}）说明里引用的“{q[:40]}”在这条差异的原文里找不到，请照原文写")
         if not E.get("group", {}).get(i):
             P.append(f"{g['no']}（{i}）还没分组（group）")
-        if i not in E.get("shot_ok", {}):
-            P.append(f"{g['no']}（{i}）的截图还没看（shot_ok）")
+        for m in [g] + g.get("merged", [])[:SHOTS_PER_DIFF - 1]:      # Word 里会放出来的截图都要看过
+            if m["id"] not in E.get("shot_ok", {}):
+                P.append(f"{m['no']}（{m['id']}）的截图还没看（shot_ok）")
     return P
+
+
+SHOTS_PER_DIFF = 4      # 按条款合并后，Word 里每个 Difference 最多放 4 组截图（组头 + 前 3 处）

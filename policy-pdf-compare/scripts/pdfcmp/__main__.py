@@ -120,7 +120,7 @@ def run(a):
                  [x for x in vv if (x in ids if isinstance(x, str) else all(i in ids for i in x))] if isinstance(vv, list) else vv)
              for k, vv in old_edits.items()}
     state = dict(version=VERSION, cases=sorted(pairs), stats=stats, checks=checks, shots=shot_st, diffs=diffs,
-                 merge_hints=group.merge_hints(diffs), edits=edits)
+                 merge_hints=group.merge_hints(diffs), auto_merge=group.section_merges(diffs), edits=edits)
     P = _write_all(state, out)
     write_json(LAST, dict(out=str(out)))
     kept = [g for g in diffs if not g["filtered"]]

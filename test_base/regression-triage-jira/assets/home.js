@@ -285,6 +285,7 @@
       (v.info.mode === "rerun" ? '<label class="fi"><span>原批次</span>' + A.runSelect("iRerunOf", v.info.rerunOf || A.lastRun()) + "</label>" :
         '<label class="fi"><span>系统</span><select class="sel" id="iSys"><option value="">自动识别</option>' + (M.SYSTEMS || []).map(s => "<option" + (v.info.system === s ? " selected" : "") + ">" + s + "</option>").join("") + "</select></label>") +
       inp("iName", "批次名称", v.info.name, "默认用文件名") + inp("iPlan", "测试计划", v.info.plan, "TestPlan000015") + inp("iDevice", "执行设备", v.info.device, "RGT_AVD_11") + inp("iEnv", "测试环境", v.info.env, "U401 / SIT") + "</div>" +
+      '<div class="urlrow"><b class="urlh">TAP 执行记录</b><input class="inp" id="tapIds" style="flex:1;min-width:0" placeholder="填执行记录的 logId，多个用逗号隔开，例如 20261030001, 20261030002"><button class="btn sm pri" id="tapGo">从 TAP 读取</button><a id="tapHow" class="nw">' + (M.tapReady ? "怎么用" : '<b class="orange">接口还没配置</b>') + "</a></div>" +
       '<div class="urlrow"><b class="urlh">报告链接</b><textarea class="ta" id="rUrl" rows="1" placeholder="粘贴测试报告链接，或开发者工具里“复制为 cURL”的整段命令（平台打开后才加载用例时用这个，见右边“怎么复制”）"></textarea><button class="btn sm pri" id="rUrlGo">读取报告</button><a id="rUrlHow" class="nw">怎么复制 cURL</a></div>' +
       '<div class="imp2"><div class="drop" id="drop"><b>拖入文件，或 <a id="pick">选择文件</a></b><span class="hint">报告网页（另存时选“网页，仅 HTML”，不要选单个文件 .mhtml，否则截图会丢）、JSON、CSV、JUnit XML、Allure；可以多选</span><input type="file" id="file" multiple accept=".json,.csv,.tsv,.txt,.xml,.html,.htm,.mhtml,.mht" style="display:none"></div>' +
       '<div><textarea class="ta" id="paste" rows="4" placeholder="或粘贴：Excel / 报告页面上复制的表格（含表头），或接口返回的 JSON"></textarea><div style="margin-top:6px;display:flex;gap:6px"><button class="btn sm pri" id="pasteGo">解析粘贴内容</button><button class="btn sm" id="pasteClr">清空</button></div></div></div></div>';
@@ -318,6 +319,18 @@
       parse(v, { urls: us }, isCurl ? "接口导入" : decodeURIComponent(us[0].split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop() || "报告"));
     };
     $("#rUrlGo").onclick = goUrl;
+    const goTap = () => {
+      const ids = $("#tapIds").value.split(/[\s,，;；]+/).filter(Boolean);
+      if (!ids.length) { A.toast("请填写执行记录的 logId", true); return; }
+      if (!M.tapReady) { A.toast("TAP 接口还没配置：在 skill 目录把 config/tap.example.json 复制成 config/tap.json 并填上地址", true); return; }
+      keep(); A.toast("正在从 TAP 读取 " + ids.length + " 个执行记录…");
+      parse(v, { tap: ids }, "TAP " + ids[0] + (ids.length > 1 ? " 等" + ids.length + "个" : ""));
+    };
+    $("#tapGo").onclick = goTap;
+    $("#tapIds").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); goTap(); } };
+    $("#tapHow").onclick = () => A.dialog("从 TAP 读取执行结果", (M.tapReady ? "" : '<p class="orange" style="margin-top:0"><b>接口还没配置。</b>在 skill 目录把 <code>config/tap.example.json</code> 复制成 <code>config/tap.json</code>，填上 TAP 地址，重新打开助手。这个文件只在本机，页面上不显示地址。</p>') +
+      "<ol style=\"margin-top:0;line-height:1.9;padding-left:18px\"><li>在 TAP 打开这次执行记录，找到它的 <b>logId</b>（执行记录编号）</li><li>填进左边的框，多个用逗号隔开，点 <b>从 TAP 读取</b></li><li>取回的用例在下面确认字段对应后导入</li></ol>" +
+      "<p class=\"hint\">要登录时：在本机设置环境变量 <code>TA_TAP_TOKEN</code>，或者在“报告链接”框粘贴一次这个请求的 cURL。凭证只在内存里用，不写进文件。</p>", [{ t: "知道了" }]);
     $("#rUrl").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !/^curl/i.test($("#rUrl").value.trim())) { e.preventDefault(); goUrl(); } };
     $("#rUrl").oninput = e => { e.target.rows = /^curl/i.test(e.target.value.trim()) ? 4 : 1; };
     $("#rUrlHow").onclick = () => A.dialog("接口导入：复制 cURL", "<p style=\"margin-top:0\">有的测试平台（例如 TAP）打开报告链接后，用例是页面再向服务器要的，直接读链接只能拿到空壳。这时把那个请求复制给助手：</p><ol style=\"line-height:1.9;padding-left:18px\">" +
@@ -344,7 +357,7 @@
     try {
       const p = await A.api("/api/parse", body);
       if (p.errors.length) A.toast("有 " + p.errors.length + " 个文件无法解析：" + p.errors[0], true);
-      else if ((p.notes || []).length) A.toast(p.notes.join("；"), /丢|没有|不到|失败/.test(p.notes.join("")));
+      else if ((p.notes || []).length) A.toast(p.notes.join("；"), /丢|没有|不到|失败|没认出/.test(p.notes.join("")));
       v.parsed = p; v.table = 0; v.map = p.map;
       if (!v.info.name) v.info.name = String(first || "").replace(/\.[^.]+$/, "");
       await preview(v);

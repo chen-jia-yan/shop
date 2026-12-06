@@ -1,0 +1,5 @@
+{
+  "_说明": "TAP 接口配置。复制成同目录的 tap.json 再填写；tap.json 只放在本机，不要发给别人、不要提交到代码库。页面上不显示这里的内容，分析报告里也不带。登录凭证（Token）不要写在这里，放本机环境变量 TA_TAP_TOKEN。",
+  "url": "https://tap.公司域名",
+  "tokenHeader": "Authorization"
+}

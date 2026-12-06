@@ -105,6 +105,8 @@ workspace/
              "then": {"category": "Data-Issue", "status": "confirmed", "brief": "", "need": "", "rerun": "fix"},
              "note": "为什么加", "by": "维护人", "at": "2026-11-16 21:30"}],
  "removed": {"noise_popups": ["团队删掉的默认关键字"]},
+ "requests": [{"id": "B1", "text": "LAS 弹窗提示 “Policy is being edited” 时判为测试数据问题", "status": "done", "kind": "lexicon", "result": "L9", "how": "自动识别", "by": "张三", "at": "2026-12-06 10:00"},
+              {"id": "B2", "text": "登录页一直转圈的判成环境问题", "status": "pending", "missing": ["系统提示的原文…"]}],
  "changelog": [{"at": "2026-11-16 21:30", "by": "张三", "what": "自定义规则：新增 U1“批处理锁单”", "note": "LAS 批处理"}]}
 ```
 
@@ -127,6 +129,13 @@ workspace/
 ## 6. `config/jira.json`
 
 字段配置见页面“配置 → Jira 与接口”。账号不在这里：`JIRA_BASE_URL`、`JIRA_EMAIL`（Cloud）、`JIRA_API_TOKEN` 只放环境变量。
+## 6.1 `config/tap.json`（TAP 接口，只放本机）
+
+```json
+{"url": "https://tap.公司域名", "tokenHeader": "Authorization"}
+```
+
+从 `config/tap.example.json` 复制。`url` 填 TAP 地址会自动接上 `/api/task/automation/test/result/list`，也可以填完整地址；也可以用环境变量 `TA_TAP_URL`。导入时 POST `{"logIdList": [...]}`，返回的 `data` 是字符串时自动解析。登录凭证只放环境变量 `TA_TAP_TOKEN`（放进 `tokenHeader` 请求头）或 `TA_REPORT_COOKIE`。**这个文件不发给页面、不进分析报告、不写进 jira.json**，页面只知道“配没配好”（`meta.tapReady`）；不要随 skill 分享（已在 .gitignore）。
 `system` 是默认值，批次有系统时用批次的；`rootCauseField` 填了就把分类代码写进这个字段。`rerunUrl` 填了之后，“一键重跑”会 POST `{"run": 批次名, "cases": [用例ID]}`。
 每张单自动加两个标签：`triage-<草稿编号>`（防止重复提交同一张草稿）、`tasig-<报错指纹>`（提交前查有没有未关闭的同一报错的单）。
 
@@ -139,7 +148,7 @@ workspace/
 | `GET /api/ping` | 心跳（`ready`：数据是否加载完） |
 | `GET /api/state` | 全部数据和分析结果（列表不含完整日志） |
 | `GET /api/case/detail?uid=` | 证据抽屉：完整日志、证据、截图识别文字、自动看图 |
-| `POST /api/parse` → `/api/parse/preview` → `/api/import` | 解析文件、预览字段对应、导入（`info.mode = "rerun"` 导入重跑结果；`info.system` 指定系统） |
+| `POST /api/parse` → `/api/parse/preview` → `/api/import` | 解析文件、预览字段对应、导入（`tap: [logId]` 从 TAP 接口取；`info.mode = "rerun"` 导入重跑结果；`info.system` 指定系统） |
 | `POST /api/run/update`、`/api/run/delete` | 改批次信息、删除批次 |
 | `POST /api/case` | 写人工记录 `{uids, set: {obs | ai | dataCheck | override | review | planSet | rerun | ...}, by}` |
 | `POST /api/history/forget` | 删除一条历史记忆 |
@@ -147,6 +156,7 @@ workspace/
 | `POST /api/rules/save`、`/reset`、`/import`；`GET /api/rules/file` | 判断规则 |
 | `POST /api/lexicon/save` | 提示词库（团队的） |
 | `POST /api/custom/save`、`/test` | 自定义规则 |
+| `POST /api/basis/parse`、`/add`、`/apply`、`/toggle`、`/delete` | 新增依据：预览识别结果、新增、AI 写回转换结果、停用 / 启用、删除 |
 | `POST /api/corrections/add`、`/adopt`、`/delete` | 纠错样本、采纳候选规则 |
 | `POST /api/jira/new`、`/update`、`/csv`、`/payload`、`/submit`、`/cfg` | Jira |
 | `POST /api/rerun/send` | 发起重跑 |

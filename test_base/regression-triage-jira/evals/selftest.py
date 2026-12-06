@@ -326,6 +326,22 @@ def t_follow(tmp: Path):
         def do_POST(self):   # 模拟平台接口：要带 token，返回用例列表（截图要带同样的 token 才能取）
             n = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(n) or b"{}")
+            if self.path.endswith("/api/task/automation/test/result/list"):   # 模拟 TAP 接口：data 是字符串（Response<String>）
+                ids = body.get("logIdList") or []
+                rows = [{"caseName": "保单查询", "caseNum": "TC_LAS_001", "testClass": "TestPolicy", "testMethod": "test_01_query", "testCaseDescription": "查询保单",
+                         "caseStartTime": "2026-12-01 10:00:00", "caseResult": "FAIL", "errorMsg": "Contract is currently used by other user"},
+                        {"caseName": "退保", "caseNum": "TC_LAS_002", "testClass": "TestSurrender", "testMethod": "test_02_surr", "testCaseDescription": "退保",
+                         "caseStartTime": "2026-12-01 10:03:00", "caseResult": "PASS", "errorMsg": ""}]
+                if ids == [102]:
+                    rows = [{k: v for k, v in r.items() if k not in ("caseResult", "errorMsg")} for r in rows]
+                out = json.dumps({"code": "0", "message": "success", "data": json.dumps(rows), "tid": "t1"} if ids in ([101], [102])
+                                 else {"code": "500", "message": "logId not found", "data": None, "tid": "t2"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+                return
             if self.headers.get("X-Token") != "t0k" or body.get("reportId") != "r1":
                 self.send_response(401)
                 self.end_headers()
@@ -385,6 +401,17 @@ def t_follow(tmp: Path):
         check("接口导入：截图带着同样的凭证取到", rows and rows[0].get("截图", "").startswith("img#") and p["images"][rows[0]["截图"]][1] == PNG, rows[:1])
         m = I.guess_mapping(I.columns_of(rows))
         check("接口导入：字段对应", m.get("id") == "caseId" and m.get("result") == "status" and m.get("name") == "caseName", m)
+        # TAP 接口：按 logId 取，data 是字符串里的 JSON
+        p = I.parse_many([], [], {"url": base.rstrip("/"), "logIds": "101"})
+        rows = p["tables"][0]["rows"] if p["tables"] else []
+        m = I.guess_mapping(I.columns_of(rows))
+        check("TAP 接口：按 logId 取到用例（data 是字符串）", len(rows) == 2 and rows[0].get("caseNum") == "TC_LAS_001", (p["errors"], rows[:1]))
+        check("TAP 接口：字段对应", m.get("id") == "caseNum" and m.get("name") == "caseName" and m.get("result") == "caseResult" and m.get("module") == "testClass" and m.get("start") == "caseStartTime" and m.get("error") == "errorMsg", m)
+        p = I.parse_many([], [], {"url": base + "api/task/automation/test/result/list", "logIds": ["999"]})
+        check("TAP 接口：code 不是成功时说明原因", not p["tables"] and p["errors"] and "logId not found" in p["errors"][0], p["errors"])
+        p = I.parse_many([], [], {"url": base.rstrip("/"), "logIds": "102"})
+        check("TAP 接口：没有执行结果字段时提醒", p["tables"] and any("执行结果" in n for n in p["notes"]), p["notes"])
+        check("字符串里的 JSON 也能读", I.parse_file("x.json", json.dumps({"code": 0, "data": json.dumps([{"caseName": "A", "caseResult": "FAIL"}])}))["tables"][0]["rows"][0]["caseName"] == "A")
         I.HOST_HEADERS.clear()
     finally:
         srv.shutdown()
@@ -452,6 +479,43 @@ def t_server(st, rid):
         srv.shutdown()
 
 
+def t_basis(st, rid):
+    """新增依据：一句话描述 → 能识别的马上变成提示词，识别不了的待转换（AI 写回）。"""
+    # TAP 接口地址只在本机文件里：页面数据、分析报告、jira.json 里都没有
+    (st.tap_file).write_text(json.dumps({"url": "https://tap.secret.example/x"}), encoding="utf-8")
+    s = json.dumps(st.state(), ensure_ascii=False)
+    st.save_jira_cfg({"tapUrl": "https://leak.example", "project": "ROTQA"})
+    check("TAP 接口：地址不发给页面、不写进 jira.json", "tap.secret.example" not in s and json.loads(s)["meta"]["tapReady"] is True and "leak.example" not in st.jira_file.read_text(encoding="utf-8")
+          and st.tap_cfg["url"] == "https://tap.secret.example/x")
+    check("TAP 接口：分析报告里没有地址", "tap.secret.example" not in st.report_html(rid))
+    st.tap_file.unlink()
+    r = E.parse_basis("LAS 弹窗提示 “Policy is being edited by batch” 时，判为测试数据问题")
+    check("新增依据：读出原文、分类、系统", r["ok"] and r["item"]["text"] == "Policy is being edited by batch" and r["item"]["cat"] == "Data-Issue" and r["item"].get("system") == "LAS" and r["item"]["level"] == "confirm", r)
+    r = E.parse_basis("截图上出现 Your session has expired 判为弹窗干扰")
+    check("新增依据：没加引号的英文原文", r["ok"] and r["item"]["text"] == "Your session has expired" and r["item"]["cat"] == "Popup_Interference", r)
+    r = E.parse_basis("NBS 提示 “Cannot get Commission Config” 建议判为部署问题，要人确认")
+    check("新增依据：写了“建议”→ 需人确认", r["ok"] and r["item"]["level"] == "suggest" and r["item"]["cat"] == "Deployment" and r["item"].get("system") == "NBS", r)
+    r = E.parse_basis("“Amount mismatch for premium” 判为疑似产品缺陷")
+    check("新增依据：疑似产品缺陷只能是建议", r["ok"] and r["item"]["cat"] == "PreventProdIncident" and r["item"]["level"] == "suggest", r)
+    r = E.parse_basis("这个弹窗以后都算脚本的问题吧")
+    check("新增依据：没有原文 → 不直接生效", not r["ok"] and r["missing"], r)
+    n0 = len(st.doc["teamLexicon"])
+    a = st.basis_add("出现 “Policy is being edited by batch job” 判为测试数据问题", "自检")
+    b = a["basis"]
+    check("新增依据：能识别的马上生效（变成提示词）", b["status"] == "done" and b["kind"] == "lexicon" and len(st.doc["teamLexicon"]) == n0 + 1 and any(x.get("basis") == b["id"] for x in st.doc["teamLexicon"]), a)
+    p = st.basis_add("登录页一直转圈的那种，以后判成环境问题", "自检")["basis"]
+    check("新增依据：认不出原文 → 待转换", p["status"] == "pending" and p["missing"], p)
+    check("新增依据：页面数据里有", any(x["id"] == p["id"] for x in st.state()["basis"]))
+    r = st.basis_apply([{"id": p["id"], "lexicon": {"text": "re:Loading\\.{3} please wait", "cat": "Environment", "level": "suggest"}}, {"id": "B999", "reject": "x"}], "AI")
+    q = next(x for x in st.doc["requests"] if x["id"] == p["id"])
+    check("新增依据：AI 转换后写回", r["done"] == [p["id"]] and q["status"] == "done" and q["kind"] == "lexicon" and r["errors"], (r, q))
+    st.basis_toggle(b["id"], "自检")
+    check("新增依据：停用", next(x for x in st.doc["teamLexicon"] if x.get("basis") == b["id"]).get("off") is True)
+    st.basis_delete(b["id"], "自检")
+    st.basis_delete(p["id"], "自检")
+    check("新增依据：删除时连同生成的词条", not any(x.get("basis") in (b["id"], p["id"]) for x in st.doc["teamLexicon"]) and not any(x["id"] in (b["id"], p["id"]) for x in st.doc["requests"]))
+
+
 def t_misc():
     check("卡号识别", J.mask("card 4111 1111 1111 1111") == "card <CARD>")
     check("非卡号不动", J.mask("policy 1234567890123456") == "policy 1234567890123456")
@@ -468,6 +532,7 @@ def main() -> int:
                 fails.append(getattr(fn, "__name__", "t_script") + " 出错：\n" + traceback.format_exc())
         try:
             st, rid = t_store(tmp)
+            t_basis(st, rid)
             t_server(st, rid)
             t_report(st, rid)
         except Exception:  # noqa: BLE001

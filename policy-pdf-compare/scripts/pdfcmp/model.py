@@ -267,7 +267,7 @@ def _build(R, M_cls, n_sigs):
                 w0 = len(W)
                 for x0, y0, x1, y1, t in l["ws"]:
                     k = key(t)
-                    if k:
+                    if k and not _bullet(t):        # 项目符号（• ● ▪ 和字体私有区的圆点）不算文字
                         W.append((i, x0, y0, x1, y1, t, k, len(L)))
                 if len(W) > w0:
                     L.append(dict(p=i, r=l["r"], g=g, w0=w0, w1=len(W),
@@ -320,3 +320,12 @@ def section_of(doc, wi):
 
 def page_text(doc, p):
     return " ".join(w[5] for w in doc["W"] if w[0] == p)
+
+
+_BUL = set("\u2022\u25cf\u25aa\u25a0\u25e6\u2027\u00b7\u2219\u25cb\u25a1\u25c6\u25c7\u25ba\u25b6\u27a2\u2713\u2714\u2023\u2043")
+
+
+def _bullet(t):
+    """整个词只由项目符号组成（包括字体私有区 U+E000–F8FF 里的圆点、方块）。连字符、破折号不算，可能是正文。"""
+    s = t.strip()
+    return bool(s) and all(ch in _BUL or 0xE000 <= ord(ch) <= 0xF8FF for ch in s)

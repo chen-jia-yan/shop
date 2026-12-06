@@ -37,6 +37,7 @@ ROOT = E.ROOT
 _s = E._s
 CORR_FILE = ROOT / "config" / "corrections.json"
 JIRA_FILE = ROOT / "config" / "jira.json"
+TAP_FILE = ROOT / "config" / "tap.json"   # TAP 接口地址：只放本机，不随 skill 分享（见 config/tap.example.json）
 RAW = ("uid", "run", "seq", "id", "name", "result", "error", "stack", "exceptionRaw", "pageText", "screenshot", "start",
        "module", "device", "failed", "parent", "attempt")
 HUMAN = ("obs", "ai", "dataCheck", "dataNote", "override", "rerun", "rerunNote", "rerunReq", "r2", "review", "planSet")
@@ -98,6 +99,7 @@ class Store:
         self.rules_file = Path(rules_file or E.RULES_FILE)
         self.corr_file = Path(corr_file or CORR_FILE)
         self.jira_file = Path(jira_file or JIRA_FILE)
+        self.tap_file = self.jira_file.parent / "tap.json" if jira_file else TAP_FILE
         self.auto_ocr = auto_ocr  # 页面：导入后在后台识别；命令行：自己调用 ocr_sync()
         self.lock = threading.RLock()
         self.parsed = {}  # 导入前解析好的文件，key 是 token
@@ -276,13 +278,14 @@ class Store:
         return {"ok": True}
 
     # ------------------------------------------------------------ 导入
-    def parse(self, files: list, urls=()) -> dict:
+    def parse(self, files: list, urls=(), tap_ids=None) -> dict:
         """files：(文件名, 内容[, 所在文件夹或网址])；urls：报告链接，直接去取，报告里引用的截图一起取。"""
         urls = [u.strip() for u in (urls or []) if u and u.strip()]
-        p = I.parse_many(files, urls)
+        tap = dict(self.tap_cfg, logIds=tap_ids) if tap_ids else None
+        p = I.parse_many(files, urls, tap)
         if not p["tables"]:
             raise UserError("没有读到任何数据行" + ("：" + p["errors"][0] if p["errors"] else ""))
-        tok = hashlib.sha1((str(time.time()) + str(len(files) + len(urls))).encode()).hexdigest()[:12]
+        tok = hashlib.sha1((str(time.time()) + str(len(files) + len(urls)) + str(tap_ids)).encode()).hexdigest()[:12]
         with self.lock:
             self.parsed = {tok: p}  # 只保留最近一次
         return {"token": tok, "kind": p["kind"], "files": p["files"], "errors": p["errors"], "notes": p.get("notes", []), "images": len(p["images"]),
@@ -429,14 +432,16 @@ class Store:
             self.save_run(r)
         return {"ok": True}
 
-    def import_paths(self, paths: list, info: dict) -> dict:
+    def import_paths(self, paths: list, info: dict, tap_ids=None) -> dict:
         """命令行导入：文件、报告链接（http/https），或存着 cURL 命令的文本文件（接口导入）。自动猜字段对应，猜不出必需字段时报错。"""
         urls = [str(x) for x in paths if re.match(r"https?://", str(x), re.I)]
         curl = lambda x: Path(x).suffix.lower() in (".txt", ".sh", ".cmd", ".bat", "") and Path(x).stat().st_size < 2 ** 20 and re.match(r"^\s*curl(\.exe)?\s", Path(x).read_text(encoding="utf-8-sig", errors="replace"), re.I)
         rest = [x for x in paths if str(x) not in urls]
         urls += [Path(x).read_text(encoding="utf-8-sig", errors="replace") for x in rest if curl(x)]
         files = [(Path(x).name, Path(x).read_bytes(), str(Path(x).resolve().parent)) for x in rest if not curl(x)]
-        p = self.parse(files, urls)
+        if not files and not urls and not tap_ids:
+            raise UserError("请给出报告文件、链接，或 --tap <logId>")
+        p = self.parse(files, urls, tap_ids)
         for n in p["notes"]:
             print("  " + n)
         miss = [f["name"] for f in I.FIELDS if f.get("req") and not p["map"].get(f["key"])]
@@ -646,12 +651,13 @@ class Store:
             return n
 
     # ------------------------------------------------------------ 规则、自定义规则、修改记录
-    def _write_rules(self, rules=None, custom=None, entry=None, lexicon=None, removed=None):
+    def _write_rules(self, rules=None, custom=None, entry=None, lexicon=None, removed=None, requests=None):
         data = read_json(self.rules_file, {}) if self.rules_file.exists() else {}
         doc = {"tool": "ta-rules", "_说明": data.get("_说明") or "团队共用的判断规则。在测试分析助手“配置”里修改会自动保存到这里；直接改文件后运行 python scripts/ta.py check。恢复默认用 rules.default.json。",
                "v": 3, "rules": rules if rules is not None else self.rules, "custom": custom if custom is not None else self.custom,
                "lexicon": lexicon if lexicon is not None else self.doc["teamLexicon"], "removed": removed if removed is not None else self.doc.get("removed") or {},
-               "changelog": (self.doc["changelog"] + [entry]) if entry else self.doc["changelog"]}
+               "changelog": (self.doc["changelog"] + [entry]) if entry else self.doc["changelog"],
+               "requests": requests if requests is not None else self.doc.get("requests") or []}
         write_json(self.rules_file, doc, 2)
         self.load_rules()
         self._view = None
@@ -788,6 +794,153 @@ class Store:
                 hits.append({"uid": c["uid"], "id": c["id"], "name": c.get("name"), "now": c["final"], "hits": m[1][:3]})
         return {"n": len(hits), "cases": hits[:100]}
 
+    # ------------------------------------------------------------ 新增依据（页面上写一句话描述）
+    # 能读出“原文 + 分类”的，马上变成一条提示词库词条（不用 AI）；读不出的记成“待转换”，
+    # AI 下次分析时用 ta.py basis 取出来，转成提示词库词条或自定义规则后 ta.py basis apply 写回。
+    def _lex_hits(self, item) -> list:
+        """当前失败用例里，日志、弹窗、截图文字含这条原文的（系统不同的跳过）。"""
+        out = []
+        for c in self.analyzed():
+            if not c.get("failed") or c.get("parent"):
+                continue
+            if item.get("system") and c.get("system") and c["system"] != item["system"]:
+                continue
+            t = "\n".join(_s(x) for x in (c.get("error"), c.get("stack"), c.get("pageText"), (c.get("obs") or {}).get("text"), c.get("ocrText")) if x)
+            if t and E.find_any(t, [item["text"]]):
+                out.append({"uid": c["uid"], "id": c["id"], "seq": c.get("seq"), "now": c["final"]})
+        return out
+
+    def _new_id(self, prefix, items) -> str:
+        ids = [int(str(x.get("id"))[1:]) for x in items if re.fullmatch(prefix + r"\d+", str(x.get("id")))]
+        return prefix + str(max(ids, default=0) + 1)
+
+    def basis_parse(self, text) -> dict:
+        r = E.parse_basis(text)
+        if r["item"]:
+            errs = E.validate_lexicon([r["item"]])
+            if errs:
+                r["ok"], r["item"] = False, None
+                r["missing"].append(errs[0].split("：", 1)[-1])
+            else:
+                hits = self._lex_hits(r["item"])
+                r["hits"], r["cases"] = len(hits), hits[:20]
+        return r
+
+    def basis_add(self, text, by) -> dict:
+        text = re.sub(r"\s+", " ", str(text or "")).strip()
+        if len(text) < 8:
+            raise UserError("请写一句完整的描述，例如：LAS 弹窗提示 “Policy is being edited by batch” 时，判为测试数据问题")
+        r = self.basis_parse(text)
+        reqs = list(self.doc.get("requests") or [])
+        bid = self._new_id("B", reqs)
+        req = {"id": bid, "text": text, "by": by or "", "at": now()[:16]}
+        if r["ok"]:
+            team = list(self.doc["teamLexicon"])
+            key = r["item"]["text"].lower()
+            old = next((x for x in team if str(x.get("text")).lower() == key), None)
+            lid = (old or {}).get("id") or self._new_id("L", self.lexicon + team)
+            item = dict(r["item"], id=lid, by=by or "", at=now()[:16], basis=bid)
+            req.update(status="done", kind="lexicon", result=lid, how="自动识别")
+            with self.lock:
+                self._write_rules(requests=reqs + [req])
+                out = self.save_lexicon([x for x in team if str(x.get("text")).lower() != key] + [item], by, "新增依据 " + bid + "：" + text)
+            cn = E.CATS[item["cat"]]["name"]
+            out["msg"] = ("已生效：出现“" + item["text"][:40] + "” → " + cn + "（" + ("直接确认" if item["level"] == "confirm" else "建议，要人确认") + "）" +
+                          ("，只对 " + item["system"] if item.get("system") else "") + "；当前有 " + str(out.get("changed", 0)) + " 条用例分类变了")
+            return dict(out, basis=req, parsed=r)
+        req.update(status="pending", missing=r["missing"])
+        with self.lock:
+            self._write_rules(requests=reqs + [req], entry={"at": now()[:16], "by": by or "", "what": "新增依据 " + bid + "（待转换）：“" + text[:60] + "”", "note": "缺：" + "；".join(r["missing"])})
+        return {"changed": 0, "corrections": self.test_corrections(), "basis": req, "parsed": r,
+                "msg": "已记下，暂时不生效：" + "、".join(r["missing"]) + "没认出来。下次 AI 分析时会把它转成规则；也可以改写描述后重新添加"}
+
+    def basis_apply(self, items: list, by: str = "AI") -> dict:
+        """AI 把“待转换”的描述转成规则后写回：[{"id": "B2", "lexicon": {...}} | {"id": "B2", "custom": {...}} | {"id": "B2", "reject": "为什么转不了"}]。"""
+        reqs = copy.deepcopy(self.doc.get("requests") or [])
+        by_id = {x["id"]: x for x in reqs}
+        team, custom = list(self.doc["teamLexicon"]), copy.deepcopy(self.custom)
+        done, errs = [], []
+        for it in items or []:
+            q = by_id.get(it.get("id"))
+            if not q:
+                errs.append("没有新增依据 " + str(it.get("id")))
+                continue
+            if it.get("lexicon"):
+                x = dict(it["lexicon"], cat=E.norm_cat(it["lexicon"].get("cat")) or it["lexicon"].get("cat"))
+                x.setdefault("level", "confirm")
+                if E.human_only(x.get("cat")):
+                    x["level"] = "suggest"
+                e = E.validate_lexicon([x])
+                if e:
+                    errs.append(q["id"] + "：" + e[0])
+                    continue
+                key = x["text"].lower()
+                lid = next((y.get("id") for y in team if str(y.get("text")).lower() == key), None) or self._new_id("L", self.lexicon + team)
+                team = [y for y in team if str(y.get("text")).lower() != key] + [dict(x, id=lid, by=by, at=now()[:16], basis=q["id"], desc=q["text"])]
+                q.update(status="done", kind="lexicon", result=lid, how=by + " 转换", doneAt=now()[:16])
+            elif it.get("custom"):
+                u = dict(it["custom"], id=self._new_id("U", custom), enabled=True, basis=q["id"], note=it["custom"].get("note") or q["text"])
+                e = E.validate_custom([u])
+                if e:
+                    errs.append(q["id"] + "：" + e[0])
+                    continue
+                custom.append(u)
+                q.update(status="done", kind="custom", result=u["id"], how=by + " 转换", doneAt=now()[:16])
+            elif it.get("reject"):
+                q.update(status="rejected", note=str(it["reject"]), doneAt=now()[:16])
+            else:
+                errs.append(q["id"] + "：要写 lexicon、custom 或 reject")
+                continue
+            done.append(q["id"])
+        if not done:
+            return {"changed": 0, "corrections": self.test_corrections(), "done": [], "errors": errs, "msg": "没有写入：" + "；".join(errs[:3])}
+        with self.lock:
+            self._write_rules(requests=reqs)
+            out = self.save_lexicon(team, by, "新增依据转换：" + "、".join(done))
+            if custom != self.custom:
+                out = self.save_custom(custom, by, "新增依据转换：" + "、".join(done))
+        return dict(out, done=done, errors=errs)
+
+    def _basis_target(self, bid):
+        q = next((x for x in self.doc.get("requests") or [] if x.get("id") == bid), None)
+        if not q:
+            raise UserError("没有新增依据 " + str(bid))
+        return q
+
+    def basis_toggle(self, bid, by) -> dict:
+        """停用 / 启用新增依据生成的那条规则。"""
+        q = self._basis_target(bid)
+        if q.get("status") != "done":
+            raise UserError("这条还没有生效，不用停用")
+        if q.get("kind") == "custom":
+            items = copy.deepcopy(self.custom)
+            u = next((x for x in items if x.get("id") == q["result"]), None)
+            if not u:
+                raise UserError("规则 " + q["result"] + " 已经不在了")
+            u["enabled"] = u.get("enabled") is False
+            return self.save_custom(items, by, ("启用" if u["enabled"] else "停用") + "新增依据 " + bid)
+        team = copy.deepcopy(self.doc["teamLexicon"])
+        x = next((y for y in team if y.get("id") == q["result"] or y.get("basis") == bid), None)
+        if not x:
+            raise UserError("词条 " + q["result"] + " 已经不在了")
+        if x.get("off"):
+            x.pop("off")
+        else:
+            x["off"] = True
+        return self.save_lexicon(team, by, ("停用" if x.get("off") else "启用") + "新增依据 " + bid)
+
+    def basis_delete(self, bid, by) -> dict:
+        """删除一条新增依据；已经生效的，连同它生成的规则一起删掉。"""
+        q = self._basis_target(bid)
+        reqs = [x for x in self.doc.get("requests") or [] if x.get("id") != bid]
+        with self.lock:
+            self._write_rules(requests=reqs, entry=None if q.get("status") == "done" else {"at": now()[:16], "by": by or "", "what": "删除新增依据 " + bid + "：“" + q["text"][:40] + "”", "note": ""})
+            if q.get("status") == "done" and q.get("kind") == "custom":
+                return self.save_custom([u for u in self.custom if u.get("id") != q["result"]], by, "删除新增依据 " + bid)
+            if q.get("status") == "done":
+                return self.save_lexicon([y for y in self.doc["teamLexicon"] if y.get("id") != q["result"] and y.get("basis") != bid], by, "删除新增依据 " + bid)
+        return {"changed": 0, "corrections": self.test_corrections(), "msg": "已删除"}
+
     # ------------------------------------------------------------ 纠错样本
     def save_corr(self):
         write_json(self.corr_file, self.corr, 1)
@@ -847,6 +1000,14 @@ class Store:
 
     def test_corrections(self, rules=None, custom=None, lex=None):
         return E.test_corrections(self.corr["items"], rules or self.rules, self.custom if custom is None else custom, self.lexicon if lex is None else lex)
+
+    # ------------------------------------------------------------ TAP 接口（只在本机文件里，不发给页面、不进分析报告）
+    @property
+    def tap_cfg(self) -> dict:
+        """config/tap.json：{"url": "https://tap.xxx", "tokenHeader": "Authorization"}；也可以用环境变量 TA_TAP_URL。登录凭证只放环境变量 TA_TAP_TOKEN。"""
+        d = read_json(self.tap_file, {}) if self.tap_file.exists() else {}
+        d = d if isinstance(d, dict) else {}
+        return {"url": str(d.get("url") or os.environ.get("TA_TAP_URL") or "").strip(), "tokenHeader": str(d.get("tokenHeader") or "Authorization").strip()}
 
     # ------------------------------------------------------------ Jira 草稿
     @property
@@ -1050,7 +1211,7 @@ class Store:
                 v["shots"] = [{"name": s["name"], "src": s["src"]} for s in c["shots"]]
                 v["shots2"] = [{"name": s["name"], "src": s["src"]} for s in c["shots2"]]
                 a = c["auto"]
-                v["auto"] = {k: a.get(k) for k in ("cat", "status", "rule", "why", "need", "hits", "flags", "brief", "checkKind", "reason", "phase", "ocr", "custom", "screen", "src", "cliff")}
+                v["auto"] = {k: a.get(k) for k in ("cat", "status", "rule", "why", "need", "hits", "flags", "brief", "checkKind", "reason", "phase", "ocr", "custom", "screen", "src", "cliff", "lex")}
                 v["final"], v["plan"], v["ruleName"], v["aiUsed"] = c["final"], c["plan"], E.rule_name(c), c.get("aiUsed")
                 v["auto"]["seen"] = a.get("seen")
                 v["hasOcr"] = bool(c.get("ocrText"))
@@ -1096,13 +1257,13 @@ class Store:
                          "PLATFORM": E.CAT_DOC["platform"], "PLAN": E.PLAN, "PLAN_COLOR": E.PLAN_COLOR, "OBS_KINDS": E.OBS_KINDS, "CHECK_KINDS": E.CHECK_KINDS,
                          "RULE_NAMES": E.RULE_NAMES, "REASONS": E.REASONS, "FIELDS": [{k: f.get(k) for k in ("key", "name", "req")} for f in I.FIELDS],
                          "CUSTOM_SOURCES": E.CUSTOM_SOURCES, "JIRA_FIELDS": J.FIELD_NAMES, "DEFAULT_RULES": E.default_rules(), "ocr": ta_ocr.available()[0],
-                         "jiraEnv": bool(os.environ.get("JIRA_API_TOKEN")) and bool(os.environ.get("JIRA_BASE_URL") or cfg.get("baseUrl"))},
+                         "jiraEnv": bool(os.environ.get("JIRA_API_TOKEN")) and bool(os.environ.get("JIRA_BASE_URL") or cfg.get("baseUrl")), "tapReady": bool(self.tap_cfg["url"])},
                 "runs": [{k: v for k, v in r.items() if k != "cases"} for r in self.runs],
                 "cases": cases, "insights": self._insights(self.analyzed()),
-                "rules": self.rules, "custom": self.custom, "lexicon": self.lexicon, "teamLexicon": self.doc["teamLexicon"], "changelog": self.doc["changelog"],
+                "rules": self.rules, "custom": self.custom, "lexicon": self.lexicon, "teamLexicon": self.doc["teamLexicon"], "changelog": self.doc["changelog"], "basis": self.doc.get("requests") or [],
                 "corrections": [dict({k: x.get(k) for k in ("id", "expect", "reason", "by", "at", "from", "suggest", "adopted", "auto")}, test=t) for x, t in zip(self.corr["items"], self.test_corrections())],
                 "history": len(self.history),
-                "drafts": [self.draft_view(d) for d in self.drafts], "jira": cfg, "jiraLog": self.jira_log[-100:],
+                "drafts": [self.draft_view(d) for d in self.drafts], "jira": {k: v for k, v in cfg.items() if not k.startswith("tap")}, "jiraLog": self.jira_log[-100:],
                 "settings": self.settings, "ocr": dict(self.ocr_state),
             }
 
@@ -1190,7 +1351,8 @@ class Store:
 
     def save_jira_cfg(self, cfg) -> dict:
         try:
-            return J.save_cfg(self.jira_file, {**self.jira_cfg, **cfg})
+            cfg = {k: v for k, v in (cfg or {}).items() if not str(k).startswith("tap")}   # TAP 接口只放 config/tap.json
+            return J.save_cfg(self.jira_file, {k: v for k, v in {**self.jira_cfg, **cfg}.items() if not str(k).startswith("tap")})
         except ValueError as e:
             raise UserError(str(e))
 

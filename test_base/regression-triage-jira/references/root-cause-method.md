@@ -207,7 +207,7 @@ TypeError: 'NoneType' object is not subscriptable
 | `Record Submitted. Letter will be print out during EOD` | 正常的成功提示 | 不是问题 |
 | `Are you sure want to delete this client?` | 正常的确认框 | 不是问题 |
 
-这些对应写在提示词库里（页面“配置 → 提示词库”）。只有与被测功能**无关**的提示框才算“弹窗干扰”；业务报错弹窗按含义分类。
+这些对应写在提示词库里（页面“配置 → 判断依据 → 新增依据”）。只有与被测功能**无关**的提示框才算“弹窗干扰”；业务报错弹窗按含义分类。
 
 注意 `no Microsoft .NET Framework window` 是脚本打印的“**没有**出现 .NET 崩溃窗口”，是排除性信息，不是报错。
 

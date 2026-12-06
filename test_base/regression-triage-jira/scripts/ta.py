@@ -59,14 +59,33 @@ IDLE_MIN = 240  # 页面关掉这么多分钟后自动退出（默认 4 小时�
 
 
 def _running(port):
-    """已经开着的助手的端口（再次双击时直接打开页面，不重复启动）。"""
+    """已经开着的助手的端口（再次双击时直接打开页面，不重复启动）。
+    开着的如果是旧版本或别的目录里的助手（升级后旧服务还没退出），先把它关掉，不然页面还是旧的。"""
+    import ta_server
+    me = str(E.ROOT.resolve())
     for p in range(port, port + 20):
+        base = "http://127.0.0.1:" + str(p)
         try:
-            with urllib.request.urlopen("http://127.0.0.1:" + str(p) + "/api/ping", timeout=0.5) as r:
-                if json.loads(r.read()).get("tool") == "ta-server":
-                    return p
+            with urllib.request.urlopen(base + "/api/ping", timeout=0.5) as r:
+                info = json.loads(r.read())
         except (OSError, ValueError):
             continue
+        if info.get("tool") != "ta-server":
+            continue
+        if info.get("v") == ta_server.VERSION and os.path.normcase(info.get("root") or "") == os.path.normcase(me):
+            return p
+        print("发现正在运行的旧版助手（" + str(info.get("v") or "旧版本") + (("，" + info["root"]) if info.get("root") else "") + "），先关掉它再打开新版")
+        try:
+            req = urllib.request.Request(base + "/api/quit", data=b"{}", method="POST", headers={"X-TA": "1", "Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=2).read()
+        except (OSError, ValueError):
+            pass
+        for _ in range(20):   # 等它真正退出、端口释放
+            time.sleep(0.25)
+            try:
+                urllib.request.urlopen(base + "/api/ping", timeout=0.3).read()
+            except (OSError, ValueError):
+                break
     return None
 
 
@@ -158,7 +177,7 @@ def cmd_analyze(a):
     info = {"name": a.name or "", "plan": a.plan or "", "device": a.device or "", "env": a.env or "", "system": a.system or ""}
     if a.rerun_of:
         info.update(mode="rerun", rerunOf=a.rerun_of)
-    res = st.import_paths(list(a.files), info)
+    res = st.import_paths(list(a.files), info, a.tap)
     print(res["msg"])
     print(st.ocr_sync())
     if not a.rerun_of:
@@ -530,11 +549,45 @@ def cmd_record(a):
             print("分析报告已更新：" + str(st.write_report(rid, None, port or 8765).resolve()))
 
 
+def cmd_basis(a):
+    """页面“判断依据 → 新增依据”里没能自动识别的描述（待转换）：
+    ta.py basis              列出来，附上分类标准和写法，AI 照着转成规则
+    ta.py basis apply x.json 写回：[{"id": "B2", "lexicon": {"text", "cat", "level", "system", "short"}} | {"id", "custom": {...}} | {"id", "reject": "原因"}]"""
+    port = _running(8765)
+    if a.action == "apply":
+        if not a.file:
+            raise T.UserError("用法：ta.py basis apply 转换结果.json")
+        items = json.loads(Path(a.file).read_text(encoding="utf-8-sig"))
+        items = items.get("items") if isinstance(items, dict) else items
+        r = _post(port, "/api/basis/apply", {"items": items, "by": "AI"}) if port else T.Store(auto_ocr=False).basis_apply(items, "AI")
+        for e in r.get("errors") or []:
+            print("✗ " + e)
+        print("已写入 " + str(len(r.get("done") or [])) + " 条：" + "、".join(r.get("done") or []) + ("；" + str(r.get("changed", 0)) + " 条用例分类有变化" if r.get("done") else "") +
+              ("（页面已同步）" if port and r.get("done") else ""))
+        bad = [x for x in r.get("corrections") or [] if not x.get("ok")]
+        if bad:
+            print("✗ 纠错样本有 " + str(len(bad)) + " 条没判对，请检查刚加的规则是否太宽")
+        return
+    st = T.Store(auto_ocr=False)
+    pend = [x for x in st.doc.get("requests") or [] if x.get("status") == "pending"]
+    print(json.dumps({
+        "pending": [{k: x.get(k) for k in ("id", "text", "by", "at", "missing")} for x in pend],
+        "how": "逐条读描述，能确定“原文 → 分类”的写 lexicon（text 照抄描述里的系统原文，至少 6 个字；可用 re: 模糊匹配；level 是 confirm 直接确认 / suggest 建议，"
+               "Valid_Change、PreventProdIncident 只能 suggest；system 写 NBS / LAS / Smart / Claims 或留空）；要多个条件才能判断的写 custom（格式同 config/rules.json 的 custom）；"
+               "描述本身不清楚、转不了的写 reject 并说明原因。存成 json 后运行 ta.py basis apply 文件。不要猜原文。",
+        "categories": {k: v["name"] + "：" + v.get("criteria", "") for k, v in E.CATS.items()}, "systems": E.SYSTEMS,
+        "example": [{"id": "B2", "lexicon": {"text": "Policy is being edited by batch", "cat": "Data-Issue", "level": "confirm", "system": "LAS", "short": "批处理锁单"}},
+                    {"id": "B3", "reject": "描述里没有系统提示原文，也没有说判为哪一类"}],
+    }, ensure_ascii=False, indent=1))
+    if not pend:
+        print("没有待转换的新增依据")
+
+
 def cmd_triage(a):
     """一条命令：导入 → 识别截图文字 → 分析 → 生成报告 → 后台打开页面 → 打印结论和 AI 待看清单。"""
     st = T.Store(auto_ocr=False)
     info = {"name": a.name or "", "plan": a.plan or "", "device": a.device or "", "env": a.env or "", "system": a.system or ""}
-    res = st.import_paths(list(a.files), info)
+    res = st.import_paths(list(a.files), info, a.tap)
     print(res["msg"])
     print(st.ocr_sync())
     rid = res["run"]
@@ -542,6 +595,9 @@ def cmd_triage(a):
     cmd_show(a, st)
     p = st.write_report(rid, None, _running(8765) or 8765)
     print("\n分析报告：" + str(p.resolve()))
+    pend = [x for x in st.doc.get("requests") or [] if x.get("status") == "pending"]
+    if pend:
+        print("\n有 " + str(len(pend)) + " 条新增依据还没转成规则（页面上写的描述没能自动识别）：运行 python scripts/ta.py basis 查看并转换")
     out, n = _look_items(st, rid)
     if out:
         print("\n还要看截图的 " + str(n) + " 条，合并后只需看 " + str(len(out)) + " 张代表截图（python scripts/ta.py shots " + rid + " 取完整路径）：")
@@ -609,7 +665,7 @@ def cmd_check(a) -> int:
     cn = lambda k: E.CATS.get(E.norm_cat(k) or "", {}).get("name", str(k))
     if fail:
         bad = 1
-        print("✗ 纠错样本：" + str(len(res)) + " 条中 " + str(len(fail)) + " 条没有判对（可在页面“配置 → 纠错样本”里一键采纳候选规则）")
+        print("✗ 纠错样本：" + str(len(res)) + " 条中 " + str(len(fail)) + " 条没有判对（可在页面“配置 → 判断依据 → 纠错样本”里一键采纳候选规则）")
         for r in fail:
             print("   - " + r["id"] + "：应为 " + cn(r["expect"].get("category")) + (" / " + r["expect"]["rule"] if r["expect"].get("rule") else "")
                   + "，现在判为 " + cn(r["got"]["category"]) + " / " + r["got"]["rule"] + "（" + r["got"]["brief"] + "）")
@@ -641,7 +697,8 @@ def main():
     sp.add_parser("shortcut")
     for name in ("analyze", "triage"):
         p = sp.add_parser(name)
-        p.add_argument("files", nargs="+")
+        p.add_argument("files", nargs="*")
+        p.add_argument("--tap", help="TAP 执行记录的 logId，多个用逗号隔开（接口地址在 config/tap.json）")
         for k in ("name", "plan", "device", "env", "system") + (("rerun-of",) if name == "analyze" else ()):
             p.add_argument("--" + k)
         if name == "triage":
@@ -666,10 +723,13 @@ def main():
     p.add_argument("file")
     p = sp.add_parser("ocr")
     p.add_argument("--import", dest="import_file")
+    p = sp.add_parser("basis", help="新增依据：列出待转换的描述，或写回转换结果")
+    p.add_argument("action", nargs="?", choices=["list", "apply"], default="list")
+    p.add_argument("file", nargs="?")
     sp.add_parser("check")
     a = ap.parse_args()
     fn = {"open": cmd_open, "shortcut": cmd_shortcut, "analyze": cmd_analyze, "triage": cmd_triage, "list": cmd_list, "show": cmd_show, "export": cmd_export,
-          "report": cmd_report, "probe": cmd_probe, "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "check": cmd_check}.get(a.cmd or "open")
+          "report": cmd_report, "probe": cmd_probe, "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "basis": cmd_basis, "check": cmd_check}.get(a.cmd or "open")
     if not a.cmd:
         a.port, a.no_browser, a.keep, a.bg = 8765, False, False, False
     try:

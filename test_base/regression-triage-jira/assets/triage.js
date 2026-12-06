@@ -9,7 +9,7 @@
   // 第一次确认 / 改判时问一下复核人姓名，以后自动带上
   function ensureWho(fn) {
     if (A.who() || A.SNAP) return fn();
-    A.dialog("复核人", '<p class="hint" style="margin-top:0">确认和改判都会记下复核人和时间（√ 标识），只问这一次，以后在“配置 → 设置”里改。</p><label class="fi"><span>姓名</span><input class="inp" id="whoIn" placeholder="例如：张三"></label>',
+    A.dialog("复核人", '<p class="hint" style="margin-top:0">确认和改判都会记下复核人和时间（√ 标识），只问这一次；要换人点左侧栏底部的“复核人”。</p><label class="fi"><span>姓名</span><input class="inp" id="whoIn" placeholder="例如：张三"></label>',
       [{ t: "取消" }, { t: "确定", pri: true, fn: async () => {
         const v = $("#whoIn").value.trim(); if (!v) { A.toast("请填写姓名", true); return false; }
         await A.api("/api/settings", { key: "reviewer", value: v }).catch(() => {}); S.settings.reviewer = v;
@@ -95,7 +95,8 @@
     const all = A.failed(v.run), list = filterCases(v);
     const byCat = {}; list.forEach(c => (byCat[c.final] = byCat[c.final] || []).push(c));
     const cats = A.CAT_ORDER.filter(k => byCat[k]);
-    if (!v.open) v.open = cats.slice();
+    // 每次进入这个页面，分类默认折叠（点分类行展开）；带着筛选（例如只看待你看的）进来时全部展开
+    if (!v.open) v.open = v.st ? cats.slice() : [];
     // 从工作台 / 证据抽屉跳过来：展开那一类，高亮那一组（不筛掉其他分类）
     const hl = v.hl; v.hl = "";
     if (hl) { const h = list.find(c => c.grp === hl); if (h && !v.open.includes(h.final)) v.open = v.open.concat(h.final); }

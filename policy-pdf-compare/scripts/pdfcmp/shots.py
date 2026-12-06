@@ -54,7 +54,8 @@ def _clip(pg, rects):
     return fitz.Rect(12, y0, pr.width - 12, y1)
 
 
-def _render(pg, clip, boxes, ins, png, zoom=ZOOM):
+def _pix(pg, clip, boxes, ins, zoom=ZOOM):
+    """画框 → 渲染 → 去掉框（不改原 PDF）。返回 Pixmap。"""
     ann = []
     try:
         for r in boxes:
@@ -65,10 +66,31 @@ def _render(pg, clip, boxes, ins, png, zoom=ZOOM):
             a.set_colors(stroke=RED); a.set_border(width=1.8, dashes=[2, 2]); a.update(); ann.append(a)
             b = pg.add_rect_annot(fitz.Rect(x - 4, y0 - 4, x + 4, y1 + 4))
             b.set_colors(stroke=RED); b.set_border(width=0.8, dashes=[1, 2]); b.update(); ann.append(b)
-        pg.get_pixmap(matrix=fitz.Matrix(zoom, zoom), clip=clip, annots=True).save(str(png))
+        return pg.get_pixmap(matrix=fitz.Matrix(zoom, zoom), clip=clip, annots=True, alpha=False)
     finally:
         for a in ann:
             pg.delete_annot(a)
+
+
+def _render(pg, clip, boxes, ins, png, zoom=ZOOM):
+    _pix(pg, clip, boxes, ins, zoom).save(str(png))
+
+
+def _stack(pixes, png):
+    """跨页的改动：两页的截图上下拼成一张，中间留一条灰线，旧版和新版都能看到完整的一处改动。"""
+    w = max(p.width for p in pixes)
+    gap = 6
+    h = sum(p.height for p in pixes) + gap * (len(pixes) - 1)
+    out = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, w, h), False)
+    out.clear_with(200)
+    y = 0
+    for p in pixes:
+        if p.colorspace.n != 3:
+            p = fitz.Pixmap(fitz.csRGB, p)
+        p.set_origin(0, y)
+        out.copy(p, p.irect)
+        y += p.height + gap
+    out.save(str(png))
 
 
 def _side(doc, occ, side, png):
@@ -77,19 +99,25 @@ def _side(doc, occ, side, png):
     pages = sorted(set(boxes) | set(ins))
     if not pages:
         return dict(png=None, page=None, note="这一边没有对应的文字")
-    p = pages[0]
-    bx = boxes.get(p, [])
-    if len(bx) > MANY:
-        bx = [[min(r[0] for r in bx), min(r[1] for r in bx), max(r[2] for r in bx), max(r[3] for r in bx)]]
-    pts = [[x - 4, y0, x + 4, y1] for x, y0, y1 in ins.get(p, [])]
-    pg = doc["pdf"][p]
-    _render(pg, _clip(pg, bx + pts), bx, ins.get(p, []), png)
+    pixes = []
+    for p in pages[:2]:                  # 跨页时截前两页，上下拼成一张
+        bx = boxes.get(p, [])
+        if len(bx) > MANY:
+            bx = [[min(r[0] for r in bx), min(r[1] for r in bx), max(r[2] for r in bx), max(r[3] for r in bx)]]
+        pts = [[x - 4, y0, x + 4, y1] for x, y0, y1 in ins.get(p, [])]
+        pg = doc["pdf"][p]
+        pixes.append(_pix(pg, _clip(pg, bx + pts), bx, ins.get(p, [])))
+    if len(pixes) == 1:
+        pixes[0].save(str(png))
+    else:
+        _stack(pixes, png)
     note = ""
-    if ins.get(p) and not bx:
+    if ins.get(pages[0]) and not boxes.get(pages[0]):
         note = "虚线处是插入位置（这一边没有这段文字）"
     if len(pages) > 1:
-        note = (note + "；" if note else "") + "改动跨到第 " + "、".join(str(x + 1) for x in pages[1:4]) + " 页，这里只截第 " + str(p + 1) + " 页"
-    return dict(png=png.name, page=p + 1, note=note)
+        note = (note + "；" if note else "") + "跨页：上半是第 " + str(pages[0] + 1) + " 页，下半是第 " + str(pages[1] + 1) + " 页" \
+               + ("（后面还有第 " + "、".join(str(x + 1) for x in pages[2:4]) + " 页）" if len(pages) > 2 else "")
+    return dict(png=png.name, page=pages[0] + 1, note=note)
 
 
 def _margin_side(doc, p, r, other_r, png, missing):
