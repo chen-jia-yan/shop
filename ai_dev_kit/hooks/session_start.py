@@ -174,6 +174,7 @@ def build_context(cwd: str, cfg: dict[str, Any]) -> str:
 
 def main() -> int:
     result: dict[str, Any] = {}
+    kitlib.heartbeat("sessionStart")
     try:
         raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         payload = json.loads(raw) if raw.strip() else {}

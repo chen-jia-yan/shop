@@ -13,7 +13,7 @@
 
 数据面板（单独的窗口，什么时候都能看，任务结束后也能看）
 - 打开 / 关闭：双击机器人、点机器人右下角的小图标、或右键 → 打开数据面板
-- 顶上一排按钮切换：总览（任务进度、对话长度、时长、Token、上一轮、守卫）/ 时间 / 能力 / 工具 / Token / 最近几轮
+- 数据面板贴在机器人旁边，点小图标打开 / 收起；“实时”页：任务进度（总进度 + 阶段条）、耗时、Token、工具调用，全是动态进度条；标题栏链路灯显示钩子数据有没有到
 - 不透明的深色背景；进度条加粗，长度平滑变化，执行中有流动的斜纹和扫光，条里直接显示百分比
 - 任务进度由钩子按 Copilot 实际在做的事自动推进（改文件、跑测试、评审……），不用模型专门报进度
 - 拖标题栏移动，拖右下角小三角或右边、下边的边框调大小，内容跟着放大；大小和位置都会记住
@@ -319,8 +319,13 @@ class Bubble:
 # ================================================================= 数据面板
 
 
-TABS = [("overview", "总览"), ("time", "时间"), ("caps", "能力"), ("tools", "工具"), ("tokens", "Token"),
+TABS = [("overview", "实时"), ("time", "时间"), ("caps", "能力"), ("tools", "工具"), ("tokens", "Token"),
         ("turns", "最近几轮")]
+TASK_RUNNING = ("analyzing", "planning", "working", "checking", "reviewing")
+# 阶段条：任务进度下面一排小条，每个阶段一条
+PIPELINE = [("analyzing", "分析"), ("planning", "方案"), ("working", "执行"), ("checking", "验证"), ("reviewing", "评审")]
+STAGE_INDEX = {"analyzing": 0, "asking": 0, "planning": 1, "waiting": 1, "working": 2, "checking": 3, "reviewing": 4,
+               "fixing": 4, "committing": 5, "done": 5}
 THEMES = {
     # 2.2 起面板一律不透明（透明背景看起来发虚）；旧配置里的 "clear" 也按深色显示
     "dark": {"bg": BG, "chip": CARD, "ink": TEXT, "sub": DIM, "track": "#1b2740", "edge": LINE},
@@ -348,16 +353,19 @@ def task_progress(status: dict[str, Any]) -> float:
 
 
 class Panel:
-    """数据面板：单独的窗口，什么时候想看都能打开（任务结束后也能看）。
+    """数据面板：单独的窗口，贴在机器人旁边、跟着机器人走。
 
-    - 打开 / 关闭：双击机器人、点机器人右下角的小图标、或右键 → 数据面板
-    - 顶上一排按钮切换内容：总览 / 时间 / 能力 / 工具 / Token / 最近几轮
+    - 只有你点的时候才打开 / 收起（任务做完不会自己收起）：点机器人右下角的小图标、双击机器人、
+      面板右上角的“收起”，或者右键 → 数据面板
+    - “实时”页一页看全：任务进度（总进度 + 每个阶段一条）、耗时（本轮实时走秒 / 今天）、
+      Token（本轮每次调用都在涨 / 今天 / 对话长度）、工具调用（这一轮用了哪些，刚用的会闪）
+    - 标题栏上的链路灯：绿 = 钩子事件正在到达，红 = 没收到（钩子没运行，数就不会动），点它看详情
+    - 其他按钮看排行：时间 / 能力 / 工具 / Token / 最近几轮
     - 拖标题栏移动；拖右下角小三角或右边、下边的边框调大小，内容跟着放大缩小；大小和位置都会记住
-    - 不透明深色背景
     """
 
-    MIN_W, MIN_H = 340, 260
-    DEFAULT_W, DEFAULT_H = 500, 380
+    MIN_W, MIN_H = 380, 380
+    DEFAULT_W, DEFAULT_H = 520, 560
 
     def __init__(self, pet: "Pet") -> None:
         tk = pet.tk
@@ -375,8 +383,8 @@ class Panel:
         self.c.bind("<Motion>", self.on_motion)
         self.c.bind("<Leave>", lambda _e: setattr(self, "hover", False))
         st = pet.state
-        if st.get("panel_v") != 2:  # 2.2 面板加了两行、进度条加粗：旧的尺寸换成新的默认尺寸（只换一次），背景改为不透明
-            st.update(panel_v=2, panel_bg="dark", panel_alpha=1.0)
+        if st.get("panel_v") != 3:  # 2.3 实时页内容变多：旧的尺寸换成新的默认尺寸、回到“实时”页（只换一次）
+            st.update(panel_v=3, panel_bg="dark", panel_alpha=1.0, panel_tab="overview", panel_open=True)
             st.pop("panel_w", None)
             st.pop("panel_h", None)
         self.w = max(self.MIN_W, int(st.get("panel_w", self.DEFAULT_W)))
@@ -388,6 +396,8 @@ class Panel:
         self.summary: dict[str, Any] = {}
         self.channels: dict[str, dict[str, Any]] = {}
         self.ctx: dict[str, Any] = {}
+        self.live: dict[str, Any] = {}
+        self.link: dict[str, Any] = {}
         self.loaded_at = 0.0
         self.load_error = ""
         self.mode_label = ""
@@ -553,18 +563,21 @@ class Panel:
     # -------------------------------------------------- 数据
 
     def refresh(self) -> None:
-        if time.time() - self.loaded_at < 2.0:
+        # 面板开着时每 0.8 秒重读一次（都是本机的小 JSON 文件）：工具调用、token 每次都在变
+        if time.time() - self.loaded_at < 0.8:
             return
         self.loaded_at = time.time()
         try:
             import kit_metrics
 
             self.summary = kit_metrics.summary(self.pet.state.get("span", "today"))
-            self.channels = {ch["key"]: ch for ch in kit_metrics.channels(self.summary, top=6)}
-            self.ctx = kit_metrics.current_context()
+            self.channels = {ch["key"]: ch for ch in kit_metrics.channels(self.summary, top=8)}
+            self.live = kit_metrics.live()
+            self.ctx = {"tokens": self.live.get("ctx", 0), "warn": self.live.get("warn", 60000)} if self.live else {}
+            self.link = kit_metrics.link_status()
             self.load_error = ""
         except Exception as exc:  # 统计坏了不影响机器人
-            self.summary, self.channels, self.ctx = {}, {}, {}
+            self.summary, self.channels, self.ctx, self.live = {}, {}, {}, {}
             self.load_error = repr(exc)[:80]
         cwd = str(self.pet.status.get("cwd") or "")
         try:
@@ -683,17 +696,16 @@ class Panel:
         rrect(c, 4, 4, W - 4, 4 + head, 10 * u, fill=th["chip"], outline="")
         self.hits.append((4, 4, W - 4, 4 + head, "move"))
         mid = 4 + head / 2
-        live = mix(OK, "#0b3b2e", (math.sin(t * 3) + 1) / 4)
-        c.create_oval(12 * u, mid - 3.5 * u, 19 * u, mid + 3.5 * u, fill=live, outline="")
-        c.create_text(25 * u, mid, text="AI·DEV 数据", anchor="w", fill=TEXT, font=(MONO, -int(11.5 * u), "bold"))
-        x = 112 * u
+        c.create_text(12 * u, mid, text="AI·DEV 数据", anchor="w", fill=TEXT, font=(MONO, -int(11.5 * u), "bold"))
+        x = self.link_light(96 * u, mid, u, t) + 6 * u
         if self.mode_label:
-            box = self.chip(x, mid, self.mode_label, u, color=ACCENT2, fill=CARD2, size=10)
+            box = self.chip(x, mid, self.mode_label, u, color=ACCENT2, fill=CARD2, size=9.5)
             x = box[2] + 6 * u
         span = "今天" if self.pet.state.get("span", "today") == "today" else "近7天"
-        self.chip(x, mid, span + " ▾", u, fill=CARD2, size=10, cb=self.toggle_span)
-        c.create_text(W - 16 * u, mid, text="✕", fill=DIM, font=(FONT, -int(12 * u), "bold"))
-        self.hits.append((W - 28 * u, 4, W - 4, 4 + head, self.pet.toggle_panel))
+        self.chip(x, mid, span + " ▾", u, fill=CARD2, size=9.5, cb=self.toggle_span)
+        # 收起按钮：面板只在你点的时候收起（也可以点机器人右下角的小图标）
+        self.chip(W - 12 * u, mid, "收起 ▴", u, anchor="e", bold=True, color=BG, fill=ACCENT, size=9.5,
+                  cb=self.pet.toggle_panel)
         # 切换按钮
         y = 4 + head + 16 * u
         x = 10 * u
@@ -717,80 +729,215 @@ class Panel:
         c.create_polygon(W - 3, H - g, W - 3, H - 3, W - g, H - 3, fill=ACCENT if self.hover else th["edge"], outline="")
         self.hits.append((W - g - 4, H - g - 4, W, H, "resize"))
 
+    # -------------------------------------------------- 实时页：任务进度 / 耗时 / Token / 工具调用，全部是动态进度条
+
+    def _section(self, y: float, title: str, right: str, u: float, W: float, color: str = "") -> None:
+        """一块内容的小标题：左边标题，右边一句概括，下面一条细线。"""
+        c = self.c
+        c.create_text(12 * u, y, text=title, anchor="w", fill=color or ACCENT, font=(FONT, -int(11.5 * u), "bold"))
+        if right:
+            c.create_text(W - 12 * u, y, text=fit(right, W - 120 * u, 10 * u), anchor="e", fill=DIM,
+                          font=(FONT, -int(10 * u)))
+        c.create_line(12 * u, y + 9 * u, W - 12 * u, y + 9 * u, fill=LINE)
+
+    def _row(self, y: float, label: str, u: float, W: float, frac: float, color: str, key: str, t: float,
+             value: str, live: bool = False, segments: list[tuple[float, str]] | None = None, bar_label: str = "",
+             thick: float = 14.0, value_color: str = "") -> None:
+        lx, bx1, bx2 = 16 * u, 74 * u, W - 152 * u
+        self.c.create_text(lx, y, text=label, anchor="w", fill=TEXT, font=(FONT, -int(10.5 * u)))
+        self.bar(bx1, y, bx2, u, frac, color, key, t, segments, live=live, label=bar_label, thick=thick)
+        self.c.create_text(W - 12 * u, y, text=fit(value, 140 * u, 10 * u), anchor="e", fill=value_color or TEXT,
+                           font=(FONT, -int(10 * u)))
+
     def _overview(self, top: float, bottom: float, W: float, u: float, t: float) -> None:
         import kit_metrics
 
+        c = self.c
+        now = time.time()
         d = self.summary or {}
-        stage = self.pet.effective_stage()
-        running = stage in ("working", "tool", "checking", "reviewing", "analyzing", "planning")
-        rows = 6
-        gap = (bottom - top) / rows
-        ys = [top + gap * (i + 0.5) for i in range(rows)]
-        lx, bx1, bx2, vx = 12 * u, 78 * u, W - 150 * u, W - 12 * u
-        # 1. 任务进度：按 Copilot 实际在做的事自动推进
+        lv = self.live or {}
         st = self.pet.status or {}
-        real = str(st.get("stage") or "idle")
-        if real == "error":
-            frac, color = self.anim.get("ov-task", 0.0), BAD
+        stage = str(st.get("stage") or "idle")
+        paused = bool(st.get("paused"))
+        turn_open = bool(lv.get("open"))
+        fresh = turn_open and now - float(lv.get("last_ts") or 0) < 15 * 60
+        running = fresh or (stage in TASK_RUNNING and not paused)
+        sec_h, row = 22 * u, 25 * u
+        y = top + 6 * u
+
+        # ---------- 1. 任务进度：总进度 + 每个阶段一条
+        if stage == "idle" and fresh:
+            head = f"这一轮进行中 · {lv.get('calls', 0)} 次调用"
+        elif stage == "idle":
+            head = "空闲：在 Copilot 里说需求，这里会自己动起来"
+        else:
+            step = f" {st.get('step')}/{st.get('total')}" if st.get("total") and stage == "working" else ""
+            head = STAGE_SHORT.get(stage, stage) + step + (" · " + str(st.get("msg")) if st.get("msg") else "")
+            if paused and stage in TASK_RUNNING:
+                head += "（这一轮已结束）"
+        self._section(y, "任务进度", head, u, W)
+        y += sec_h
+        if stage == "idle" and fresh:  # 不是开发任务（随手问 / 工作台）：按调用次数慢慢往前走
+            frac, color = 0.9 * (1 - math.exp(-float(lv.get("calls") or 0) / 12.0)), ACCENT
+            label = f"{lv.get('calls', 0)} 步"
+        elif stage == "error":
+            frac, color, label = self.anim.get("ov-task", 0.0), BAD, "卡住"
         else:
             frac = task_progress(st)
-            color = OK if real == "done" else WARN if real in ATTENTION else ACCENT
-        self.chip(lx, ys[0], "任务", u, bold=True)
-        self.bar(bx1, ys[0], bx2, u, frac, color, "ov-task", t, live=running, thick=20,
-                 label=f"{int(round(self.anim.get('ov-task', frac) * 100))}%" if real != "idle" else "")
-        step = f" {st.get('step')}/{st.get('total')}" if st.get("total") and real == "working" else ""
-        self.chip(vx, ys[0], fit(STAGE_SHORT.get(real, real) + step + ("·" + str(st.get("msg")) if st.get("msg") else ""),
-                                 140 * u, 10 * u) if real != "idle" else "空闲", u, anchor="e", size=10,
-                  color=color if real != "idle" else DIM)
-        # 2. 对话长度：越长，之后每一步越费额度；超过提醒线变橙、变红
-        ctx = self.ctx
-        size, warn = float(ctx.get("tokens") or 0), float(ctx.get("warn") or 60000)
-        cfrac = size / (warn * 1.5) if warn else 0.0
-        ccol = BAD if size >= warn * 1.3 else WARN if size >= warn else OK
-        self.chip(lx, ys[1], "对话长度", u, bold=True, size=10)
-        self.bar(bx1, ys[1], bx2, u, cfrac, ccol, "ov-ctx", t, live=running)
-        tip = "建议换新对话" if size >= warn else "正常"
-        self.chip(vx, ys[1], (f"约 {kit_metrics.fmt_tok(size)} · {tip}" if size else "还没有数据"), u, anchor="e", size=10,
-                  color=ccol if size >= warn else TEXT)
-        # 3. 时长：AI 干活 + 等你，一条两色进度条
-        ai, wait = float(d.get("ai_sec") or 0), float(d.get("wait_sec") or 0)
+            color = OK if stage == "done" else WARN if stage in ATTENTION else ACCENT
+            label = f"{int(round(self.anim.get('ov-task', frac) * 100))}%" if stage != "idle" else ""
+        self._row(y, "总进度", u, W, frac, color, "ov-task", t, STAGE_TEXT.get(stage, stage) if stage != "idle" else
+                  ("执行中" if fresh else "空闲"), live=running, bar_label=label, thick=18,
+                  value_color=color if stage != "idle" else DIM)
+        y += row + 2 * u
+        # 阶段条：做完的满格（绿），正在做的按进度动，没到的空着
+        cur = STAGE_INDEX.get(stage, -1)
+        inner = 0.0
+        if 0 <= cur < len(PIPELINE):
+            lo, hi = STAGE_SPAN.get(PIPELINE[cur][0], (0.0, 0.0))
+            inner = (task_progress(st) - lo) / (hi - lo) if hi > lo else 1.0
+        n = len(PIPELINE)
+        x1, x2 = 74 * u, W - 12 * u
+        gap = 6 * u
+        w = (x2 - x1 - gap * (n - 1)) / n
+        c.create_text(16 * u, y, text="阶段", anchor="w", fill=TEXT, font=(FONT, -int(10.5 * u)))
+        for i, (key, name) in enumerate(PIPELINE):
+            bx = x1 + i * (w + gap)
+            if cur >= n or i < cur:
+                f, col, lv_on = 1.0, OK, False
+            elif i == cur:
+                f, col, lv_on = max(0.08, inner), (WARN if stage in ATTENTION else ACCENT), running
+            else:
+                f, col, lv_on = 0.0, ACCENT, False
+            self.bar(bx, y - 3 * u, bx + w, u, f, col, "stage:" + key, t, live=lv_on, thick=9)
+            c.create_text(bx + w / 2, y + 9 * u, text=name, fill=TEXT if i == cur else DIM,
+                          font=(FONT, -int(9.5 * u), "bold" if i == cur else "normal"))
+        y += row + 10 * u
+
+        # ---------- 2. 耗时：本轮（实时走秒）+ 今天（AI / 等你）
+        elapsed = now - float(lv.get("turn_start") or now) if turn_open else 0.0
+        if turn_open and not fresh:
+            elapsed = float(lv.get("last_ts") or now) - float(lv.get("turn_start") or now)
+        ai, wait = float(d.get("ai_sec") or 0) + max(0.0, elapsed), float(d.get("wait_sec") or 0)
+        self._section(y, "耗时", f"今天 AI {kit_metrics.fmt_sec(ai)} · 等你 {kit_metrics.fmt_sec(wait)}"
+                      if ai + wait else "还没有数据", u, W)
+        y += sec_h
+        longest = max([float(r.get("sec") or 0) for r in d.get("recent", [])] + [60.0])
+        if turn_open:
+            self._row(y, "本轮", u, W, elapsed / max(longest, elapsed * 1.15), ACCENT, "ov-turn-sec", t,
+                      kit_metrics.fmt_sec(elapsed) + (" · 进行中" if fresh else " · 可能已结束"), live=fresh)
+        else:
+            last = float(lv.get("sec") or 0)
+            self._row(y, "上一轮", u, W, last / longest if last else 0.0, OK, "ov-turn-sec", t,
+                      kit_metrics.fmt_sec(last) if last else "还没有数据", value_color=TEXT if last else DIM)
+        y += row
         total = ai + wait
-        self.chip(lx, ys[2], "时长", u, bold=True)
         segs = [(ai / total, ACCENT), (wait / total, WARN)] if total else None
-        self.bar(bx1, ys[2], bx2, u, 1.0 if total else 0.0, ACCENT, "ov-time", t, segs, live=running)
-        self.chip(vx, ys[2], (f"AI {kit_metrics.fmt_sec(ai)} · 等你 {kit_metrics.fmt_sec(wait)}" if total else "还没有数据"),
-                  u, anchor="e", size=10)
-        # 4. Token：用量 / 每日参考额度
+        self._row(y, "今天", u, W, 1.0 if total else 0.0, ACCENT, "ov-time", t,
+                  (f"AI {int(ai / total * 100)}% · 等你 {int(wait / total * 100)}%" if total else "还没有数据"),
+                  segments=segs, live=running, value_color=TEXT if total else DIM)
+        y += row + 8 * u
+
+        # ---------- 3. Token：本轮（每次调用都在涨）、今天、对话长度
         tok = float(d.get("token_total") or 0)
         budget = float((self.pet.cfg.get("metrics", {}) or {}).get("token_budget_day", 1_000_000))
         if self.pet.state.get("span") == "week":
             budget *= 7
+        est = "估算" if d.get("token_estimated") else "部分估算" if d.get("token_mixed") else "真实值" if tok else ""
+        self._section(y, "Token", (f"今天 {kit_metrics.fmt_tok(tok)}（{est}）" if tok else "还没有数据"), u, W)
+        y += sec_h
+        turn_tok = float(lv.get("tokens") or 0)
+        biggest = max([float(r.get("tokens") or 0) for r in d.get("recent", [])] + [turn_tok * 1.15, 20_000.0])
+        self._row(y, "本轮" if turn_open else "上一轮", u, W, turn_tok / biggest if turn_tok else 0.0, ACCENT2,
+                  "ov-turn-tok", t, (f"约 {kit_metrics.fmt_tok(turn_tok)} · {lv.get('calls', 0)} 次调用" if turn_tok
+                                     else "还没有数据"), live=fresh, value_color=TEXT if turn_tok else DIM)
+        y += row
         frac = tok / budget if budget else 0.0
         color = BAD if frac > 0.9 else WARN if frac > 0.6 else ACCENT2
-        est = "（估算）" if d.get("token_estimated") else "（部分估算）" if d.get("token_mixed") else ""
-        self.chip(lx, ys[3], "Token", u, bold=True)
-        self.bar(bx1, ys[3], bx2, u, frac, color, "ov-tok", t, live=running,
-                 label=f"{int(round(min(frac, 9.99) * 100))}%" if tok else "")
-        self.chip(vx, ys[3], (f"{kit_metrics.fmt_tok(tok)} / {kit_metrics.fmt_tok(budget)}{est}" if tok else "还没有数据"),
-                  u, anchor="e", size=10)
-        # 5. 上一轮：耗时和 token（任务结束后也一直留着）
-        last = kit_metrics.last_turn(d)
-        longest = max([float(r.get("sec") or 0) for r in d.get("recent", [])] + [1.0])
-        self.chip(lx, ys[4], "上一轮", u, bold=True)
-        self.bar(bx1, ys[4], bx2, u, float(last.get("sec") or 0) / longest, OK, "ov-last", t)
-        self.chip(vx, ys[4], (f"{kit_metrics.fmt_sec(float(last.get('sec') or 0))} · "
-                              f"{kit_metrics.fmt_tok(float(last.get('tokens') or 0))}" if last else "还没有数据"),
-                  u, anchor="e", size=10)
-        # 6. 守卫和对话轮数
+        self._row(y, "今天", u, W, frac, color, "ov-tok", t, (f"{kit_metrics.fmt_tok(tok)} / {kit_metrics.fmt_tok(budget)}"
+                                                             if tok else "还没有数据"),
+                  live=running, bar_label=f"{int(round(min(frac, 9.99) * 100))}%" if tok else "",
+                  value_color=TEXT if tok else DIM)
+        y += row
+        size, warn = float(lv.get("ctx") or 0), float(lv.get("warn") or 60000)
+        ccol = BAD if size >= warn * 1.3 else WARN if size >= warn else OK
+        self._row(y, "对话长度", u, W, size / (warn * 1.5) if warn else 0.0, ccol, "ov-ctx", t,
+                  (f"约 {kit_metrics.fmt_tok(size)} · " + ("建议换新对话" if size >= warn else "正常")) if size
+                  else "还没有数据", live=fresh, value_color=ccol if size >= warn else TEXT if size else DIM)
+        y += row + 8 * u
+
+        # ---------- 4. 工具调用：这一轮用了哪些（没在进行时显示上一轮；都没有时显示今天）
+        tools = dict(lv.get("tools") or {})
+        scope = "本轮" if turn_open else "上一轮"
+        if not tools:
+            tools, scope = dict(d.get("tools") or {}), "今天"
+        items = sorted(((k, float(v)) for k, v in tools.items() if v), key=lambda x: -x[1])
+        last_tool, last_ts = str(lv.get("last_tool") or ""), float(lv.get("last_ts") or 0)
+        right = f"{scope}共 {int(sum(v for _, v in items))} 次"
+        if last_tool and fresh:
+            right += f" · 刚用 {last_tool}（{kit_metrics.fmt_sec(now - last_ts)}前）"
+        self._section(y, "工具调用", right if items else "还没有数据：模型调用工具后这里实时出现", u, W)
+        y += sec_h
+        footer = 16 * u
+        slots = max(1, int((bottom - footer - y) // (20 * u)))
+        vmax = max([v for _, v in items] + [1.0])
+        for i, (name, value) in enumerate(items[:slots]):
+            ry = y + 20 * u * i
+            color = PALETTE[i % len(PALETTE)]
+            just = name == last_tool and fresh and now - last_ts < 4
+            if just:  # 刚调用的工具：名字前面闪一下
+                glow = (math.sin(t * 10) + 1) / 2
+                c.create_oval(8 * u, ry - 3 * u, 14 * u, ry + 3 * u, fill=mix(color, "#ffffff", glow), outline="")
+            c.create_text(16 * u, ry, text=fit(name, 56 * u, 10 * u), anchor="w", fill=TEXT if i < 3 else DIM,
+                          font=(MONO, -int(10 * u), "bold" if just else "normal"))
+            self.bar(74 * u, ry, W - 64 * u, u, value / vmax, color, "tool:" + name, t, live=just, thick=11)
+            c.create_text(W - 12 * u, ry, text=f"{int(value)} 次", anchor="e", fill=TEXT, font=(FONT, -int(10 * u)))
+        if len(items) > slots:
+            c.create_text(W - 12 * u, bottom - footer - 2 * u, text=f"还有 {len(items) - slots} 种，切到“工具”看全部",
+                          anchor="e", fill=FAINT, font=(FONT, -int(9 * u)))
+
+        # ---------- 底部：守卫
         g = d.get("guard", {}) or {}
-        self.chip(lx, ys[5], "守卫", u, bold=True)
-        x = bx1
-        for label, n, col in (("拦下", int(g.get("deny", 0)), BAD), ("问你", int(g.get("ask", 0)), WARN),
-                              ("禁删拦截", int(d.get("nodelete_blocks", 0)), ACCENT2)):
-            box = self.chip(x, ys[5], f"{label} {n}", u, color=BG if n else DIM, fill=col if n else self.theme()["chip"],
-                            size=10)
-            x = box[2] + 6 * u
-        self.chip(vx, ys[5], f"对话 {d.get('turns', 0)} 轮", u, anchor="e", size=10)
+        c.create_text(12 * u, bottom - 4 * u, anchor="w", fill=DIM, font=(FONT, -int(9.5 * u)),
+                      text=f"守卫：拦下 {g.get('deny', 0)} · 问你 {g.get('ask', 0)} · 禁删拦截 {d.get('nodelete_blocks', 0)}"
+                           f"    对话 {d.get('turns', 0)} 轮")
+
+    def link_light(self, x: float, mid: float, u: float, t: float) -> float:
+        """标题栏上的链路灯：绿 = 钩子事件正在到达；黄 = 到过，最近没动静；红 = 从没收到（钩子没运行）。点它看详情。"""
+        info = self.link or {}
+        level = str(info.get("level") or "none")
+        age = float(info.get("age") or 0)
+        import kit_metrics
+
+        if level == "ok":
+            col, text = OK, f"链路正常 · {kit_metrics.fmt_sec(age)}前"
+        elif level == "idle":
+            col, text = WARN, f"链路空闲 · {kit_metrics.fmt_sec(age)}前"
+        else:
+            col, text = BAD, "没收到钩子事件"
+        pulse = (math.sin(t * (6 if level == "ok" and age < 5 else 2)) + 1) / 2
+        r = 3.5 * u
+        self.c.create_oval(x, mid - r, x + 2 * r, mid + r, fill=mix(col, BG, 0.45 * pulse), outline="")
+        box = self.chip(x + 2 * r + 4 * u, mid, text, u, color=col, fill=CARD2, size=9.5, cb=self.show_link)
+        return box[2]
+
+    def show_link(self) -> None:
+        import kit_metrics
+
+        info = kit_metrics.link_status()
+        lines = []
+        if info["level"] == "none":
+            lines.append("还没收到任何钩子事件：Copilot 没有运行 ai-dev-kit 的钩子，所以面板上的数都不会动。\n"
+                         "1. 运行 python tools/install.py 重新注册钩子\n2. 完全退出 Copilot 再打开（钩子只在启动时加载）\n"
+                         "3. 打开时留意有没有“! Invalid hook configuration”\n4. 运行 python tools/kit_doctor.py 看“钩子配置”一项\n")
+        for key, label in kit_metrics.LINK_EVENTS:
+            ts = info["events"].get(key)
+            when = time.strftime("%m-%d %H:%M:%S", time.localtime(ts)) if ts else "从没收到"
+            lines.append(f"{'✓' if ts else '✗'} {label}（{key}）：{when}")
+        if info["missing"] and info["level"] != "none":
+            lines.append("\n没收到的事件对应的数会不动。agentStop 没收到时，耗时按最后一次工具调用补记；"
+                         "token 每次工具调用都会实时估算。")
+        self.pet.show_output("链路诊断（钩子事件最后一次到达的时间）", "\n".join(lines))
 
     def _ranking(self, ch: dict[str, Any], top: float, bottom: float, W: float, u: float) -> None:
         import kit_metrics
@@ -1249,7 +1396,7 @@ class Pet:
 
     def panel_button_box(self) -> tuple[float, float, float, float]:
         s = self.s
-        return (self.W - 26 * s, self.Hpx - 24 * s, self.W - 4 * s, self.Hpx - 4 * s)
+        return (self.W - 32 * s, self.Hpx - 30 * s, self.W - 4 * s, self.Hpx - 4 * s)
 
     def draw_panel_button(self, t: float) -> None:
         """机器人右下角的小图标（三根小柱子）：点它打开 / 关闭数据面板。"""
@@ -1258,9 +1405,9 @@ class Pet:
         on = self.panel.is_open
         rrect(c, x1, y1, x2, y2, 6 * s, fill=ACCENT if on else CARD, outline=INK, width=max(1, int(1.5 * s)))
         for i, hgt in enumerate((0.45, 0.8, 0.6)):
-            bx = x1 + (5 + i * 5) * s
+            bx = x1 + (6 + i * 6.5) * s
             top = y2 - 4 * s - (y2 - y1 - 8 * s) * (hgt if on else hgt * (0.8 + 0.2 * math.sin(t * 3 + i)))
-            c.create_rectangle(bx, top, bx + 3 * s, y2 - 4 * s, fill=BG if on else ACCENT, outline="")
+            c.create_rectangle(bx, top, bx + 4 * s, y2 - 4 * s, fill=BG if on else ACCENT, outline="")
 
     def draw_eyes(self, P: Callable[..., tuple[float, float]], centers: list[tuple[float, float]], kind: str,
                   r: float, color: str, dx: float, dy: float) -> None:

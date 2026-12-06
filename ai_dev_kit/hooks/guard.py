@@ -1237,6 +1237,7 @@ def main() -> int:
     if "--selftest" in sys.argv:
         return selftest()
     raw = sys.stdin.buffer.read().decode("utf-8", errors="replace") if not sys.stdin.isatty() else ""
+    kitlib.heartbeat("preToolUse")
     result = handle(raw)
     sys.stdout.write(json.dumps(result, ensure_ascii=False))
     sys.stdout.flush()

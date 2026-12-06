@@ -113,7 +113,8 @@
     "handoff": true,
     "auto_progress": true,
     "context_warn": 60000,
-    "_说明": "省额度（每一次工具调用都会把整段对话重新发一遍，所以要让对话短、让每次结果小）。run_output_lines：kit_run.py 跑测试时给模型看的最多行数，超过就只留失败、报错、汇总，完整输出存文件（0=不压缩）。dedup_reads：同一会话里读过、没改过的文件再读时提醒它内容还在上下文里（原样再调一次就放行）。project_map：会话开头注入项目地图概览，找代码先用 kit_map.py find / show 定位到行号。handoff：每轮结束自动记交接（阶段、改过的文件），新开对话自动带上，可以放心开新对话。auto_progress：进度条由钩子按实际动作推进，模型不用专门报进度。context_warn：估算的对话长度超过这个数（token）时，机器人提醒你换新对话或 /compact。"
+    "base_context": 12000,
+    "_说明": "省额度（每一次工具调用都会把整段对话重新发一遍，所以要让对话短、让每次结果小）。run_output_lines：kit_run.py 跑测试时给模型看的最多行数，超过就只留失败、报错、汇总，完整输出存文件（0=不压缩）。dedup_reads：同一会话里读过、没改过的文件再读时提醒它内容还在上下文里（原样再调一次就放行）。project_map：会话开头注入项目地图概览，找代码先用 kit_map.py find / show 定位到行号。handoff：每轮结束自动记交接（阶段、改过的文件），新开对话自动带上，可以放心开新对话。auto_progress：进度条由钩子按实际动作推进，模型不用专门报进度。context_warn：估算的对话长度超过这个数（token）时，机器人提醒你换新对话或 /compact。base_context：估算 token 时每次调用固定要带的部分（系统提示、工具说明、个人规则），只影响面板上的估算值。"
   },
   "capabilities": {
     "auto_suggest": true,

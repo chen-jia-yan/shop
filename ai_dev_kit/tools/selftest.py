@@ -211,6 +211,31 @@ def _t_metrics_empty() -> None:
     expect(data["turns"] == 0 and not data["tools"] and not data["recent"], "空的一天不应当有任何数据")
 
 
+@case("数据面板实时数据：每次工具调用 token 都涨、本轮工具排行、没收到 agentStop 时下一轮补记、链路灯")
+def _t_metrics_live() -> None:
+    import kit_metrics
+
+    now_ms = int(time.time() * 1000)
+    base = {"sessionId": "s-live", "cwd": tempfile.mkdtemp()}
+    kit_metrics.record("prompt", dict(base, timestamp=now_ms, prompt="看看这个文件"))
+    lv0 = kit_metrics.live()
+    for i in range(3):
+        kit_metrics.record("tool", dict(base, timestamp=now_ms + 1000 * (i + 1), toolName="view" if i < 2 else "grep",
+                                        toolArgs={"path": "a.py"}, toolResult={"textResultForLlm": "x" * 3000}))
+    lv = kit_metrics.live()
+    expect(lv.get("open") and lv["calls"] == 3 and lv["tools"] == {"view": 2.0, "grep": 1.0},
+           f"本轮的工具排行不对：{lv}")
+    expect(lv["tokens"] > lv0["tokens"] > 0 and lv["ctx"] > lv0["ctx"], f"token 和对话长度应当随调用实时增长：{lv0} → {lv}")
+    # 没收到 agentStop：下一次发消息时按最后一次工具调用的时间补记上一轮
+    kit_metrics.record("prompt", dict(base, timestamp=now_ms + 60_000, prompt="继续"))
+    day = kit_metrics.load_day()
+    last = day["recent"][-1]
+    expect(abs(last["sec"] - 3) < 0.5 and last["calls"] == 3 and last["tools"][0] == "view", f"补记的一轮不对：{last}")
+    kitlib.heartbeat("postToolUse")
+    link = kit_metrics.link_status()
+    expect(link["level"] == "ok" and "postToolUse" in link["events"], f"链路灯应当是绿的：{link}")
+
+
 @case("记忆：新增、检索、引用核对（有效 / 锚点移动 / 失效）、拒绝密钥")
 def _t_mem() -> None:
     tmp = Path(tempfile.mkdtemp())

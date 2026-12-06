@@ -5,18 +5,24 @@
 数据从哪来（都由钩子写入，见 hooks/kit_events.py）：
     sessionStart          会话数
     userPromptSubmitted   一轮开始；上一轮结束到现在 = 等你回复的时间
-    postToolUse           工具调用次数；skill / task 调用记为“用到的能力”
+    postToolUse           工具调用次数；skill / task 调用记为“用到的能力”；
+                          每次调用都按当时的对话长度累计一次估算 token（模型每想一次都要重读整段上下文），面板实时变化
     subagentStart/Stop    代理调用次数和耗时
-    agentStop             一轮结束：AI 干活的时间；从 transcriptPath 读真实 token，读不到就按字数估算并标“估算”；
+    agentStop             一轮结束：AI 干活的时间；从 transcriptPath 读真实 token，读到就替换这一轮的估算；
+                          没收到 agentStop 时，下一次你发消息时按最后一次工具调用的时间补记这一轮
                           累计估算这个对话的上下文有多长，超过 token.context_warn（默认 6 万）时提醒换对话
     notification          需要你确认 / 回答时，机器人亮“该你了”
     preCompact            上下文被压缩：长度估算按两成重新算
 
-token 估算方法：中文约 1.5 字 1 个 token，英文和代码约 4 个字符 1 个 token。只用来看趋势，不是账单。
+每个钩子事件到达时都会记到 ~/.ai-dev-kit/heartbeat.json，数据面板顶上的“链路”灯读它；
+`python kit_metrics.py link` 列出每种事件最后一次到达的时间，用来判断哪一段没接上。
+
+token 估算方法：固定部分 token.base_context（默认 1.2 万）+ 对话内容约 3.5 个字符 1 个 token。只用来看趋势，不是账单。
 
 用法：
     python kit_metrics.py today         # 今天的汇总
     python kit_metrics.py week          # 最近 7 天
+    python kit_metrics.py link          # 链路诊断：钩子事件有没有到
     python kit_metrics.py probe FILE    # 检查一个 transcript 文件里有没有真实 token 字段
 """
 
@@ -163,6 +169,65 @@ def read_alert(max_age: float = 4 * 3600) -> dict[str, Any]:
     return data
 
 
+def _ctx_tokens(cfg: dict[str, Any], chars: int) -> int:
+    """估算这时模型每想一次要读的内容：固定部分（系统提示、工具说明、个人规则）+ 这个对话累计的内容。"""
+    base = int((cfg.get("token", {}) or {}).get("base_context", 12000))
+    return base + int(max(0, chars) / 3.5)
+
+
+def _add_call(sess: dict[str, Any], day: dict[str, Any], cfg: dict[str, Any], out_tok: int) -> None:
+    """模型调用一次：输入按当时的上下文长度估算，立刻记进今天的累计，面板上的 token 条马上会动。"""
+    tin = _ctx_tokens(cfg, int(sess.get("ctx_chars", 0)) + int(sess.get("turn_chars", 0)))
+    day["tokens"]["in"] += tin
+    day["tokens"]["out"] += int(out_tok)
+    sess["turn_in"] = int(sess.get("turn_in", 0)) + tin
+    sess["turn_out"] = int(sess.get("turn_out", 0)) + int(out_tok)
+
+
+def _close_turn(sess: dict[str, Any], day: dict[str, Any], end: float, cfg: dict[str, Any], transcript: str,
+                alert: bool = True) -> dict[str, Any]:
+    """一轮结束：记耗时；transcript 里有真实 token 就用真实值替换这一轮的估算；更新对话长度。"""
+    start = float(sess.get("turn_start") or 0)
+    dur = max(0.0, min(end - start, TURN_CAP)) if start else 0.0
+    real, new_off, _grown = read_transcript(transcript, int(sess.get("offset", 0))) if transcript else \
+        ({"in": 0, "out": 0}, int(sess.get("offset", 0)), 0)
+    sess["offset"] = new_off
+    est_in, est_out = int(sess.get("turn_in", 0)), int(sess.get("turn_out", 0))
+    tok = day["tokens"]
+    if real["in"] or real["out"]:
+        tok["in"] = max(0, tok["in"] - est_in + real["in"])
+        tok["out"] = max(0, tok["out"] - est_out + real["out"])
+        tin, tout, est = real["in"], real["out"], False
+        tok["real_turns"] += 1
+    else:
+        tin, tout, est = est_in, est_out, True
+        tok["est_turns"] += 1
+    if dur:
+        day["ai_sec"] = round(day["ai_sec"] + dur, 1)
+        _bump(day["projects"], str(sess.get("project") or "其他"), dur)
+    tools = dict(sess.get("turn_tools") or {})
+    top = [k for k, _ in sorted(tools.items(), key=lambda x: -float(x[1]))[:3]]
+    day["recent"] = (day.get("recent", []) + [{
+        "ts": end, "sec": round(dur, 1), "tokens": tin + tout, "est": est, "calls": int(sess.get("turn_calls", 0)),
+        "tools": top, "project": sess.get("project", ""), "head": sess.get("prompt_head", "")}])[-RECENT_KEEP:]
+    # 对话越长，之后每一次调用要重新发送的内容就越多：粗略累计这个会话的上下文大小，超过阈值就提醒换对话
+    ctx_chars = int(sess.get("ctx_chars", 0)) + int(sess.get("turn_chars", 0))
+    ctx = _ctx_tokens(cfg, ctx_chars)
+    sess.update(turn_start=0, turn_chars=0, waiting_since=end, ctx_chars=ctx_chars, ctx_tokens=ctx,
+                last_turn={"sec": round(dur, 1), "tokens": tin + tout, "est": est, "tools": tools,
+                           "calls": int(sess.get("turn_calls", 0))},
+                turn_tools={}, turn_calls=0, turn_in=0, turn_out=0)
+    if alert:
+        warn = int((cfg.get("token", {}) or {}).get("context_warn", 60000))
+        sid = str(sess.get("sid") or "")
+        if warn and ctx >= warn:
+            _alert("turn_done", f"这一轮做完了。对话已经很长（约 {fmt_tok(ctx)}），之后每一步都要重新带上这些内容："
+                                "让它写交接（kit_handoff.py save）后开新对话，或者先输入 /compact", sid)
+        else:
+            _alert("turn_done", "这一轮做完了，该你看结果了", sid)
+    return {"sec": dur, "tokens": tin + tout, "est": est, "ctx": ctx}
+
+
 def record(event: str, payload: dict[str, Any], cwd: str = "") -> dict[str, Any]:
     """记录一个钩子事件。返回给调用方的额外信息（例如这一轮的耗时），失败时抛异常由调用方吞掉。"""
     cfg = kitlib.load_config()
@@ -176,6 +241,7 @@ def record(event: str, payload: dict[str, Any], cwd: str = "") -> dict[str, Any]
                                   "turn_start": 0, "turn_chars": 0, "waiting_since": now, "agents": {}})
     if cwd and cwd != sess.get("cwd"):
         sess["cwd"], sess["project"] = cwd, _project_name(cwd)
+    sess["sid"] = sid
     day = load_day(_day(now))
     info: dict[str, Any] = {}
 
@@ -183,11 +249,15 @@ def record(event: str, payload: dict[str, Any], cwd: str = "") -> dict[str, Any]
         day["sessions"] += 1
         sess["waiting_since"] = now
     elif event == "prompt":
+        if sess.get("turn_start"):  # 上一轮没收到 agentStop（版本不支持或被中断）：按最后一次动作的时间补记结束
+            _close_turn(sess, day, float(sess.get("last_ts") or sess["turn_start"]), cfg, "", alert=False)
         waited = now - float(sess.get("waiting_since") or now)
         if 0 < waited:
             day["wait_sec"] = round(day["wait_sec"] + min(waited, WAIT_CAP), 1)
         prompt = str(payload.get("prompt") or "")
-        sess.update(turn_start=now, turn_chars=len(prompt), waiting_since=0, prompt_head=kitlib.redact(prompt, 40))
+        sess.update(turn_start=now, turn_chars=len(prompt), waiting_since=0, prompt_head=kitlib.redact(prompt, 40),
+                    turn_tools={}, turn_calls=0, turn_in=0, turn_out=0, last_tool="", last_ts=now)
+        _add_call(sess, day, cfg, 0)  # 模型读到你的话、开始第一次思考
         day["turns"] += 1
         for name in re.findall(r"(?<![\w/])/([a-z][\w\-]{2,40})", prompt):
             if name.startswith(("kit-", "style-")) or name in _known_caps():
@@ -199,7 +269,15 @@ def record(event: str, payload: dict[str, Any], cwd: str = "") -> dict[str, Any]
         args = payload.get("toolArgs") or payload.get("tool_input") or {}
         result = payload.get("toolResult") or payload.get("tool_result") or {}
         text = str(result.get("textResultForLlm") or result.get("text_result_for_llm") or "") if isinstance(result, dict) else ""
-        sess["turn_chars"] = int(sess.get("turn_chars", 0)) + len(text) + len(json.dumps(args, ensure_ascii=False)[:20000])
+        arg_text = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+        sess["turn_chars"] = int(sess.get("turn_chars", 0)) + len(text) + len(arg_text[:20000])
+        tools = dict(sess.get("turn_tools") or {})
+        _bump(tools, name)
+        sess.update(turn_tools=tools, turn_calls=int(sess.get("turn_calls", 0)) + 1, last_tool=name, last_ts=now)
+        if not sess.get("turn_start"):  # 没收到这一轮的开始（例如钩子是中途装上的）：从这里开始算
+            sess.update(turn_start=now, waiting_since=0)
+        # 每调用一次工具，模型就要带着整段上下文再想一次：按这时的上下文长度累计一次（估算，收到真实值时替换）
+        _add_call(sess, day, cfg, estimate_tokens(arg_text[:20000]))
         cap = _capability_from_tool(name, args)
         if cap:
             _bump(day["caps"], cap)
@@ -217,37 +295,11 @@ def record(event: str, payload: dict[str, Any], cwd: str = "") -> dict[str, Any]
         if name and started:
             _bump(day["agents_sec"], name, min(now - started, TURN_CAP))
     elif event == "stop":
-        start = float(sess.get("turn_start") or 0)
-        dur = min(now - start, TURN_CAP) if start else 0.0
-        real, new_off, grown = read_transcript(str(payload.get("transcriptPath") or payload.get("transcript_path") or ""),
-                                               int(sess.get("offset", 0)))
-        sess["offset"] = new_off
-        if real["in"] or real["out"]:
-            tin, tout, est = real["in"], real["out"], False
-            day["tokens"]["real_turns"] += 1
-        else:
-            chars = max(int(sess.get("turn_chars", 0)), grown // 3)
-            tin, tout, est = estimate_tokens("x" * chars), 0, True
-            day["tokens"]["est_turns"] += 1
-        day["tokens"]["in"] += tin
-        day["tokens"]["out"] += tout
-        if dur:
-            day["ai_sec"] = round(day["ai_sec"] + dur, 1)
-            _bump(day["projects"], str(sess.get("project") or "其他"), dur)
-        day["recent"] = (day.get("recent", []) + [{
-            "ts": now, "sec": round(dur, 1), "tokens": tin + tout, "est": est,
-            "project": sess.get("project", ""), "head": sess.get("prompt_head", "")}])[-RECENT_KEEP:]
-        # 对话越长，之后每一次调用要重新发送的内容就越多：粗略累计这个会话的上下文大小，超过阈值就提醒换对话
-        ctx_chars = int(sess.get("ctx_chars", 0)) + int(sess.get("turn_chars", 0))
-        ctx = estimate_tokens("x" * ctx_chars) if ctx_chars else 0
-        sess.update(turn_start=0, turn_chars=0, waiting_since=now, ctx_chars=ctx_chars, ctx_tokens=ctx)
-        info = {"sec": dur, "tokens": tin + tout, "est": est, "ctx": ctx}
-        warn = int((cfg.get("token", {}) or {}).get("context_warn", 60000))
-        if warn and ctx >= warn:
-            _alert("turn_done", f"这一轮做完了。对话已经很长（约 {fmt_tok(ctx)}），之后每一步都要重新带上这些内容："
-                                "让它写交接（kit_handoff.py save）后开新对话，或者先输入 /compact", sid)
-        else:
+        if sess.get("turn_start"):
+            info = _close_turn(sess, day, now, cfg, str(payload.get("transcriptPath") or payload.get("transcript_path") or ""))
+        else:  # 这一轮已经记过了（例如 agentStop 被要求继续后又结束一次）：只提醒，不再记一轮空的
             _alert("turn_done", "这一轮做完了，该你看结果了", sid)
+            info = {"sec": 0.0, "tokens": 0, "est": True, "ctx": int(sess.get("ctx_tokens", 0))}
     elif event == "notification":
         ntype = str(payload.get("notification_type") or "")
         if ntype in ("permission_prompt", "elicitation_dialog"):
@@ -264,6 +316,8 @@ def record(event: str, payload: dict[str, Any], cwd: str = "") -> dict[str, Any]
         day["compactions"] += 1
         sess["ctx_chars"] = int(int(sess.get("ctx_chars", 0)) * 0.2)  # 压缩后大约只剩摘要
     elif event == "session_end":
+        if sess.get("turn_start"):
+            _close_turn(sess, day, float(sess.get("last_ts") or now), cfg, "", alert=False)
         state.pop(sid, None)
 
     if event != "session_end":
@@ -367,15 +421,41 @@ def last_turn(data: dict[str, Any]) -> dict[str, Any]:
     return dict(recent[-1]) if recent else {}
 
 
-def current_context() -> dict[str, Any]:
-    """最近活动的会话估算的上下文大小，以及提醒阈值（面板顶部的“对话长度”条用）。"""
+def live() -> dict[str, Any]:
+    """最近活动的那个会话此刻的情况（数据面板实时读这里）：
+    这一轮是否在进行、从几点开始、调用了哪些工具、估算花了多少 token、对话已经多长。
+    这一轮已经结束时，tools / tokens / sec 是上一轮的。"""
     state = kitlib.load_json(STATE_PATH, {}) or {}
-    live = [v for v in state.values() if isinstance(v, dict)]
-    if not live:
+    sessions = [v for v in state.values() if isinstance(v, dict)]
+    if not sessions:
         return {}
-    sess = max(live, key=lambda v: float(v.get("seen", 0)))
-    warn = int((kitlib.load_config().get("token", {}) or {}).get("context_warn", 60000))
-    return {"tokens": int(sess.get("ctx_tokens", 0)), "warn": warn, "project": sess.get("project", "")}
+    sess = max(sessions, key=lambda v: float(v.get("seen", 0)))
+    cfg = kitlib.load_config()
+    warn = int((cfg.get("token", {}) or {}).get("context_warn", 60000))
+    is_open = bool(sess.get("turn_start"))
+    last = dict(sess.get("last_turn") or {})
+    chars = int(sess.get("ctx_chars", 0)) + int(sess.get("turn_chars", 0))
+    return {
+        "open": is_open,
+        "turn_start": float(sess.get("turn_start") or 0),
+        "last_ts": float(sess.get("last_ts") or 0),
+        "last_tool": str(sess.get("last_tool") or ""),
+        "tools": dict(sess.get("turn_tools") or {}) if is_open else dict(last.get("tools") or {}),
+        "calls": int(sess.get("turn_calls", 0)) if is_open else int(last.get("calls", 0)),
+        "tokens": int(sess.get("turn_in", 0)) + int(sess.get("turn_out", 0)) if is_open else int(last.get("tokens", 0)),
+        "est": True if is_open else bool(last.get("est", True)),
+        "sec": float(last.get("sec") or 0),
+        "ctx": _ctx_tokens(cfg, chars) if chars or is_open else int(sess.get("ctx_tokens", 0)),
+        "warn": warn,
+        "project": sess.get("project", ""),
+        "head": sess.get("prompt_head", ""),
+    }
+
+
+def current_context() -> dict[str, Any]:
+    """最近活动的会话估算的上下文大小，以及提醒阈值（兼容旧调用）。"""
+    info = live()
+    return {"tokens": info["ctx"], "warn": info["warn"], "project": info["project"]} if info else {}
 
 
 def fmt_sec(sec: float) -> str:
@@ -392,15 +472,49 @@ def fmt_tok(n: float) -> str:
     return f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else f"{n / 1000:.1f}k" if n >= 1000 else str(n)
 
 
+LINK_EVENTS = [("sessionStart", "会话开始"), ("userPromptSubmitted", "你发消息"), ("preToolUse", "工具调用前（守卫）"),
+               ("postToolUse", "工具调用后（工具、token）"), ("agentStop", "一轮结束（耗时、真实 token）"),
+               ("notification", "需要你确认")]
+
+
+def link_status() -> dict[str, Any]:
+    """链路诊断：各个钩子事件最后一次到达的时间。
+    level：ok（几分钟内有事件）/ idle（钩子到过，最近没动静）/ none（从来没收到，钩子没有运行）。"""
+    data = kitlib.load_json(kitlib.HEARTBEAT_PATH, {}) or {}
+    events = dict(data.get("events") or {})
+    last_ts = float(data.get("ts") or 0)
+    age = time.time() - last_ts if last_ts else -1.0
+    level = "none" if not last_ts else "ok" if age < 300 else "idle"
+    missing = [label for key, label in LINK_EVENTS if key not in events]
+    return {"level": level, "last": str(data.get("last") or ""), "age": age, "events": events, "missing": missing}
+
+
 def main(argv: list[str] | None = None) -> int:
     kitlib.setup_console()
     parser = argparse.ArgumentParser(description="计量汇总")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("today")
     sub.add_parser("week")
+    sub.add_parser("link")
     p = sub.add_parser("probe")
     p.add_argument("file")
     args = parser.parse_args(argv)
+    if args.cmd == "link":
+        st = link_status()
+        if st["level"] == "none":
+            print("没收到过任何钩子事件：Copilot 没有运行 ai-dev-kit 的钩子。\n"
+                  "  1. 运行 python tools/install.py 重新注册钩子，然后完全退出 Copilot 再打开\n"
+                  "  2. 打开 Copilot 时留意有没有“! Invalid hook configuration”\n"
+                  "  3. 运行 python tools/kit_doctor.py 看“钩子配置”一项")
+            return 1
+        print(f"最近一次事件：{st['last']}，{fmt_sec(st['age'])}前")
+        for key, label in LINK_EVENTS:
+            ts = st["events"].get(key)
+            when = time.strftime("%m-%d %H:%M:%S", time.localtime(ts)) if ts else "从没收到"
+            print(f"  {'✓' if ts else '✗'} {label:<16} {key:<20} {when}")
+        if st["missing"]:
+            print("没收到的事件：数据面板上对应的数会不动。agentStop 没收到时，耗时按最后一次工具调用补记。")
+        return 0
     if args.cmd == "probe":
         real, _, chars = read_transcript(args.file, 0)
         if real["in"] or real["out"]:

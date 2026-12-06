@@ -157,13 +157,13 @@ def _tool_text(payload: dict[str, Any]) -> str:
 def on_tool(payload: dict[str, Any], failed: bool) -> tuple[dict[str, Any], int]:
     session = str(payload.get("sessionId") or payload.get("session_id") or "")
     args = payload.get("toolArgs", payload.get("tool_input", ""))
+    _metrics("tool", payload)  # 失败的调用也算：同样花了一次调用、同样要重发上下文
     if not failed:
         kind = kitlib.approval_confirm(session, kitlib.args_digest(args))
         if kind:
             kitlib.log_event("guard", {"decision": "user-approved", "kind": kind, "session": session[:12]})
             if kind.startswith("out-of-scope:"):
                 _scope_add(kind.split(":", 1)[1], str(payload.get("cwd") or os.getcwd()))
-        _metrics("tool", payload)
         try:  # 进度条和交接都是顺带的，失败不影响会话
             auto_progress(payload, session)
         except Exception as exc:
@@ -454,8 +454,15 @@ def batch_hint(payload: dict[str, Any]) -> str:
 # ---------------------------------------------------------------- 入口
 
 
+COPILOT_EVENT = {"prompt": "userPromptSubmitted", "transform": "userPromptTransformed", "tool": "postToolUse",
+                 "tool_fail": "postToolUseFailure", "stop": "agentStop", "subagent_start": "subagentStart",
+                 "subagent_stop": "subagentStop", "notification": "notification", "compact": "preCompact",
+                 "end": "sessionEnd"}
+
+
 def main() -> int:
     event = sys.argv[1] if len(sys.argv) > 1 else ""
+    kitlib.heartbeat(COPILOT_EVENT.get(event, event or "?"))
     out: dict[str, Any] = {}
     code = 0
     try:

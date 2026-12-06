@@ -48,14 +48,28 @@ def load_json(path: Path | str, default: Any = None) -> Any:
 
 
 def save_json(path: Path | str, data: Any) -> None:
-    """原子写入 JSON：先写临时文件再替换，UTF-8 无 BOM，换行统一为 LF。"""
+    """原子写入 JSON：先写临时文件再替换，UTF-8 无 BOM，换行统一为 LF。
+
+    Windows 上桌面机器人正好在读这个文件时，替换会报“拒绝访问”：稍等再试几次，
+    不然这一次的统计（工具调用、token）就丢了，面板上的数看起来不动。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # 每个进程用自己的临时文件，并发写入互不覆盖
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
         f.write("\n")
-    os.replace(tmp, path)
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
+            time.sleep(0.025)
 
 
 def write_text(path: Path | str, text: str) -> None:
@@ -383,6 +397,25 @@ def log_event(kind: str, record: dict[str, Any]) -> None:
 
 def now() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+HEARTBEAT_PATH = DATA_DIR / "heartbeat.json"
+
+
+def heartbeat(event: str, extra: dict[str, Any] | None = None) -> None:
+    """链路诊断：记下每种钩子事件最后一次到达的时间，数据面板顶上的“链路”灯读这里。
+    面板显示“没收到钩子事件”时，说明 Copilot 没有加载或没有运行钩子（看 kit_doctor.py 的“钩子配置”一项）。"""
+    try:
+        data = load_json(HEARTBEAT_PATH, {}) or {}
+        ts = time.time()
+        events = dict(data.get("events") or {})
+        events[event] = ts
+        data.update(events=events, last=event, ts=ts, pid=os.getpid())
+        if extra:
+            data.update(extra)
+        save_json(HEARTBEAT_PATH, data)
+    except Exception:  # 诊断信息不能影响钩子
+        pass
 
 
 def today() -> str:

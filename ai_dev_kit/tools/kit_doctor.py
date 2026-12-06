@@ -100,6 +100,21 @@ def check_install() -> None:
                 "" if not bad else "重新运行 install.py")
         except (OSError, ValueError, KeyError) as exc:
             add(FAIL if required else WARN, label, f"读取失败：{exc}", "重新运行 install.py")
+    # 钩子写进配置不等于 Copilot 真的在跑它：看每种事件最后一次真正到达的时间（数据面板的数靠这些事件）
+    try:
+        import kit_metrics
+
+        link = kit_metrics.link_status()
+        if link["level"] == "none":
+            add(WARN, "钩子链路", "还没收到过任何钩子事件，数据面板的数不会动",
+                "完全退出 Copilot 再打开、发一句话后重跑体检；仍然没有就看启动时有没有“! Invalid hook configuration”")
+        else:
+            add(OK if not link["missing"] else WARN, "钩子链路",
+                f"最近一次 {link['last']}（{kit_metrics.fmt_sec(link['age'])}前）"
+                + (f"；还没收到：{'、'.join(link['missing'])}" if link["missing"] else ""),
+                "" if not link["missing"] else "正常用一轮（让它调用工具并答完）后再看；详情：python tools/kit_metrics.py link")
+    except Exception as exc:
+        add(WARN, "钩子链路", f"读不到：{exc}", "")
 
 
 def check_catalog() -> None:
