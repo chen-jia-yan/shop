@@ -161,7 +161,8 @@ def _hk(l):
         ws = ws[1:]
     while len(ws) > 1 and ws[-1].isdigit() and len(ws[-1]) <= 4:
         ws = ws[:-1]
-    return mask(key(" ".join(ws)))
+    # 带数字的词整个当 #：版本号 V042024H 和 V112026I 字母也不同，但是同一行页脚，要算同一种
+    return key(" ".join("#" if any(ch.isdigit() for ch in w) else w for w in ws))
 
 
 def _letters(k):

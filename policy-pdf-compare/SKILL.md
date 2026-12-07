@@ -1,7 +1,7 @@
 ---
 name: policy-pdf-compare
 description: 直接比对新旧两版保单 PDF（一个或多个 case），找出内容差异、精确截图、AI 逐条核对后生成差异汇总、Word、Excel 交付文档。不依赖 difference_after_ignore.html。用户说“对比新旧 PDF / 保单对比 / 出差异文档”且给的是 PDF 文件夹或 PDF 文件时使用。
-version: "0.2.1"
+version: "0.3.0"
 ---
 
 # policy-pdf-compare（新旧保单 PDF 直接对比）
@@ -46,6 +46,13 @@ python "<T>" run --old "<旧版文件夹或PDF>" --new "<新版文件夹或PDF>"
 
 这些是测试用例生成的保单，用于版本回归对比；`for_ai.json` 里的姓名、地址、邮箱、证件号、电话、长串数字已经替换成 `[NAME]` `[ADDRESS]` `[EMAIL]` `[ID]` `[PHONE]` `[NUMBER]`。你的任务只是比较两版文字有没有不同，**不需要、也不要去 PDF 原文或截图里读取个人信息，更不要把它们写进 ai.json**。说明里引用文字时，照 `for_ai.json` 里的写法抄（包括这些占位符）；保单信息页的变化只写字段名，例如 `Policy issue date is different`。万一写进了，`edit` 会自动换成占位符并提示。
 
+### 交付规则（和同事现有的交付一致，工具已自动处理）
+
+- **版本号**：页脚版本号变了的每一种（例如 `V042024H → V062025H`），只交付一条，截一张带版本号的页。一份 PDF 有两种以上版本号变化，就有两条以上。
+- **版本号页范围里的其他改动**：工具认为是版本号变化带来的，**归到那一条版本号里，不单独交付、不单独截图**。它们在 `for_ai.json` 的 `covered_by_range` 里，不需要你判断。版本号那一条的 desc 要写清楚页范围，例如 `Pages 3–60: version code V042024H → V062025H. Other differences on these pages are caused by the version change.`（页范围见那一条的 `covers.page_range`）。
+- **整页新增 / 删除**（例如新版多了几页 Endorsement）：一条，截两组整页图：新增开始的那一页、和旧版重新一致的那一页。desc 写 `New pages X–Y added (…), before old page Z`。这几页里的文字改动也归到这一条。
+- **版本号范围以外的改动**（例如金额、措辞）：照常单独交付、截图。
+
 ### 2.1 逐条判断 `differences`
 
 每条包含：
@@ -56,7 +63,7 @@ python "<T>" run --old "<旧版文件夹或PDF>" --new "<新版文件夹或PDF>"
 - 两张截图的路径。
 
 1. **是不是真的内容变化**（写进 `judge`）。逐字比 `old_paragraph` 和 `new_paragraph`。
-   - 只要有一个词、数字、标点不同，就是真变化：`{"real": true}`。
+   - 只要有一个词、数字、标点不同，就是真变化：`{"real": true, "evidence": "照 changes 抄的一个旧词或新词"}`。**evidence 必须是这一条 changes 里的原文**，工具会检查；写不出来说明没看这一条，验收不会通过。每一条都要单独看、单独写，不能批量套用。
    - 文字其实一样（工具误判），写 `{"real": false, "reason": "具体原因"}`。拿不准一律写 true。
 2. **看两张截图**（写进 `shot_ok`）。打开 `screenshot_old` 和 `screenshot_new`，确认三点：
    - 两张图是同一处内容；
@@ -112,7 +119,7 @@ python "<T>" run --old "<旧版文件夹或PDF>" --new "<新版文件夹或PDF>"
 
 ```json
 {"by": "AI",
- "judge":   {"3f9a1c02e4": {"real": true}, "5d1e0a9b77": {"real": false, "reason": "both paragraphs read identically"}},
+ "judge":   {"3f9a1c02e4": {"real": true, "evidence": "designated"}, "5d1e0a9b77": {"real": false, "reason": "both paragraphs read identically"}},
  "shot_ok": {"3f9a1c02e4": true},
  "title":   {"3f9a1c02e4": "Designated wording removed in note (8)"},
  "desc":    {"3f9a1c02e4": "In note (8) of the Benefit Schedule: removed “designated” before “Medical Services”. Please confirm."},
@@ -128,7 +135,7 @@ python "<T>" run --old "<旧版文件夹或PDF>" --new "<新版文件夹或PDF>"
 
 ## 第 3 步：验收并告诉用户
 
-运行 `python "<T>" check`。必须看到 `✓ 产物齐全，已是最终版`。
+运行 `python "<T>" check`。必须看到 `AI 核对进度：判断 N/N｜过滤确认 N/N｜截图核对 N/N｜标题说明 N/N｜分组 N/N`（每一项前后两个数相同）和 `✓ 产物齐全，已是最终版`。把进度这一行原样告诉用户。
 
 然后把三个文件的路径告诉用户，并说明：
 - 交付几条，各属于哪几类；

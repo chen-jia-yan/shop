@@ -1,6 +1,8 @@
 # policy-pdf-compare 命令入口
 # python <skill>/scripts/pdfcmp run   --old 旧版文件夹或PDF --new 新版文件夹或PDF [--out 输出文件夹] [--cases 1,3]
 # python <skill>/scripts/pdfcmp edit  ai.json [--out 输出文件夹]
+# python <skill>/scripts/pdfcmp review [--out 输出文件夹]     打开审核页：人工确认、生成 Word / Excel
+# python <skill>/scripts/pdfcmp build  [--out 输出文件夹]     不开网页，按已确认的内容生成
 # python <skill>/scripts/pdfcmp check [--out 输出文件夹]
 # python <skill>/scripts/pdfcmp diag  [--out 输出文件夹]
 # python <skill>/scripts/pdfcmp selftest
@@ -12,7 +14,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.setrecursionlimit(20000)
 
 from common import VERSION, CASE_RE, read_json, write_json, log, fitz
-import model, diff, group, shots, ai, export
+import model, diff, group, shots, ai, export, review
 
 LAST = pathlib.Path.home() / ".pdfcmp" / "last.json"
 
@@ -57,21 +59,12 @@ def _outdir(a):
 
 
 def _write_all(state, out):
+    """保存对比结果、给 AI 的材料、静态审核页。Word / Excel 只在审核页里点“生成”时才写。"""
     out, wd, sd = _dirs(out)
     write_json(wd / "state.json", state)
     write_json(wd / "for_ai.json", ai.for_ai(state, sd))
-    export.write_html(state, out / "差异汇总.html")
-    P = ai.problems(state)
-    for f in ("交付文档.docx", "交付文档.xlsx"):
-        if (out / f).exists():
-            (out / f).unlink()
-    if not P:
-        export.write_docx(state, out / "交付文档.docx", sd)
-        export.write_xlsx(state, out / "交付文档.xlsx")
-        write_json(wd / "manifest.json", dict(final=True, at=time.time(), n=len(ai.final_list(state)[0])))
-    else:
-        write_json(wd / "manifest.json", dict(final=False, at=time.time(), problems=len(P)))
-    return P
+    review.write_static(state, out)
+    return ai.problems(state)
 
 
 def run(a):
@@ -109,6 +102,7 @@ def run(a):
             + "，".join(f"{group.CAT[k]} {v}" for k, v in kinds.most_common()) + f"）｜页眉页脚变化 {len(res['margin']['items'])}"
             + f"｜扫描页变化 {len(res['scans']['items'])}｜自检 {'通过' if res['check']['ok'] else '不通过'}｜{stats[c]['sec']}s")
     diffs = group.build(C)
+    n_cov = group.cover(diffs)
     t3 = time.time()
     shot_st = shots.shoot(diffs, docs, sd)
     shot_st["sec"] = round(time.time() - t3, 1)
@@ -119,18 +113,20 @@ def run(a):
     edits = {k: ({i: v for i, v in vv.items() if i in ids} if isinstance(vv, dict) else
                  [x for x in vv if (x in ids if isinstance(x, str) else all(i in ids for i in x))] if isinstance(vv, list) else vv)
              for k, vv in old_edits.items()}
-    state = dict(version=VERSION, cases=sorted(pairs), stats=stats, checks=checks, shots=shot_st, diffs=diffs,
+    state = dict(version=VERSION, cases=sorted(pairs), files={str(c): [str(v[0]), str(v[1])] for c, v in pairs.items()},
+                 stats=stats, checks=checks, shots=shot_st, diffs=diffs,
                  merge_hints=group.merge_hints(diffs), auto_merge=group.section_merges(diffs), edits=edits)
     P = _write_all(state, out)
     write_json(LAST, dict(out=str(out)))
-    kept = [g for g in diffs if not g["filtered"]]
+    kept = [g for g in diffs if not g["filtered"] and not g.get("covered_by")]
     fc = Counter(g["cat"] for g in diffs if g["filtered"])
     log(f"结果：要交付候选 {len(kept)} 条（" + "，".join(f"{k} {v}" for k, v in Counter(g['cat'] for g in kept).most_common())
         + "）｜已过滤 " + str(sum(fc.values())) + " 条（" + "，".join(f"{k} {v}" for k, v in fc.most_common()) + "）")
+    log(f"归入版本号变化 / 整页增删（同一页范围，不单独截图，审核页和 Excel 里可查）：{n_cov} 条")
     log(f"截图：两边都有 {shot_st['ok']}，只有一边 {shot_st['one_side']}，没有 {shot_st['none']}｜{shot_st['sec']}s")
     if not all(ck["ok"] for ck in checks.values()):
         log("✗ 自检没通过：对齐结果拼不回新版。不要交付，运行 diag 把输出发给维护者")
-    log(f"审核页：{out / '差异汇总.html'}")
+    log(f"静态审核页（只能看）：{out / '差异汇总.html'}　要逐条确认、生成 Word：运行 review")
     log(f"给 AI 的材料：{wd / 'for_ai.json'}（还需要 AI 完成第 2 步，共 {len(P)} 项待办）")
 
 
@@ -147,33 +143,75 @@ def edit(a):
     P = _write_all(state, out)
     for e in errs:
         log("✗ " + e)
+    pg = ai.progress(state)
+    log(f"AI 核对进度：判断 {pg['judge']}｜过滤确认 {pg['filter_ok']}｜截图核对 {pg['shot_ok']}｜标题说明 {pg['title_desc']}｜分组 {pg['group']}")
     if P:
-        log(f"还不是最终版，还有 {len(P)} 项：")
+        log(f"AI 这一步还没做完，还有 {len(P)} 项：")
         for x in P[:30]:
             log("  - " + x)
         if len(P) > 30:
-            log(f"  …… 另有 {len(P) - 30} 项，见审核页顶部")
+            log(f"  …… 另有 {len(P) - 30} 项")
     else:
-        log("✓ 已生成交付文档：")
-        for f in ("差异汇总.html", "交付文档.docx", "交付文档.xlsx"):
-            log("  " + str(out / f))
+        log("✓ AI 核对已做完。下一步请用户运行 review 打开审核页，逐条确认后点“生成 Word / Excel”")
+
+
+def review_cmd(a):
+    out = _outdir(a)
+    _, wd, _ = _dirs(out)
+    state = read_json(wd / "state.json")
+    if not state:
+        sys.exit("✗ 没找到对比结果，先运行 run")
+    review.write_static(state, out)
+    review.serve(out, open_browser=not a.no_browser)
+
+
+def build_cmd(a):
+    """不开网页、直接按已确认的内容生成（审核页里点“生成”效果一样）。"""
+    out = _outdir(a)
+    _, wd, _ = _dirs(out)
+    state = read_json(wd / "state.json")
+    if not state:
+        sys.exit("✗ 没找到对比结果，先运行 run")
+    err, res = review.build(state, out)
+    if err:
+        sys.exit("✗ " + err)
+    write_json(wd / "state.json", state)
+    review.write_static(state, out)
+    log(f"✓ 已生成：{res['n']} 条 Difference（还有 {res['pending']} 条没确认，没写进 Word）")
+    log("  " + res["docx"])
+    log("  " + res["xlsx"])
 
 
 def check(a):
     out = _outdir(a)
     _, wd, _ = _dirs(out)
     state = read_json(wd / "state.json")
-    man = read_json(wd / "manifest.json", {})
     if not state:
         sys.exit("✗ 没找到对比结果，先运行 run")
+    pg = ai.progress(state)
+    log(f"AI 核对进度：判断 {pg['judge']}｜过滤确认 {pg['filter_ok']}｜截图核对 {pg['shot_ok']}｜标题说明 {pg['title_desc']}｜分组 {pg['group']}（每一项都要是 N/N）")
+    ncov = sum(1 for g in state["diffs"] if g.get("covered_by"))
+    log(f"归入版本号变化 / 整页增删：{ncov} 条（不单独交付，审核页“没放进交付的”和 Excel 里可查）")
+    items, pending, _ = export.deliver(state)
+    log(f"人工确认：确认交付 {len(items)} 条｜待确认 {len(pending)} 条")
     P = ai.problems(state)
+    b = state.get("built") or {}
     files = [out / f for f in ("差异汇总.html", "交付文档.docx", "交付文档.xlsx")]
-    if P or not man.get("final") or not all(f.exists() for f in files):
-        log(f"✗ 还不是最终版（{len(P)} 项待办）：")
+    bad = False
+    if P:
+        log(f"✗ AI 核对还没做完（{len(P)} 项）：")
         for x in P[:30]:
             log("  - " + x)
+        bad = True
+    if not b or not all(f.exists() for f in files):
+        log("✗ 还没在审核页生成交付文档：请用户运行 review，逐条确认后点“生成 Word / Excel”")
+        bad = True
+    elif sorted(b.get("ids", [])) != sorted(g["id"] for g in items):
+        log("✗ 生成交付文档之后又改过确认结果：请在审核页重新点“生成 Word / Excel”")
+        bad = True
+    if bad:
         sys.exit(1)
-    log(f"✓ 产物齐全，已是最终版：交付 {man.get('n')} 条")
+    log(f"✓ 产物齐全，已是最终版：交付 {b['n']} 条（生成于 {b['at']}）")
     for f in files:
         log("  " + str(f))
 
@@ -208,14 +246,15 @@ def main():
     r = sp.add_parser("run"); r.add_argument("--old", required=True); r.add_argument("--new", required=True)
     r.add_argument("--out"); r.add_argument("--cases")
     e = sp.add_parser("edit"); e.add_argument("file"); e.add_argument("--out")
-    for n in ("check", "diag"):
+    rv = sp.add_parser("review"); rv.add_argument("--out"); rv.add_argument("--no-browser", action="store_true")
+    for n in ("check", "diag", "build"):
         sp.add_parser(n).add_argument("--out")
     sp.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
         import selftest
         sys.exit(selftest.main())
-    {"run": run, "edit": edit, "check": check, "diag": diag}[a.cmd](a)
+    {"run": run, "edit": edit, "check": check, "diag": diag, "review": review_cmd, "build": build_cmd}[a.cmd](a)
 
 
 if __name__ == "__main__":

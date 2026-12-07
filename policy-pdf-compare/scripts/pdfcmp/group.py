@@ -1,13 +1,14 @@
 # 跨 case 归组：同一位置、同一种改动 = 一个 Difference；日期 / 编号只有在证据充分时才过滤
 import re, datetime
-from collections import defaultdict
+from collections import defaultdict, Counter
 from common import key, mask, sid, clip_words
-from model import section_of
+from model import section_of, page_text
 from diff import CTX
 
 FILTERED = {"wrap": "只是换行", "reorder": "读取顺序不同", "moved": "只是挪了位置", "data": "每次生成都会变的值", "punct": "只有标点不同"}
 CAT = {"chg": "内容变化", "add": "新版新增", "del": "新版删除", "num": "数字变化", "section_add": "整节新增",
-       "section_del": "整节删除", "margin": "页眉页脚 / 版本号", "scan": "扫描页变化", "data1": "日期 / 编号（待确认）"}
+       "section_del": "整节删除", "margin": "页眉页脚 / 版本号", "scan": "扫描页变化", "data1": "日期 / 编号（待确认）",
+       "pages_add": "整页新增", "pages_del": "整页删除"}
 CAT.update(FILTERED)
 CTXW = 8          # 展示用：改动前后各 8 个词
 PARA_MAX = 220    # 给 AI 看的整段原文最多 220 词
@@ -92,7 +93,8 @@ def _occ(C, h):
                 old_para=_para(do, a_first, a_last), new_para=_para(dn, b_first, b_last),
                 section=section_of(do, a_first) or section_of(dn, b_first),
                 pages_old=_pages(do, [(p[0], p[1]) for p in P]), pages_new=_pages(dn, [(p[2], p[3]) for p in P]),
-                rng=[list(p[:4]) for p in P], hab=[list(h["a"]), list(h["b"])])
+                rng=[list(p[:4]) for p in P], hab=[list(h["a"]), list(h["b"])],
+                wp_old=_wpages(do, [(p[0], p[1]) for p in P]), wp_new=_wpages(dn, [(p[2], p[3]) for p in P]))
 
 
 def _sig(C, h):
@@ -148,6 +150,17 @@ def build(cases):
                        pages_new=[s["q"] + 1] if s["q"] is not None else [], sub=s["sub"], box=s["box"],
                        p=s["p"], q=s["q"], mixed=s.get("mixed", False))
             _add(G, ("scan", s["sub"], s["p"], s["q"]), "scan", occ)
+        for b in C["res"].get("blocks", []):
+            add = b["sub"] == "add"
+            pg = b["new_pages"] if add else b["old_pages"]
+            first = page_text(C["dn"] if add else C["do"], pg[0])
+            occ = dict(case=C["case"], kind="pages_" + b["sub"], why="", parts=[], old="" if add else clip_words(first.split(), 80),
+                       new=clip_words(first.split(), 80) if add else "", old_para="" if add else clip_words(first.split(), 200),
+                       new_para=clip_words(first.split(), 200) if add else "", section="整页新增" if add else "整页删除",
+                       pages_old=[b["anchor"] + 1] if add else [p + 1 for p in pg], pages_new=[q + 1 for q in pg] if add else [b["anchor"] + 1],
+                       cover_old=[] if add else [p + 1 for p in pg], cover_new=[q + 1 for q in pg] if add else [],
+                       pairs=b["pairs"], npages=len(pg))
+            _add(G, ("pages", b["sub"], mask(b["sig"]), len(pg)), "pages_" + b["sub"], occ)
 
     n_cases = len(cases)
     diffs = []
@@ -187,7 +200,7 @@ def merge_hints(diffs):
     """同一种改动（不看位置）出现在不同地方：建议 AI 看看要不要合并。只是建议，不自动合并。"""
     by = defaultdict(list)
     for g in diffs:
-        if g["filtered"] or g["kind"] in ("scan", "margin", "section_add", "section_del"):
+        if g["filtered"] or g.get("covered_by") or g["kind"] in ("scan", "margin", "section_add", "section_del", "pages_add", "pages_del"):
             continue
         o = g["occ"][0]
         k = tuple((mask(key(p["old"])), mask(key(p["new"]))) for p in o["parts"])
@@ -214,7 +227,7 @@ def section_merges(diffs):
     只是建议的默认值：AI 可以用 split 拆出来，也可以用 merge 另外合。"""
     groups, cur = [], {}
     for g in diffs:
-        if g["filtered"] or g["kind"] not in SEC_KINDS:
+        if g["filtered"] or g.get("covered_by") or g["kind"] not in SEC_KINDS:
             continue
         o = g["occ"][0]
         sec = key(o.get("section") or "")
@@ -228,3 +241,82 @@ def section_merges(diffs):
             cur[sec] = dict(ids=[g["id"]], page=page)
             groups.append(cur[sec])
     return [x["ids"] for x in groups if len(x["ids"]) > 1]
+
+
+def _wpages(doc, rngs):
+    """改动里的词各在第几页（1 开始）：{页: 词数}。用来判断一处改动是不是落在某个页范围里。"""
+    c = Counter()
+    for a, b in rngs:
+        for k in range(a, b):
+            c[str(doc["W"][k][0] + 1)] += 1
+    return dict(c)
+
+
+COVER_GAP = 2       # 同一个版本号出现的页，中间空 2 页以内（标题页、空白页没页脚）也算同一个范围
+VERSION_COVERABLE = ("chg", "add", "del", "num", "section_add", "section_del", "data1")
+BLOCK_COVERABLE = VERSION_COVERABLE + ("scan",)
+BLOCK_SHARE = 0.9   # 一处改动 90% 以上的词在新增 / 删除的页上，就算这几页的内容
+
+
+def ranges(pages):
+    out = []
+    for x in sorted(set(pages)):
+        if out and x - out[-1][1] <= COVER_GAP + 1:
+            out[-1][1] = x
+        else:
+            out.append([x, x])
+    return out
+
+
+def cover(diffs):
+    """同事的交付规则：
+    1) 页脚版本号变了的页范围里，其他所有改动都归到这条版本号变化里，不单独截图；
+    2) 整页新增 / 删除的那几页里的改动，归到这条整页新增 / 删除里；
+    3) 版本号范围以外的改动照常单独交付。
+    归进去的不会丢：审核页“没放进交付的”和 Excel 里都列着，写明归到了哪一条。返回归进去的条数。"""
+    rules = defaultdict(list)
+    for g in diffs:
+        if g["filtered"]:
+            continue
+        for o in g["occ"]:
+            if g["kind"] == "margin" and o.get("sub") == "chg":
+                o["cover"] = dict(old=ranges(o["pages_old"]), new=ranges(o["pages_new"]))
+                rules[o["case"]].append((g["id"], o["cover"], VERSION_COVERABLE, False))
+            elif g["kind"] in ("pages_add", "pages_del"):
+                o["cover"] = dict(old=ranges(o["cover_old"]), new=ranges(o["cover_new"]))
+                rules[o["case"]].append((g["id"], o["cover"], BLOCK_COVERABLE, True))
+    inr = lambda x, rs: any(a <= x <= b for a, b in rs)
+
+    def hit(o, kind, cov, kinds, share):
+        if kind not in kinds:
+            return False
+        for side in ("new", "old"):
+            rs = cov[side]
+            if not rs:
+                continue
+            wp = o.get("wp_" + side) or {}
+            if share and wp:
+                tot = sum(wp.values())
+                if sum(v for p, v in wp.items() if inr(int(p), rs)) >= BLOCK_SHARE * tot:
+                    return True
+            elif o["pages_" + side] and all(inr(x, rs) for x in o["pages_" + side]):
+                return True
+        return False
+
+    n = 0
+    for g in diffs:
+        if g["filtered"] or g["kind"] in ("margin", "pages_add", "pages_del"):
+            continue
+        by = None
+        for o in g["occ"]:
+            h = next((rid for rid, cov, kinds, share in rules.get(o["case"], []) if hit(o, g["kind"], cov, kinds, share)), None)
+            if h is None:
+                by = None
+                break
+            by = by or h
+        if by:
+            g["covered_by"] = by
+            n += 1
+    for g in diffs:
+        g["covers"] = sum(1 for x in diffs if x.get("covered_by") == g["id"])
+    return n

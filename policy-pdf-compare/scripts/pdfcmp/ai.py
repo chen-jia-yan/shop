@@ -62,10 +62,17 @@ def pii_left(s):
     return bool(s) and redact(s) != s
 
 
+def _cover_text(o):
+    c = o.get("cover") or {}
+    f = lambda rs: ", ".join(f"{a}-{b}" if a != b else str(a) for a, b in rs) or "-"
+    return f"old p.{f(c.get('old', []))} | new p.{f(c.get('new', []))}"
+
+
 def for_ai(state, shot_dir):
     D = state["diffs"]
+    by = {g["id"]: g for g in D}
     hints = state.get("merge_hints", [])
-    kept, filt = [], []
+    kept, filt, covered = [], [], []
     for g in D:
         o = g["occ"][0]
         base = dict(id=g["id"], no=g["no"], category=g["cat"], section=o.get("section", ""),
@@ -76,20 +83,31 @@ def for_ai(state, shot_dir):
         if len(g["occ"]) > 1:
             base["other_occurrences"] = [dict(case="Case" + str(x["case"]), changes=[dict(old=redact(p["old"]), new=redact(p["new"])) for p in x["parts"]])
                                          for x in g["occ"][1:6]]
+        if g.get("covers"):
+            base["covers"] = dict(page_range=_cover_text(o), n_changes=g["covers"],
+                                  note="这个页范围里其他改动都归到这一条，不单独交付（同事的交付规则）。desc 里要写清楚页范围。")
         if g["filtered"]:
             if g["kind"] in REVIEW_KINDS:
                 base["filtered_because"] = g["why"]
                 filt.append(base)
+        elif g.get("covered_by"):
+            covered.append(dict(id=g["id"], no=g["no"], category=g["cat"], covered_by=g["covered_by"],
+                                covered_by_no=by[g["covered_by"]]["no"], pages_new=o["pages_new"],
+                                changes=base["changes"][:3]))
         else:
             sh = o.get("shot") or {}
             base["screenshot_old"] = str(shot_dir / sh["old"]["png"]) if sh.get("old", {}).get("png") else None
             base["screenshot_new"] = str(shot_dir / sh["new"]["png"]) if sh.get("new", {}).get("png") else None
             base["screenshot_note"] = "；".join(x for x in (sh.get("old", {}).get("note"), sh.get("new", {}).get("note")) if x)
+            s2 = o.get("shot2")
+            if s2:
+                base["screenshot_old_2"] = str(shot_dir / s2["old"]["png"]) if s2["old"].get("png") else None
+                base["screenshot_new_2"] = str(shot_dir / s2["new"]["png"]) if s2["new"].get("png") else None
             kept.append(base)
     return dict(version=VERSION, how_to="见 SKILL.md 第 2 步。所有判断用 id，不用 D 编号。",
-                differences=kept, filtered_to_review=filt, merge_hints=hints,
+                differences=kept, filtered_to_review=filt, covered_by_range=covered, merge_hints=hints,
                 merged_groups=[dict(head=grp[0], members=grp[1:]) for grp in merge_groups(state)],
-                current=state.get("edits", {}))
+                progress=progress(state), current=state.get("edits", {}))
 
 
 def _merge_edits(old, new):
@@ -170,6 +188,8 @@ def final_list(state):
             return "用户移出"
         if g["filtered"] and i not in E.get("restore", {}):
             return "已过滤：" + g["why"]
+        if g.get("covered_by") and i not in E.get("restore", {}):
+            return "已归入 " + by[g["covered_by"]]["no"] + "（同一页范围里的版本号变化 / 整页增删，按交付规则不单独列出）"
         if J.get(i, {}).get("real") is False:
             return "AI 认为不是真变化：" + J[i].get("reason", "")
         return None
@@ -193,7 +213,7 @@ def final_list(state):
             g2["cases"] = sorted(set(g["cases"]).union(*[set(m["cases"]) for m in g2["merged"]]))
         (out if why else inc).append((g2, why))
     # 交付顺序：先按分组，再按类别（版本号 → 内容 → 新增 / 删除 / 整节 → 数字 → 日期编号 → 扫描页），同类里按页码
-    order = {"margin": 0, "chg": 1, "add": 2, "del": 3, "section_add": 4, "section_del": 5, "num": 6, "data1": 7, "scan": 8}
+    order = {"margin": 0, "pages_add": 1, "pages_del": 1, "chg": 2, "add": 3, "del": 4, "section_add": 5, "section_del": 6, "num": 7, "data1": 8, "scan": 9}
     grp = E.get("group", {})
     inc.sort(key=lambda t: (grp.get(t[0]["id"], "~"), order.get(t[0]["kind"], 9), (t[0]["occ"][0]["pages_old"] or t[0]["occ"][0]["pages_new"] or [9999])[0]))
     return [g for g, _ in inc], out
@@ -208,9 +228,16 @@ def problems(state):
             P.append(f"Case{c} 自检没通过：对齐结果拼不回新版（{ck['bad']} 处）。这批结果不能用，请把 diag 发给维护者")
     inc, _ = final_list(state)
     J = E.get("judge", {})
+    human = E.get("human", {})
     for g in state["diffs"]:
-        if not g["filtered"] and g["id"] not in J:
-            P.append(f"{g['no']}（{g['id']}）还没有判断是不是真变化（judge）")
+        i = g["id"]
+        if not _needs_judge(g, E):
+            continue
+        v = J.get(i)
+        if v is None:
+            P.append(f"{g['no']}（{i}）还没有判断是不是真变化（judge）")
+        elif v.get("real") is not False and g["occ"][0]["parts"] and not _evidence_ok(g, v.get("evidence", "")):
+            P.append(f"{g['no']}（{i}）的 judge 缺 evidence，或 evidence 不是这一条里的原文：请照 changes 抄一个改动的旧词或新词，证明逐条看过")
     ok_f = set(E.get("filter_ok", [])) | set(E.get("restore", {}))
     for g in state["diffs"]:
         if g["filtered"] and g["kind"] in REVIEW_KINDS and g["id"] not in ok_f:
@@ -237,3 +264,38 @@ def problems(state):
 
 
 SHOTS_PER_DIFF = 4      # 按条款合并后，Word 里每个 Difference 最多放 4 组截图（组头 + 前 3 处）
+
+
+def _needs_judge(g, E):
+    """要 AI 判断的：没被过滤、没归入版本号 / 整页范围的；被用户或 AI 加回来的也要。"""
+    i = g["id"]
+    back = E.get("human", {}).get(i) == "include" or i in E.get("restore", {})
+    return (not g["filtered"] and not g.get("covered_by")) or back
+
+
+def _evidence_ok(g, ev):
+    """evidence 必须是这一条改动里的原文（旧词或新词，遮过个人信息的写法也算）。"""
+    k = key(ev or "")
+    if not k:
+        return False
+    for o in g["occ"]:
+        for p in o["parts"]:
+            for x in (p["old"], p["new"], redact(p["old"]), redact(p["new"])):
+                if k in key(x):
+                    return True
+    return False
+
+
+def progress(state):
+    """AI 做到哪了：每一类各要做多少、已做多少（check 和 for_ai.json 里都显示）。"""
+    E = state.get("edits", {})
+    J, ok_f, shot = E.get("judge", {}), set(E.get("filter_ok", [])) | set(E.get("restore", {})), E.get("shot_ok", {})
+    need_j = [g for g in state["diffs"] if _needs_judge(g, E)]
+    need_f = [g for g in state["diffs"] if g["filtered"] and g["kind"] in REVIEW_KINDS]
+    inc, _ = final_list(state)
+    need_s = [m for g in inc for m in [g] + g.get("merged", [])[:SHOTS_PER_DIFF - 1]]
+    return dict(judge=f"{sum(g['id'] in J for g in need_j)}/{len(need_j)}",
+                filter_ok=f"{sum(g['id'] in ok_f for g in need_f)}/{len(need_f)}",
+                shot_ok=f"{sum(m['id'] in shot for m in need_s)}/{len(need_s)}",
+                title_desc=f"{sum(bool(E.get('title', {}).get(g['id'])) and bool(E.get('desc', {}).get(g['id'])) for g in inc)}/{len(inc)}",
+                group=f"{sum(bool(E.get('group', {}).get(g['id'])) for g in inc)}/{len(inc)}")

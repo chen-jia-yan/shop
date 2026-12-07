@@ -141,7 +141,9 @@ def compare(do, dn):
     nmerge = _merge_near(hunks, do, dn)
     ck = _reconstruct(ka, kb, ja, jb, hunks)
     ck.update(relocated_parts=nrel, header_parts=nhdr, merged_near=nmerge)
-    return dict(hunks=hunks, margin=_margins(do, dn, pm), scans=_scans(do, dn), page_map=pm, check=ck)
+    blocks = _page_blocks(do, dn, hunks)
+    ck["page_blocks"] = len(blocks)
+    return dict(hunks=hunks, margin=_margins(do, dn, pm), scans=_scans(do, dn), page_map=pm, check=ck, blocks=blocks)
 
 
 HDR_WIN = 2      # 表头 / 标题重复：同一份文档里前后 2 页内同样的整行再出现过
@@ -559,3 +561,81 @@ def _reconstruct(ka, kb, ja, jb, hunks):
         cov[h["kind"]] += h["a"][1] - h["a"][0]
     eq = len(ka) - sum(h["a"][1] - h["a"][0] for h in hunks)
     return dict(ok=bad == 0, bad=bad, words_old=len(ka), words_new=len(kb), words_equal=eq, words_by_kind=dict(cov))
+
+
+PAGE_MAP_MIN = 0.3     # 一页里至少 30% 的词和对面某一页相同，才算“对面有这一页”
+
+
+def _page_blocks(do, dn, hunks):
+    """整页新增 / 删除（例如新版多了几页 Endorsement）。
+    新版某几页在旧版里完全找不到对应页，而且前后两页在旧版里是紧挨着的（中间没有旧版独有的页）→ 整页新增；反过来 → 整页删除。
+    返回 [{sub, old_pages, new_pages, pairs, sig}]，页码从 0 开始。pairs 是要截图对比的 (旧版页, 新版页)：
+    新增：(旧版插入处那一页, 新增的第一页)、(旧版那一页, 新版重新一致的那一页)；删除反过来。"""
+    votes = defaultdict(Counter)
+    pa = pb = 0
+    for h in sorted(hunks, key=lambda h: (h["a"], h["b"])) + [dict(a=(len(do["W"]),) * 2, b=(len(dn["W"]),) * 2)]:
+        for k in range(max(0, min(h["a"][0] - pa, h["b"][0] - pb))):
+            votes[do["W"][pa + k][0]][dn["W"][pb + k][0]] += 1
+        pa, pb = max(pa, h["a"][1]), max(pb, h["b"][1])
+    nwo = Counter(w[0] for w in do["W"])
+    nwn = Counter(w[0] for w in dn["W"])
+    n2o, o2n = {}, {}
+    for p, c in votes.items():
+        for q, v in c.items():
+            if v >= PAGE_MAP_MIN * nwn[q] and v > n2o.get(q, (None, 0))[1]:
+                n2o[q] = (p, v)
+            if v >= PAGE_MAP_MIN * nwo[p] and v > o2n.get(p, (None, 0))[1]:
+                o2n[p] = (q, v)
+    n2o = {q: x[0] for q, x in n2o.items()}
+    o2n = {p: x[0] for p, x in o2n.items()}
+    pool = defaultdict(list)                     # 扫描页：图片相同就是同一页
+    for p, P in enumerate(do["P"]):
+        if P["kind"] == "scan" and p not in o2n:
+            pool[P["img"]].append(p)
+    for q, P in enumerate(dn["P"]):
+        if P["kind"] == "scan" and q not in n2o and pool.get(P["img"]):
+            p = pool[P["img"]].pop(0)
+            n2o[q], o2n[p] = p, q
+    co = [p for p, P in enumerate(do["P"]) if P["kind"] == "scan" or nwo[p]]
+    cn = [q for q, P in enumerate(dn["P"]) if P["kind"] == "scan" or nwn[q]]
+
+    def runs(content, mapped):
+        out, cur = [], []
+        for x in content:
+            if x in mapped:
+                if cur:
+                    out.append(cur); cur = []
+            elif cur and x != cur[-1] + 1 and any(y in mapped for y in range(cur[-1] + 1, x)):
+                out.append(cur); cur = [x]
+            else:
+                cur.append(x)
+        return out + ([cur] if cur else [])
+
+    def sig(doc, x):
+        P = doc["P"][x]
+        if P["kind"] == "scan":
+            return "img:" + (P["img"] or "")
+        return "".join(w[6] for w in doc["W"] if w[0] == x)[:200]
+
+    blocks = []
+    for side in ("add", "del"):
+        own, other = (dn, do) if side == "add" else (do, dn)
+        content, mapped, back = (cn, n2o, o2n) if side == "add" else (co, o2n, n2o)
+        other_content = co if side == "add" else cn
+        for R in runs(content, mapped):
+            prev = max((x for x in content if x < R[0] and x in mapped), default=None)
+            nxt = min((x for x in content if x > R[-1] and x in mapped), default=None)
+            pp = mapped[prev] if prev is not None else None
+            pn = mapped[nxt] if nxt is not None else None
+            if pp is None and pn is None:
+                continue
+            lo = -1 if pp is None else pp
+            hi = (max(other_content) + 1 if other_content else 0) if pn is None else pn
+            if lo >= hi or any(y not in back for y in other_content if lo < y < hi):
+                continue                         # 对面在这个位置也有自己独有的页：是整页改写，不是新增 / 删除，交给正文对比
+            anchor = pn if pn is not None else pp
+            ends = [R[0]] + ([nxt] if nxt is not None else [])
+            pairs = [(anchor, e) if side == "add" else (e, anchor) for e in ends]
+            blocks.append(dict(sub=side, old_pages=[] if side == "add" else R, new_pages=R if side == "add" else [],
+                               anchor=anchor, pairs=pairs, sig=sig(own, R[0])))
+    return blocks

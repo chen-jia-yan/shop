@@ -93,20 +93,30 @@ def _stack(pixes, png):
     out.save(str(png))
 
 
+FULL_ZOOM = 1.6       # 整页截图（Word 用）：A4 一页约 950×1350 像素，放进 Word 后字清楚
+
+
+def _fullname(png, k=""):
+    return png.with_name(png.stem + "_full" + k + ".png")
+
+
 def _side(doc, occ, side, png):
     other = occ["pages_new" if side == 0 else "pages_old"]
     boxes, ins = _runs(doc, occ["rng"], side, target=(other[0] - 1) if other else None)
     pages = sorted(set(boxes) | set(ins))
     if not pages:
         return dict(png=None, page=None, note="这一边没有对应的文字")
-    pixes = []
-    for p in pages[:2]:                  # 跨页时截前两页，上下拼成一张
+    pixes, fulls = [], []
+    for k, p in enumerate(pages[:2]):    # 跨页时截前两页：局部图上下拼成一张；整页图各一张
         bx = boxes.get(p, [])
         if len(bx) > MANY:
             bx = [[min(r[0] for r in bx), min(r[1] for r in bx), max(r[2] for r in bx), max(r[3] for r in bx)]]
         pts = [[x - 4, y0, x + 4, y1] for x, y0, y1 in ins.get(p, [])]
         pg = doc["pdf"][p]
         pixes.append(_pix(pg, _clip(pg, bx + pts), bx, ins.get(p, [])))
+        f = _fullname(png, "" if k == 0 else "2")
+        _pix(pg, pg.rect, bx, ins.get(p, []), zoom=FULL_ZOOM).save(str(f))
+        fulls.append(dict(png=f.name, page=p + 1))
     if len(pixes) == 1:
         pixes[0].save(str(png))
     else:
@@ -115,9 +125,9 @@ def _side(doc, occ, side, png):
     if ins.get(pages[0]) and not boxes.get(pages[0]):
         note = "虚线处是插入位置（这一边没有这段文字）"
     if len(pages) > 1:
-        note = (note + "；" if note else "") + "跨页：上半是第 " + str(pages[0] + 1) + " 页，下半是第 " + str(pages[1] + 1) + " 页" \
+        note = (note + "；" if note else "") + "跨页：第 " + str(pages[0] + 1) + " 页接第 " + str(pages[1] + 1) + " 页" \
                + ("（后面还有第 " + "、".join(str(x + 1) for x in pages[2:4]) + " 页）" if len(pages) > 2 else "")
-    return dict(png=png.name, page=pages[0] + 1, note=note)
+    return dict(png=png.name, page=pages[0] + 1, note=note, full=fulls)
 
 
 def _margin_side(doc, p, r, other_r, png, missing):
@@ -127,18 +137,48 @@ def _margin_side(doc, p, r, other_r, png, missing):
     rr = r or other_r
     clip = _clip(pg, [rr])
     _render(pg, clip, [r] if r else [], [], png)
-    return dict(png=png.name, page=p + 1, note="" if r else missing)
+    f = _fullname(png)
+    _pix(pg, pg.rect, [r] if r else [], [], zoom=FULL_ZOOM).save(str(f))
+    return dict(png=png.name, page=p + 1, note="" if r else missing, full=[dict(png=f.name, page=p + 1)])
 
 
 def _scan_side(doc, p, box, png, missing):
     if p is None:
         return dict(png=None, page=None, note=missing)
     pg = doc["pdf"][p]
+    f = _fullname(png)
+    _pix(pg, pg.rect, [box] if box else [], [], zoom=FULL_ZOOM).save(str(f))
+    full = [dict(png=f.name, page=p + 1)]
     if box:
         _render(pg, _clip(pg, [box]), [box], [], png)
-        return dict(png=png.name, page=p + 1, note="扫描页，框出的是像素不同的区域，需要人工看")
+        return dict(png=png.name, page=p + 1, note="扫描页，框出的是像素不同的区域，需要人工看", full=full)
     _render(pg, pg.rect, [], [], png, zoom=1.2)
-    return dict(png=png.name, page=p + 1, note="扫描页整页")
+    return dict(png=png.name, page=p + 1, note="扫描页整页", full=full)
+
+
+def _full(doc, p, png, note):
+    """整页截图（整页新增 / 删除、人工添加的截图用）。"""
+    if p is None or p >= len(doc["pdf"]):
+        return dict(png=None, page=None, note=note)
+    pg = doc["pdf"][p]
+    _pix(pg, pg.rect, [], [], zoom=FULL_ZOOM).save(str(png))
+    return dict(png=png.name, page=p + 1, note=note, full=[dict(png=png.name, page=p + 1)])
+
+
+def _blocks_shots(g, o, do, dn, shot_dir):
+    add = g["kind"] == "pages_add"
+    out = []
+    for k, (p, q) in enumerate(o["pairs"][:2]):
+        if add:
+            no = "旧版第 %d 页（新增的页插在这一页前面）" % (p + 1) if k == 0 else "旧版第 %d 页" % (p + 1)
+            nn = "新版：新增从这一页开始" if k == 0 else "新版：从这一页起和旧版重新一致"
+        else:
+            no = "旧版：删除从这一页开始" if k == 0 else "旧版：从这一页起和新版重新一致"
+            nn = "新版第 %d 页（删掉的页原来在这一页前面）" % (q + 1) if k == 0 else "新版第 %d 页" % (q + 1)
+        suf = "" if k == 0 else "2"
+        out.append(dict(old=_full(do, p, shot_dir / (g["id"] + "_old" + suf + ".png"), no),
+                        new=_full(dn, q, shot_dir / (g["id"] + "_new" + suf + ".png"), nn)))
+    return out
 
 
 def shoot(diffs, docs, shot_dir):
@@ -153,6 +193,11 @@ def shoot(diffs, docs, shot_dir):
             if g["kind"] == "margin":
                 so = _margin_side(do, o["p"], o["ro"], o["rn"], po, "旧版这一页没有这一行")
                 sn = _margin_side(dn, o["q"], o["rn"], o["ro"], pn, "新版这一页没有这一行")
+            elif g["kind"] in ("pages_add", "pages_del"):
+                sh = _blocks_shots(g, o, do, dn, shot_dir)
+                so, sn = sh[0]["old"], sh[0]["new"]
+                if len(sh) > 1:
+                    o["shot2"] = sh[1]
             elif g["kind"] == "scan":
                 so = _scan_side(do, o["p"], o["box"], po, "旧版没有这一页")
                 sn = _scan_side(dn, o["q"], o["box"], pn, "新版没有这一页")
@@ -164,3 +209,22 @@ def shoot(diffs, docs, shot_dir):
         n = (so["png"] is not None) + (sn["png"] is not None)
         st["ok" if n == 2 else "one_side" if n == 1 else "none"] += 1
     return st
+
+
+def attach(po, pn, page_old, page_new, shot_dir, stem):
+    """审核页里人工添加的一组整页截图（例如扫描页上的版本号说明）。page_* 从 1 开始，可以只给一边。"""
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    out = {}
+    for side, path, page in (("old", po, page_old), ("new", pn, page_new)):
+        if not page:
+            out[side] = dict(png=None, page=None, note="这一边没有添加")
+            continue
+        d = fitz.open(str(path))
+        try:
+            if not 1 <= page <= len(d):
+                out[side] = dict(png=None, page=None, note=f"没有第 {page} 页（共 {len(d)} 页）")
+                continue
+            out[side] = _full(dict(pdf=d), page - 1, shot_dir / f"{stem}_{side}.png", "人工添加的整页截图")
+        finally:
+            d.close()
+    return out
