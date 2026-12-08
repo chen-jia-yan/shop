@@ -1318,7 +1318,8 @@ class Store:
         js = lambda s: s.replace("</", "<\\/")
         page = (ROOT / "assets" / "index.html").read_text(encoding="utf-8")
         page = page.replace('<link rel="stylesheet" href="app.css">', "<style>\n" + (ROOT / "assets" / "app.css").read_text(encoding="utf-8") + "\n</style>")
-        page = page.replace("<title>测试分析助手</title>", "<title>测试分析报告 · " + html_escape(r["name"]) + "</title>")
+        page = page.replace("<title>测试分析助手</title>", "<title>测试分析报告 · " + html_escape(r["name"]) + "</title>\n<meta name=\"generator\" content=\"" + html_escape("测试分析助手 " + E.SKILL_VERSION + " · " + str(ROOT.resolve())) + "\">")
+        page = page.replace('<span class="ver" title="版本">v?</span>', '<span class="ver" title="' + html_escape("版本 " + E.SKILL_VERSION + " · 生成于 " + now()) + '">v' + html_escape(E.SKILL_VERSION) + "</span>")
         page = page.replace('<script src="core.js"></script>', "<script>window.TA_SNAPSHOT = " + js(json.dumps(snap, ensure_ascii=False)) + ";</script>\n" + '<script src="core.js"></script>')
         for name in re.findall(r'<script src="([\w.]+\.js)"></script>', page):
             page = page.replace('<script src="' + name + '"></script>', "<script>\n" + js((ROOT / "assets" / name).read_text(encoding="utf-8")) + "\n</script>")

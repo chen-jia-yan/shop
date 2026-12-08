@@ -28,6 +28,18 @@ RULES_FILE = ROOT / "config" / "rules.json"
 DEFAULT_RULES_FILE = ROOT / "config" / "rules.default.json"
 CAT_FILE = ROOT / "config" / "categories.json"
 
+
+def _skill_version() -> str:
+    """版本号只有一个来源：SKILL.md 的 metadata.version（页面、报告、服务都用它）。"""
+    try:
+        m = re.search(r'^\s*version:\s*"?([\w.\-]+)"?', (ROOT / "SKILL.md").read_text(encoding="utf-8"), re.M)
+        return m.group(1) if m else "?"
+    except OSError:
+        return "?"
+
+
+SKILL_VERSION = _skill_version()
+
 # ======================= 分类（config/categories.json） =======================
 # 内置判断用到的 9 个 code 不要改（名称、颜色、说明随便改）；新增分类直接在文件里加
 ENV, DEP, POP, SCR, DATA, VC, DEF, NAI, TBD = ("Environment", "Deployment", "Popup_Interference", "Automation_script", "Data-Issue",

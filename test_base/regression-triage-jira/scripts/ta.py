@@ -818,6 +818,9 @@ def main():
           "report": cmd_report, "probe": cmd_probe, "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "basis": cmd_basis, "tap": cmd_tap, "check": cmd_check}.get(a.cmd or "open")
     if not a.cmd:
         a.port, a.no_browser, a.keep, a.bg = 8765, False, False, False
+    if (a.cmd or "open") in ("open", "analyze", "triage", "report", "record", "check"):
+        # 先说清楚跑的是哪一份 skill：电脑上有旧副本时，页面和报告会是旧样式
+        print("测试分析助手 v" + E.SKILL_VERSION + " · " + str(E.ROOT.resolve()))
     try:
         return fn(a) or 0
     except T.UserError as e:

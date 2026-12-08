@@ -19,7 +19,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ta_store as T
 
 ASSETS = T.ROOT / "assets"
-VERSION = "3.0.0"   # 和 SKILL.md 的 version 一致；ta.py open 发现开着的是别的版本 / 别的目录的助手会先把它关掉
+VERSION = T.E.SKILL_VERSION   # 来自 SKILL.md；ta.py open 发现开着的是别的版本 / 别的目录的助手会先把它关掉
+
+
+def ver_badge() -> str:
+    """左上角的版本标签：鼠标放上去显示是哪个目录里的助手（排查“页面是旧样式”）。"""
+    from html import escape
+    return '<span class="ver" title="' + escape("版本 " + VERSION + " · " + str(T.ROOT.resolve())) + '">v' + escape(VERSION) + "</span>"
 MAX_BODY = 400 * 1024 * 1024  # 报告网页另存的 mhtml 可能很大
 
 
@@ -145,7 +151,10 @@ def make_handler(st: T.Store, port: int):
                     ct = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
                     if ct.startswith("text/") or f.suffix == ".js":
                         ct = ("text/javascript" if f.suffix == ".js" else ct) + "; charset=utf-8"
-                    return self._send(200, f.read_bytes(), ct)
+                    body = f.read_bytes()
+                    if f.name == "index.html":
+                        body = body.replace(b'<span class="ver" title="版本">v?</span>', ver_badge().encode("utf-8"))
+                    return self._send(200, body, ct)
                 self._json(404, {"error": "没有这个页面"})
             except T.UserError as e:
                 self._json(400, {"error": str(e)})
