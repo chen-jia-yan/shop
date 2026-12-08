@@ -55,7 +55,7 @@ skill 自带一个本机页面（`assets/`），只负责显示和操作；**分
 
 规则只认关键字、看不到图片。AI 负责补两块：**看截图**、**读懂报错的意思**。
 
-1. **一条命令完成导入和分析**：`python scripts/ta.py triage <报告链接或文件> --name 批次名 --env U401 --system LAS`（系统不写会自动识别）；从 TAP 直接取用 `python scripts/ta.py triage --tap <logId>[,<logId>…] --name 批次名`（接口地址写在本机文件 `config/tap.json`，页面上不显示）。会导入、识别截图文字、分析、生成报告、后台打开页面，并打印结论和“还要看截图”的清单（同一组只列一张代表截图）。用户已在页面导入的，用 `ta.py list` 找批次，跳到第 2 步。
+1. **一条命令完成导入和分析**：`python scripts/ta.py triage <报告链接或文件> --name 批次名 --env U401 --system LAS`（系统不写会自动识别）；从 TAP 直接取用 `python scripts/ta.py triage --tap <logId>[,<logId>…] --name 批次名`（接口地址写在本机文件 `config/tap.json`，页面上不显示；接不通时先跑 `python scripts/ta.py tap <logId>` 看哪一步有问题）。会导入、识别截图文字、分析、生成报告、后台打开页面，并打印结论和“还要看截图”的清单（同一组只列一张代表截图）。用户已在页面导入的，用 `ta.py list` 找批次，跳到第 2 步。
    - 输出里有“有 N 条新增依据还没转成规则”时：先运行 `python scripts/ta.py basis`，逐条把同事写的描述转成提示词库词条（`lexicon`）或自定义规则（`custom`），转不了的写 `reject` 并说明原因，存成 json 后 `python scripts/ta.py basis apply 文件`。只用描述里写明的原文，不要猜。
 2. **看截图**：`python scripts/ta.py shots <批次>` 给出要看的用例、截图完整路径、`checklist`（看图时逐项抄下来的内容）、`categories`（每类的判别标准）。先打开第一张截图确认自己能看图；看不到图片（模型不支持或只拿到文件名）→ 告诉用户“当前模型不能看图”，只依据报错、`ocr_text`、`auto_look` 判断。
    对每条代表截图按 `checklist` 看：**弹窗标题和正文逐字抄**（不翻译、不概括、看不清不写），窗口标题，红字提示，按钮是否灰色，停在哪个窗口。
@@ -108,7 +108,7 @@ skill 自带一个本机页面（`assets/`），只负责显示和操作；**分
 SKILL.md / README.md
 assets/                  页面（core 框架、home 工作台和导入、triage 分诊和证据、rerun 重跑和分派、jira、config）
 scripts/
-  ta.py                  命令行：open / triage / analyze / list / show / shots / record / report / export / ocr / basis / check
+  ta.py                  命令行：open / triage / analyze / list / show / shots / record / report / export / ocr / basis / tap / check
   ta_engine.py           判断逻辑（唯一一份）：分类、判定等级、日志 + 截图合并、提示词库、归组、跨批次、洞察
   ta_import.py           读取报告：链接、cURL、html/mhtml（含截图）、json、allure、junit、csv
   ta_ocr.py / ta_shot.py 截图文字识别、自动看图（弹窗、白屏 / 黑屏、和正常截图对比、同类截图分组）

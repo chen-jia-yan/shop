@@ -1,5 +1,5 @@
 {
-  "_说明": "TAP 接口配置。复制成同目录的 tap.json 再填写；tap.json 只放在本机，不要发给别人、不要提交到代码库。页面上不显示这里的内容，分析报告里也不带。登录凭证（Token）不要写在这里，放本机环境变量 TA_TAP_TOKEN。",
-  "url": "https://tap.公司域名",
+  "_说明": "TAP 接口配置。复制成同目录的 tap.json 再填写；tap.json 只放在本机，不要发给别人。页面上不显示这里的内容，分析报告里也不带。url 填 TAP 网址即可（浏览器地址栏里 http://xxx 到第一个 / 之前那段；直接粘贴报告分享链接也行，会自动只取域名）。如果 F12 里看到的接口地址不是“域名 + /api/task/automation/test/result/list”，就把那个完整地址填进来。Token 不要写在这里，放本机环境变量 TA_TAP_TOKEN。改完运行 python scripts/ta.py tap <logId> 检查。",
+  "url": "http://tap-ctc.fwdasia.intranet",
   "tokenHeader": "Authorization"
 }

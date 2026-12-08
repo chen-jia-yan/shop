@@ -347,6 +347,90 @@ def _tap_try(I, url, apis, limit=30):
               ("  ← 像用例列表" if I.case_like(rows) else ""))
 
 
+def cmd_tap(a):
+    """检查 TAP 接口能不能用：地址 → 网络 → 登录 → 返回格式 → 用例和字段。只打印结构和条数，不打印 Token 和用例内容，结果可以发给维护人看。"""
+    import ta_import as I
+    st = T.Store(auto_ocr=False, lazy=True)
+    cfg = st.tap_cfg
+    ok = lambda s: print("  ✓ " + s)
+    bad = lambda s, tip="": print("  ✗ " + s + ("\n    → " + tip if tip else ""))
+    print("1. 接口地址")
+    if not cfg["url"]:
+        bad("没有配置", "把 config/tap.example.json 复制成 config/tap.json，url 填 TAP 网址，例如 http://tap-ctc.fwdasia.intranet")
+        return 1
+    try:
+        url = I.tap_url(cfg["url"])
+    except ValueError as e:
+        bad(str(e))
+        return 1
+    ok("会请求 POST " + url)
+    print("2. 登录凭证")
+    tok = os.environ.get("TA_TAP_TOKEN", "").strip()
+    ck = os.environ.get("TA_REPORT_COOKIE", "").strip()
+    if tok:
+        ok("TA_TAP_TOKEN 已设置（" + str(len(tok)) + " 个字符，放进 " + cfg["tokenHeader"] + " 请求头）")
+    if ck:
+        ok("TA_REPORT_COOKIE 已设置（" + str(len(ck)) + " 个字符）")
+    if not tok and not ck:
+        print("  - 没有设置凭证，先按不登录试（接口要登录的话第 3 步会提示）")
+    ids = [x for x in re.split(r"[\s,，;；]+", a.log_ids or "") if x]
+    if not ids:
+        print("3. 没有给 logId，只检查到这里。用法：python scripts/ta.py tap <logId>")
+        return 0
+    print("3. 连接并取数据（logIdList = " + json.dumps([int(x) if re.fullmatch(r"\d{1,15}", x) else x for x in ids]) + "）")
+    hd = {"Content-Type": "application/json", "Accept": "application/json"}
+    if tok:
+        hd[cfg["tokenHeader"] or "Authorization"] = tok
+    body = json.dumps({"logIdList": [int(x) if re.fullmatch(r"\d{1,15}", x) else x for x in ids]})
+    try:
+        data, ctype, final = I.fetch(url, method="POST", headers=hd, body=body, timeout=20)
+    except ValueError as e:
+        m = str(e)
+        if "需要登录" in m:
+            bad("接口要登录（HTTP 401/403）", "从浏览器复制凭证设置成 TA_TAP_TOKEN 或 TA_REPORT_COOKIE，见 README“TAP 接口”一节")
+        elif "HTTP 404" in m:
+            bad("接口地址不对（HTTP 404）", "在浏览器 F12 → Network 里找到 result/list 这个请求，把它的 Request URL 原样填进 tap.json 的 url")
+        elif "HTTP 405" in m:
+            bad("这个地址不接受 POST（HTTP 405）", "地址多半少了 /api 之类的前缀，按 F12 里看到的 Request URL 填完整地址")
+        elif "打不开链接" in m:
+            bad("连不上服务器：" + m.split("：")[0], "确认在公司网络 / VPN 里，浏览器能打开 TAP")
+        else:
+            bad(m)
+        return 1
+    ok("已连接，返回 " + str(len(data)) + " 字节（" + (ctype.split(";")[0] or "未知类型") + "）")
+    text = I.decode_text(data)
+    try:
+        obj = I.unwrap_json(json.loads(text.lstrip("﻿")))
+    except ValueError:
+        bad("返回的不是 JSON" + ("，像是登录页" if "<html" in text[:500].lower() else ""), "多半要登录：设置 TA_TAP_TOKEN 或 TA_REPORT_COOKIE")
+        return 1
+    print("4. 返回内容")
+    if isinstance(obj, dict):
+        print("  code=" + str(obj.get("code")) + "  message=" + str(obj.get("message"))[:80] + ("  tid=" + str(obj.get("tid")) if obj.get("tid") else ""))
+        if "code" in obj and str(obj.get("code")).strip().lower() not in I.TAP_OK:
+            bad("接口返回失败", "看 message；常见原因是 logId 不对（要用执行记录的编号）或凭证过期")
+            return 1
+    rows = obj.get("data") if isinstance(obj, dict) and "data" in obj else obj
+    arr = next((x["arr"] for x in I.find_arrays(rows)), [])
+    if not arr:
+        bad("没有返回用例", "确认 logId 是这次执行记录的编号（可以在 F12 里看浏览器发的 logIdList 是什么）")
+        return 1
+    cols = I.columns_of([I.flatten(x) for x in arr[:50] if isinstance(x, dict)])
+    ok("取到 " + str(len(arr)) + " 条用例")
+    print("  字段：" + "、".join(cols[:30]))
+    m = I.guess_mapping(cols)
+    names = {f["key"]: f["name"] for f in I.FIELDS}
+    for k in ("id", "name", "result", "error", "stack", "start", "module", "screenshot"):
+        if k in names:
+            print("  " + ("✓" if m.get(k) else "✗") + " " + names[k] + "：" + (m.get(k) or "没认出"))
+    if not m.get("result"):
+        bad("没有“执行结果”（通过 / 失败）", "助手分不出哪些用例失败；如果接口有这个字段，导入时在字段对应里选上，否则要请 TAP 补上")
+    if not m.get("error") and not m.get("stack"):
+        bad("没有“报错 / 日志”", "分析只能靠截图，结论会比较弱；建议请 TAP 补上失败原因和日志")
+    print("5. 结论：" + ("接口可以用，导入页填 logId 点“从 TAP 读取”，或运行 python scripts/ta.py triage --tap " + ",".join(ids) + " --name 批次名" if m.get("result") else "能连上，但字段不够，见上面 ✗"))
+    return 0
+
+
 def cmd_probe(a):
     """看报告链接 / 文件 / cURL 里有什么，用来排查“读不到用例”。只输出结构和统计（字段名、条数、接口路径），不输出用例内容，可以发给维护人看。"""
     import ta_import as I
@@ -723,13 +807,15 @@ def main():
     p.add_argument("file")
     p = sp.add_parser("ocr")
     p.add_argument("--import", dest="import_file")
+    p = sp.add_parser("tap", help="检查 TAP 接口能不能用（地址、网络、登录、返回字段）")
+    p.add_argument("log_ids", nargs="?", help="执行记录的 logId，多个用逗号隔开")
     p = sp.add_parser("basis", help="新增依据：列出待转换的描述，或写回转换结果")
     p.add_argument("action", nargs="?", choices=["list", "apply"], default="list")
     p.add_argument("file", nargs="?")
     sp.add_parser("check")
     a = ap.parse_args()
     fn = {"open": cmd_open, "shortcut": cmd_shortcut, "analyze": cmd_analyze, "triage": cmd_triage, "list": cmd_list, "show": cmd_show, "export": cmd_export,
-          "report": cmd_report, "probe": cmd_probe, "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "basis": cmd_basis, "check": cmd_check}.get(a.cmd or "open")
+          "report": cmd_report, "probe": cmd_probe, "shots": cmd_shots, "record": cmd_record, "ocr": cmd_ocr, "basis": cmd_basis, "tap": cmd_tap, "check": cmd_check}.get(a.cmd or "open")
     if not a.cmd:
         a.port, a.no_browser, a.keep, a.bg = 8765, False, False, False
     try:

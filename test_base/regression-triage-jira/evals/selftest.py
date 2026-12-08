@@ -401,6 +401,9 @@ def t_follow(tmp: Path):
         check("接口导入：截图带着同样的凭证取到", rows and rows[0].get("截图", "").startswith("img#") and p["images"][rows[0]["截图"]][1] == PNG, rows[:1])
         m = I.guess_mapping(I.columns_of(rows))
         check("接口导入：字段对应", m.get("id") == "caseId" and m.get("result") == "status" and m.get("name") == "caseName", m)
+        check("TAP 地址：填分享链接也行", I.tap_url("http://tap-ctc.fwdasia.intranet/task/share/automation-task-report?reportId=36") == "http://tap-ctc.fwdasia.intranet/api/task/automation/test/result/list"
+              and I.tap_url("http://tap-ctc.fwdasia.intranet") == "http://tap-ctc.fwdasia.intranet/api/task/automation/test/result/list"
+              and I.tap_url("http://h/gw/api/task/automation/test/result/list") == "http://h/gw/api/task/automation/test/result/list")
         # TAP 接口：按 logId 取，data 是字符串里的 JSON
         p = I.parse_many([], [], {"url": base.rstrip("/"), "logIds": "101"})
         rows = p["tables"][0]["rows"] if p["tables"] else []

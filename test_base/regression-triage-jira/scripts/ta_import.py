@@ -1172,7 +1172,11 @@ def tap_url(base: str) -> str:
         raise ValueError("还没有配置 TAP 接口地址：把 config/tap.example.json 复制成 config/tap.json，填上 url（或设置环境变量 TA_TAP_URL）")
     if not re.match(r"https?://", b, re.I):
         raise ValueError("TAP 接口地址要以 http:// 或 https:// 开头：" + b)
-    return b if b.endswith(TAP_PATH) or "/api/" in urllib.parse.urlparse(b).path else b + TAP_PATH
+    u = urllib.parse.urlparse(b)
+    if "/api/" in u.path + "/":
+        return b                                   # 填的是接口完整地址，原样用
+    # 填的是 TAP 网址（哪怕是报告分享链接 …/task/share/automation-task-report?reportId=…）：只取协议和域名，接上接口路径
+    return u.scheme + "://" + u.netloc + TAP_PATH
 
 
 def tap_items(base: str, log_ids, token_header: str = "Authorization"):
