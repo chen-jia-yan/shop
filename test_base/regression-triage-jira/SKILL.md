@@ -4,7 +4,7 @@ description: 分析自动化回归测试（TAP 平台上的 NBS / LAS / Smart / 
 compatibility: Windows + Python 3.10+（只用 Python 自带的库，不用 pip 安装）。截图文字识别用 Windows 自带 OCR。提交 Jira 需要本机环境变量 JIRA_BASE_URL、JIRA_API_TOKEN（Cloud 还要 JIRA_EMAIL）。
 metadata:
   owner: IT QA team (Guangzhou)
-  version: "3.4.0"
+  version: "3.4.1"
   jira-project: ROTQA
 ---
 
@@ -28,7 +28,7 @@ skill 自带一个本机页面（`assets/`），只负责显示和操作；**分
 - `ta.py triage`、`ta.py analyze`（含导入重跑结果）、`ta.py record` 都会自动生成 / 更新报告，并打印“分析报告：<路径>”。
 - 用户已经在页面里导入和分析的，最后运行 `python scripts/ta.py report <批次>` 生成报告。
 - 结束前检查命令输出里有“分析报告：”这一行；没有就运行 `ta.py report`。**没有报告不算完成。** 不要另外手写 HTML、Markdown 报告或别的页面代替它。
-- **只用本 SKILL.md 所在目录里的脚本**：命令写成 `python <本 SKILL.md 所在目录>/scripts/ta.py …`，不要用电脑上别处的旧副本，也不要沿用以前对话里的路径。每条命令第一行会打印 `测试分析助手 v<版本> · <目录>`，**版本必须和本文件开头的 version 一致、目录必须是本 skill 的目录**，不一致就停下来告诉用户“电脑上有旧版 skill 在运行”。
+- **只用本 SKILL.md 所在目录里的脚本**：命令写成 `python <本 SKILL.md 所在目录>/scripts/ta.py …`，不要用电脑上别处的旧副本，也不要沿用以前对话里的路径。每条命令第一行会打印 `测试分析助手 v<版本> · <目录>`，**版本必须和本文件开头的 version 一致、目录必须是本 skill 的目录**，不一致就停下来告诉用户“电脑上有旧版 skill 在运行”。第二行如果是 `✗ 页面文件和 SKILL.md 版本不一致`，说明 `assets/` 没有覆盖成功（这时不会生成报告），把这段提示原样告诉用户，让用户重新复制 `assets/` 文件夹，不要自己改页面文件或另做页面。
 - **只发本次命令打印的报告路径**：不要打开 `workspace/reports/` 里以前生成的报告，也不要自己写 HTML 页面。打开的页面左上角会显示 v<版本>，和本文件一致才对。
 - 报告默认显示这一批，同时带着这一批之前 90 天内的批次（只有列表数据，不含截图和日志），工作台的周期统计、趋势、各系统对比才完整。报告只能查看；要确认、改分类、重跑、提 Jira，在助手里操作（报告右上角“在助手中打开”）。
 

@@ -821,6 +821,12 @@ def main():
     if (a.cmd or "open") in ("open", "analyze", "triage", "report", "record", "check"):
         # 先说清楚跑的是哪一份 skill：电脑上有旧副本时，页面和报告会是旧样式
         print("测试分析助手 v" + E.SKILL_VERSION + " · " + str(E.ROOT.resolve()))
+        bad = E.asset_problems()
+        if bad:
+            print("✗ " + E.asset_hint(bad))
+            if a.cmd == "check":
+                print("有问题，请先处理再使用")
+                return 1
     try:
         return fn(a) or 0
     except T.UserError as e:

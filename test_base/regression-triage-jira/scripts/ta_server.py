@@ -154,6 +154,13 @@ def make_handler(st: T.Store, port: int):
                     body = f.read_bytes()
                     if f.name == "index.html":
                         body = body.replace(b'<span class="ver" title="版本">v?</span>', ver_badge().encode("utf-8"))
+                        bad = T.E.asset_problems()
+                        if bad:  # assets/ 没覆盖成功：页面顶上直接说清楚，不让人对着旧样式找原因
+                            from html import escape
+                            warn = ('<div style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#b91c1c;color:#fff;padding:10px 16px;font:14px/1.6 sans-serif;white-space:pre-wrap">'
+                                    + escape(T.E.asset_hint(bad)) + "</div>")
+                            body = body.replace(b"</body>", warn.encode("utf-8") + b"</body>")
+                    # 页面文件不让浏览器缓存：升级后刷新就是新样式
                     return self._send(200, body, ct)
                 self._json(404, {"error": "没有这个页面"})
             except T.UserError as e:

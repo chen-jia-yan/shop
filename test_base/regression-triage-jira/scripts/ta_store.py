@@ -1274,6 +1274,9 @@ class Store:
         r = self.run_of(rid)
         if not r:
             raise UserError("没有批次 " + str(rid))
+        bad = E.asset_problems()
+        if bad:  # 不生成旧样式的报告：宁可报错让人去覆盖 assets/
+            raise UserError("没有生成报告。" + E.asset_hint(bad))
         st = json.loads(json.dumps(self.state(), ensure_ascii=False))
         # 工作台顶部是周期统计、下面有趋势和各系统对比：带上这一批之前 90 天内的批次（最多 30 个，列表数据，不含截图和日志）
         t0 = _ts(r.get("at"))

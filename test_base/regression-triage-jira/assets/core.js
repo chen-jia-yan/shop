@@ -1,3 +1,4 @@
+/* ta-assets 3.4.1 */
 /* 框架：和本机服务通信、菜单、通用组件。页面不做任何分析，数据和结论都来自 /api/state。 */
 window.APP = (function () {
   const S = { runs: [], cases: [], drafts: [], rules: {}, custom: [], lexicon: [], teamLexicon: [], changelog: [], corrections: [], basis: [], insights: {}, jira: {}, jiraLog: [], settings: {}, ocr: {}, view: {}, byUid: {} };

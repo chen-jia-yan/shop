@@ -1,3 +1,4 @@
+/* ta-assets 3.4.1 */
 /* 页面：失败分诊（按分类 → 同一原因归组）与证据抽屉。重跑、分派在 rerun.js。 */
 (function () {
   const A = APP, S = A.S, M = A.M, esc = A.esc, $ = A.$, $$ = A.$$;

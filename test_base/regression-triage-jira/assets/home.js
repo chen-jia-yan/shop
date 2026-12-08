@@ -1,3 +1,4 @@
+/* ta-assets 3.4.1 */
 /* 页面：工作台（本批次的结论、统计、对比和趋势）、数据导入 */
 (function () {
   const A = APP, S = A.S, M = A.M, esc = A.esc, $ = A.$, $$ = A.$$;

@@ -443,6 +443,19 @@ def t_report(st, rid):
     check("分析报告：带着这一批每条失败用例的完整日志", det and all(c["uid"] in det for c in snap["state"]["cases"] if c.get("failed") and c["run"] == rid), list(det)[:3])
     p = st.write_report(rid)
     check("分析报告：固定位置", p.name == "测试分析报告.html" and p.exists(), p)
+    check("页面文件：每个都是 SKILL.md 的版本", E.asset_problems() == [], E.asset_problems())
+    check("分析报告：页面标记的版本和 SKILL.md 一致", ("ta-assets " + E.SKILL_VERSION) in page and ('>v' + E.SKILL_VERSION + '</span>') in page)
+    old = E.SKILL_VERSION
+    try:
+        E.SKILL_VERSION = "0.0.0-old"
+        try:
+            st.report_html(rid)
+            ok = False
+        except T.UserError as e:
+            ok = "assets/" in str(e)
+        check("页面文件版本不一致时不生成报告", ok)
+    finally:
+        E.SKILL_VERSION = old
 
 
 def t_server(st, rid):

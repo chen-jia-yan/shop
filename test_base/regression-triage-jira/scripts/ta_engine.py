@@ -39,6 +39,30 @@ def _skill_version() -> str:
 
 
 SKILL_VERSION = _skill_version()
+ASSET_FILES = ("index.html", "app.css", "core.js", "home.js", "triage.js", "rerun.js", "jira.js", "config.js")
+
+
+def asset_problems() -> list:
+    """页面文件（assets/）各自带一行 `ta-assets <版本>`，必须和 SKILL.md 的版本一致。
+    版本号只看 SKILL.md 时，复制时 assets/ 没覆盖成功也会显示新版本号、页面却是旧样式；这里逐个文件核对。"""
+    bad = []
+    for name in ASSET_FILES:
+        f = ROOT / "assets" / name
+        try:
+            m = re.search(r"ta-assets\s+([\w.\-]+)", f.read_text(encoding="utf-8", errors="replace")[:400])
+        except OSError:
+            bad.append("assets/" + name + " 不存在")
+            continue
+        if not m:
+            bad.append("assets/" + name + " 是旧版本（没有版本标记）")
+        elif m.group(1) != SKILL_VERSION:
+            bad.append("assets/" + name + " 是 v" + m.group(1) + "，应为 v" + SKILL_VERSION)
+    return bad
+
+
+def asset_hint(bad) -> str:
+    return ("页面文件和 SKILL.md 版本不一致，生成的页面会是旧样式：\n   - " + "\n   - ".join(bad) +
+            "\n   处理：把新版 skill 的 assets/ 整个文件夹复制过来覆盖（先删掉旧的 assets/ 再复制，别用“跳过同名文件”），然后重新运行。")
 
 # ======================= 分类（config/categories.json） =======================
 # 内置判断用到的 9 个 code 不要改（名称、颜色、说明随便改）；新增分类直接在文件里加
