@@ -63,6 +63,8 @@ def doc_pair(c, pno_old, pno_new, amt_old, amt_new):
 
 
 def main():
+    import os
+    os.environ["PDFCMP_NO_OPEN"] = "1"      # 自测不打开浏览器、不启动后台服务
     import __main__ as M
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="pdfcmp_selftest_"))
     last = M.LAST.read_bytes() if M.LAST.exists() else None
@@ -142,60 +144,52 @@ def main():
         ok("说明写“不是真变化”还留在交付里：拦下", any("不是真变化" in x for x in P), P)
         ok("说明引用了原文里没有的字：拦下", any("找不到" in x for x in P), P)
         ok("judge 没写 evidence（没逐条看）：拦下", any("evidence" in x for x in P), P)
-        ok("AI 没做完时不出 Word", not (out / "交付文档.docx").exists())
+        ok("不通过时没有 Word", not (out / "交付文档.docx").exists())
         write_json(tmp / "good.json", good)
         M.edit(argparse.Namespace(file=str(tmp / "good.json"), out=str(out)))
         st = read_json(out / ".pdfcmp" / "state.json")
-        ok("AI 全部写好后验收通过", ai.problems(st) == [], ai.problems(st))
+        ok("全部写好后验收通过", ai.problems(st) == [], ai.problems(st))
         pg = ai.progress(st)
         ok("进度每一项都是 N/N", all(v.split("/")[0] == v.split("/")[1] for v in pg.values()), pg)
         inc0, out0 = ai.final_list(st)
         ok("归入版本号 / 整页的那几条在“没放进交付的”里，写明归到哪一条", all(any(g["id"] == x["id"] and "已归入" in w for x, w in out0) for g in live if g.get("covered_by")), [w for _, w in out0])
-        ok("AI 做完也不自动出 Word：要在审核页确认后才生成", not (out / "交付文档.docx").exists())
+        import export
+        ok("AI 核对完、用户还没确认时不出 Word", not (out / "交付文档.docx").exists())
+        page = export.render_html(st, out, interactive=True)
+        ok("审核页可交互：有“生成交付”按钮和“不交付 / 加回交付”按钮", "id='gen'" in page and "decide(" in page and "加回交付" in page)
+        import server, threading, urllib.request
+        from http.server import HTTPServer
+        srv = HTTPServer(("127.0.0.1", 0), server.H)       # 临时端口，只在本机，测完就关
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            base = "http://127.0.0.1:%d" % srv.server_address[1]
+            pong = json.loads(urllib.request.urlopen(base + "/api/ping", timeout=3).read().decode("utf-8"))
+            html = urllib.request.urlopen(base + "/", timeout=10).read().decode("utf-8")
+            ok("审核服务：只在本机 127.0.0.1，能打开审核页", pong.get("app") == "pdfcmp" and "id='gen'" in html, pong)
+        except Exception as e:
+            ok("审核服务：只在本机 127.0.0.1，能打开审核页", False, type(e).__name__ + " " + str(e))
+        finally:
+            srv.shutdown(); srv.server_close()
+        ok("后台启动不开终端窗口（Windows 用 pythonw + CREATE_NO_WINDOW）", callable(getattr(server, "_spawn", None)) and server.IDLE_MIN > 0)
+        res = export.generate(st, out)
+        ok("在审核页点“生成”：生成 Word 和 Excel", res.get("ok") and (out / "交付文档.docx").exists() and (out / "交付文档.xlsx").exists(), res)
+        x = (out / "交付文档.docx").read_bytes()
+        ok("Word 文件不是空的", len(x) > 20000, len(x))
+        write_json(tmp / "nr.json", dict(judge={ids[0]: {"real": False, "reason": "same text"}}))
+        M.edit(argparse.Namespace(file=str(tmp / "nr.json"), out=str(out)))
+        st = read_json(out / ".pdfcmp" / "state.json")
+        inc, outl = ai.final_list(st)
+        ok("AI 判为不是真变化：移出交付，但能在“没放进交付的”里看到", ids[0] not in [g["id"] for g in inc] and ids[0] in [g["id"] for g, _ in outl])
+        write_json(tmp / "hm.json", dict(human={ids[0]: "include"}))
+        M.edit(argparse.Namespace(file=str(tmp / "hm.json"), out=str(out)))
+        st = read_json(out / ".pdfcmp" / "state.json")
+        ok("用户加回来：重新放进交付", ids[0] in [g["id"] for g in ai.final_list(st)[0]])
 
-        print("3. 审核页：人工确认、加截图、生成 Word", flush=True)
-        import review, export
-        ok("静态审核页已生成，里面有数据", (out / "差异汇总.html").exists() and '"rows"' in (out / "差异汇总.html").read_text(encoding="utf-8"))
-        sd = str(out / ".pdfcmp" / "shots")
-        err, _ = review.build(st, out)
-        ok("一条都没确认时不能生成", bool(err) and not (out / "交付文档.docx").exists(), err)
-        ok("确认交付", review.act(st, dict(id=ids[0], action="include")) == "" and st["edits"]["human"][ids[0]] == "include")
-        ok("不交付", review.act(st, dict(id=ids[1], action="exclude")) == "")
-        ok("改标题", review.act(st, dict(id=ids[0], action="text", title="Edited title")) == "" and export.texts(st, next(g for g in st["diffs"] if g["id"] == ids[0]))[0] == "Edited title")
-        ok("写备注", review.act(st, dict(id=ids[0], action="note", note="checked p.5")) == "")
-        ok("页码超范围：提示，不加", "没有第" in review.act(st, dict(id=ids[0], action="attach", old="99", new="", _shot_dir=sd)))
-        ok("加一组整页截图（例如扫描页）", review.act(st, dict(id=ids[0], action="attach", old="1", new="1", label="Scan page", _shot_dir=sd)) == ""
-           and len(st["edits"]["extra"][ids[0]]) == 1)
-        g0 = next(g for g in ai.final_list(st)[0] if g["id"] == ids[0])
-        prs = export.pairs_of(st, g0)
-        ok("截图组里有整页图（Word 用），也有人工加的那组", all(p[1].get("old", {}).get("full") or p[1].get("new", {}).get("full") for p in prs) and prs[-1][0] == "Scan page", prs)
-        items, pending, rest = export.deliver(st)
-        ok("只有确认交付的进 Word；不交付的进“没放进交付的”", [g["id"] for g in items] == [ids[0]] and any(g["id"] == ids[1] and w == "用户移出" for g, w in rest),
-           ([g["id"] for g in items], [w for _, w in rest]))
-        err, res = review.build(st, out)
-        ok("生成 Word 和 Excel", not err and (out / "交付文档.docx").exists() and (out / "交付文档.xlsx").exists(), err)
-        ok("Word 文件不是空的（整页截图）", (out / "交付文档.docx").stat().st_size > 60000, (out / "交付文档.docx").stat().st_size)
-        review._save(out, st)
-        review.act(st, dict(action="accept_all"))
-        ok("“全部确认”只确认待确认的，已标不交付的不动", st["edits"]["human"][ids[1]] == "exclude" and all(st["edits"]["human"].get(i) for i in ids))
-        ok("撤销", review.act(st, dict(id=ids[1], action="reset")) == "" and ids[1] not in st["edits"]["human"])
-        review._save(out, st)
-        write_json(tmp / "nr.json", dict(judge={ids[2]: {"real": False, "reason": "same text"}}) if len(ids) > 2 else {})
-        if len(ids) > 2:
-            st["edits"]["human"].pop(ids[2], None)
-            review._save(out, st)
-            M.edit(argparse.Namespace(file=str(tmp / "nr.json"), out=str(out)))
-            st = read_json(out / ".pdfcmp" / "state.json")
-            inc, outl = ai.final_list(st)
-            ok("AI 判为不是真变化：移出交付，但能在“没放进交付的”里看到", ids[2] not in [g["id"] for g in inc] and ids[2] in [g["id"] for g, _ in outl])
-            review.act(st, dict(id=ids[2], action="include"))
-            ok("人工加回来：重新放进交付", ids[2] in [g["id"] for g in ai.final_list(st)[0]])
-            review._save(out, st)
-        print("4. 重跑结果不变", flush=True)
+        print("3. 重跑结果不变", flush=True)
         M.run(argparse.Namespace(old=str(od), new=str(nd), out=str(out), cases=None))
         st2 = read_json(out / ".pdfcmp" / "state.json")
         ok("同样的输入，id 不变", sorted(g["id"] for g in st2["diffs"]) == sorted(g["id"] for g in st["diffs"]))
-        ok("重跑保留 AI 已写的内容和人工确认", st2["edits"].get("title", {}).get(ids[1]) == "T " + ids[1] and st2["edits"]["human"].get(ids[0]) == "include")
+        ok("重跑保留 AI 已写的内容", st2["edits"].get("title", {}).get(ids[1]) == "T " + ids[1])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         if last is not None:

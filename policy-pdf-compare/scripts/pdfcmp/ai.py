@@ -243,6 +243,8 @@ def problems(state):
         if g["filtered"] and g["kind"] in REVIEW_KINDS and g["id"] not in ok_f:
             P.append(f"{g['no']}（{g['id']}）已过滤（{g['cat']}），还没确认过滤得对（filter_ok 或 restore）")
     for g in inc:
+        if E.get("human", {}).get(g["id"]) == "include" and not E.get("title", {}).get(g["id"]):
+            continue                    # 用户亲自加回来的：没有 AI 标题时，交付文档用工具自动生成的标题和说明
         i = g["id"]
         t, d = E.get("title", {}).get(i, ""), E.get("desc", {}).get(i, "")
         if not t or not d:
@@ -269,7 +271,9 @@ SHOTS_PER_DIFF = 4      # 按条款合并后，Word 里每个 Difference 最多�
 def _needs_judge(g, E):
     """要 AI 判断的：没被过滤、没归入版本号 / 整页范围的；被用户或 AI 加回来的也要。"""
     i = g["id"]
-    back = E.get("human", {}).get(i) == "include" or i in E.get("restore", {})
+    if E.get("human", {}).get(i) in ("include", "exclude"):
+        return False                    # 用户在审核页亲自决定了交付 / 不交付，不再要求 AI 判断
+    back = i in E.get("restore", {})
     return (not g["filtered"] and not g.get("covered_by")) or back
 
 

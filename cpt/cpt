@@ -1,0 +1,299 @@
+#!/usr/bin/env bash
+# cpt — Copilot CLI 省 token 包装器 (copilot thrifty)
+# 兼容 macOS 自带 bash 3.2 / Linux bash。依赖：copilot, awk, sed, (可选) git
+#
+# 省 token 的思路：
+#   1. 按任务分级选模型（简单活用便宜模型，难题才用推理模型）
+#   2. 只把需要的代码行/diff 塞进 prompt，避免 agent 自己去读整个文件
+#   3. 日志先压缩（去 ANSI、去重复行、只留头尾和报错行）再发送
+#   4. 统一加简洁输出 + 停止条件的指令，减少啰嗦回复和范围漂移
+#   5. 发送前估算 token，超阈值要求确认
+#   6. 只读问答模式可限制工具，减少工具定义和多余操作
+set -u
+
+VERSION="0.1.0"
+
+# ---------- 默认配置（可在 ~/.cptrc 或项目内 .cptrc 覆盖）----------
+CPT_MODEL_QUICK="${CPT_MODEL_QUICK:-}"   # 便宜/快的模型，留空 = 不传 --model（用 CLI 默认/自动选择）
+CPT_MODEL_CODE="${CPT_MODEL_CODE:-}"     # 日常写代码模型
+CPT_MODEL_THINK="${CPT_MODEL_THINK:-}"   # 推理模型，只在 think 模式用
+CPT_MAX_CHARS="${CPT_MAX_CHARS:-12000}"  # 附加上下文（文件+diff+日志）的总字符上限
+CPT_LOG_HEAD="${CPT_LOG_HEAD:-20}"       # 日志保留开头行数
+CPT_LOG_TAIL="${CPT_LOG_TAIL:-60}"       # 日志保留结尾行数
+CPT_CONFIRM_TOKENS="${CPT_CONFIRM_TOKENS:-6000}"  # 估算超过该值时需确认
+CPT_READONLY_TOOLS="${CPT_READONLY_TOOLS:-}"      # 只读模式下传给 --available-tools 的工具列表，留空则不限制
+CPT_EXTRA_ARGS="${CPT_EXTRA_ARGS:-}"     # 每次都追加给 copilot 的参数，例如 "--silent"
+CPT_RULES="${CPT_RULES:-Rules: be concise. Do not restate the task or repeat unchanged code. Only touch what the task needs. For code changes, show only the changed parts. Stop when the task is done.}"
+
+[ -f "$HOME/.cptrc" ] && . "$HOME/.cptrc"
+[ -f "./.cptrc" ] && . "./.cptrc"
+
+die() { echo "cpt: $*" >&2; exit 1; }
+info() { echo "cpt: $*" >&2; }
+
+usage() {
+  cat <<'EOF'
+用法:
+  cpt [模式] [选项] "任务描述"
+  some-command 2>&1 | cpt [模式] [选项] "这段报错是什么原因"
+  cpt init      在当前仓库生成精简的 .github/copilot-instructions.md 模板
+  cpt tips      打印交互模式下的省 token 习惯
+
+模式（第一个参数，可省略，默认 code）:
+  q | quick     简单问题/格式化/文档，用 CPT_MODEL_QUICK
+  c | code      日常改代码，用 CPT_MODEL_CODE
+  t | think     架构/疑难调试/做计划，用 CPT_MODEL_THINK
+  a | ask       只读问答：用 quick 模型，并按 CPT_READONLY_TOOLS 限制工具
+
+选项:
+  -f 路径[:起-止]   附加文件或指定行段，可重复。例: -f src/app.ts:40-90
+  -d               附加 git diff（工作区+暂存区，上下文 2 行）
+  -i               交互模式（copilot -i），把整理好的 prompt 作为第一条消息
+  -n               只预览：打印最终 prompt 和 token 估算，不调用 copilot
+  -y               超过阈值也不询问
+  -m 模型           本次强制指定模型
+  --              之后的参数原样传给 copilot
+EOF
+}
+
+# 粗略 token 估算：英文约 4 字符/token，中文约 1 字/token，这里按字节/3 取中间值
+estimate_tokens() { LC_ALL=C awk '{ n += length($0) + 1 } END { printf "%d", n / 3 }'; }
+
+# 日志压缩：去 ANSI 颜色、去行尾空白、合并连续重复行、合并空行，
+# 行数过多时只保留开头、结尾和含报错关键词的行
+compress_log() {
+  sed -e $'s/\x1b\\[[0-9;?]*[a-zA-Z]//g' -e 's/\r$//' -e 's/[[:space:]]*$//' |
+  awk -v head="$CPT_LOG_HEAD" -v tail="$CPT_LOG_TAIL" '
+    function flush() {
+      if (have) {
+        n++; line[n] = (cnt > 1 ? prev "   [x" cnt "]" : prev)
+      }
+    }
+    {
+      if ($0 == "" && prev == "") { next }
+      if (have && $0 == prev) { cnt++; next }
+      flush(); prev = $0; cnt = 1; have = 1
+    }
+    END {
+      flush()
+      if (n <= head + tail) { for (i = 1; i <= n; i++) print line[i]; exit }
+      for (i = 1; i <= head; i++) print line[i]
+      skipped = 0
+      for (i = head + 1; i <= n - tail; i++) {
+        if (line[i] ~ /([Ee]rror|ERROR|[Ee]xception|FAIL|[Ff]ailed|[Pp]anic|[Tt]raceback|fatal|undefined|not found|Cannot|cannot)/) {
+          if (skipped) { print "... [" skipped " lines omitted]"; skipped = 0 }
+          print line[i]
+        } else skipped++
+      }
+      if (skipped) print "... [" skipped " lines omitted]"
+      for (i = n - tail + 1; i <= n; i++) print line[i]
+    }'
+}
+
+# 读取文件或行段。参数形如 path 或 path:40-90 或 path:40
+file_slice() {
+  spec="$1"; path="$spec"; range=""
+  case "$spec" in
+    *:[0-9]*) path="${spec%:*}"; range="${spec##*:}" ;;
+  esac
+  [ -f "$path" ] || die "找不到文件: $path"
+  if [ -n "$range" ]; then
+    s="${range%-*}"; e="${range#*-}"
+    [ "$s" = "$range" ] && e="$s"
+    echo "### $path (lines $s-$e)"
+    echo '```'
+    awk -v s="$s" -v e="$e" 'NR>=s && NR<=e { sub(/[ \t]+$/, ""); print }' "$path"
+    echo '```'
+  else
+    echo "### $path"
+    echo '```'
+    sed -e 's/[[:space:]]*$//' "$path"
+    echo '```'
+  fi
+}
+
+git_diff() {
+  command -v git >/dev/null 2>&1 || die "需要 git 才能用 -d"
+  d="$(git diff HEAD -U2 --no-color 2>/dev/null)"
+  [ -n "$d" ] || d="$(git diff -U2 --no-color 2>/dev/null)"
+  [ -n "$d" ] || { info "没有未提交的改动，跳过 diff"; return 0; }
+  echo "### git diff"
+  echo '```diff'
+  printf '%s\n' "$d"
+  echo '```'
+}
+
+cmd_init() {
+  target=".github/copilot-instructions.md"
+  [ -f "$target" ] && die "$target 已存在，未覆盖"
+  mkdir -p .github
+  cat > "$target" <<'EOF'
+# Project map (keep this file short — it is sent on every request)
+
+## Layout
+- src/        <!-- 一句话说明 -->
+- tests/      <!-- 一句话说明 -->
+
+## Commands
+- Build: <!-- e.g. npm run build -->
+- Test:  <!-- e.g. npm test -- path -->
+- Lint:  <!-- e.g. npm run lint -->
+
+## Conventions
+- <!-- 只写 agent 真的会犯的错，例如：不要改 generated/ 下的文件 -->
+
+## Output
+- Be concise. Show only changed code. Do not add unrelated refactors.
+- Run the relevant test after a change; stop when it passes.
+EOF
+  info "已生成 $target —— 请填写项目实际情况，保持在 30 行以内"
+}
+
+cmd_tips() {
+  cat <<'EOF'
+交互模式下的省 token 习惯：
+  /context        随时查看上下文占用，先测量再优化
+  /compact 重点   会话变长但还要继续时压缩历史，可指定保留重点
+  /new 或 /clear  换一个不相关的任务就开新会话
+  /plan           先用强模型出计划，再开新会话用便宜模型执行
+  /chronicle cost-tips   分析近期会话的 token 消耗习惯
+其他：
+  - 会话中途不要切换模型、推理等级或增删 MCP/工具，会让缓存失效、整段上下文重新计费
+  - 关掉用不到的 MCP 服务器/插件，它们的工具定义每条消息都会发送
+  - 中途离开太久缓存会过期，回来前可先 /compact
+EOF
+}
+
+# ---------- 参数解析 ----------
+[ $# -eq 0 ] && { usage; exit 0; }
+
+case "$1" in
+  init) cmd_init; exit 0 ;;
+  tips) cmd_tips; exit 0 ;;
+  -h|--help|help) usage; exit 0 ;;
+  -v|--version) echo "cpt $VERSION"; exit 0 ;;
+esac
+
+mode="code"
+case "$1" in
+  q|quick) mode="quick"; shift ;;
+  c|code)  mode="code";  shift ;;
+  t|think) mode="think"; shift ;;
+  a|ask)   mode="ask";   shift ;;
+esac
+
+files=""; want_diff=0; interactive=0; dry=0; yes=0; model_override=""; prompt=""
+passthru=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -f) [ $# -ge 2 ] || die "-f 需要参数"; files="$files
+$2"; shift 2 ;;
+    -d) want_diff=1; shift ;;
+    -i) interactive=1; shift ;;
+    -n) dry=1; shift ;;
+    -y) yes=1; shift ;;
+    -m) [ $# -ge 2 ] || die "-m 需要参数"; model_override="$2"; shift 2 ;;
+    --) shift; passthru="$*"; break ;;
+    -*) die "未知选项 $1（用 -- 把参数传给 copilot）" ;;
+    *)  prompt="${prompt:+$prompt }$1"; shift ;;
+  esac
+done
+[ -n "$prompt" ] || die "缺少任务描述"
+
+case "$mode" in
+  quick|ask) model="$CPT_MODEL_QUICK" ;;
+  think)     model="$CPT_MODEL_THINK" ;;
+  *)         model="$CPT_MODEL_CODE" ;;
+esac
+[ -n "$model_override" ] && model="$model_override"
+
+# ---------- 组装上下文 ----------
+ctx=""
+if [ ! -t 0 ]; then
+  log="$(compress_log)"
+  [ -n "$log" ] && ctx="### input (compressed log)
+\`\`\`
+$log
+\`\`\`
+"
+fi
+if [ -n "$files" ]; then
+  old_ifs="$IFS"; IFS='
+'
+  for f in $files; do
+    [ -n "$f" ] || continue
+    part="$(file_slice "$f")" || exit 1
+    ctx="$ctx$part
+"
+  done
+  IFS="$old_ifs"
+fi
+if [ "$want_diff" -eq 1 ]; then
+  part="$(git_diff)" || exit 1
+  [ -n "$part" ] && ctx="$ctx$part
+"
+fi
+
+ctx_len=${#ctx}
+if [ "$ctx_len" -gt "$CPT_MAX_CHARS" ]; then
+  info "上下文 $ctx_len 字符，超过上限 $CPT_MAX_CHARS，已截断（可用 -f 指定更小的行段）"
+  ctx="$(printf '%s' "$ctx" | awk -v max="$CPT_MAX_CHARS" '{ t += length($0) + 1; if (t > max) { print "... [truncated]"; exit } print }')"
+fi
+
+if [ "$mode" = "ask" ]; then
+  rules="$CPT_RULES Answer only; do not modify files."
+else
+  rules="$CPT_RULES"
+fi
+
+full="$prompt
+
+$rules"
+if [ -n "$ctx" ]; then
+  full="$full
+
+Context provided below; do not re-read these files unless needed:
+$ctx"
+fi
+
+tokens="$(printf '%s' "$full" | estimate_tokens)"
+info "模式=$mode 模型=${model:-默认} 预计 prompt ≈ $tokens tokens（粗估，不含系统提示和工具定义）"
+
+if [ "$dry" -eq 1 ]; then
+  printf '%s\n' "$full"
+  exit 0
+fi
+
+if [ "$tokens" -gt "$CPT_CONFIRM_TOKENS" ] && [ "$yes" -eq 0 ]; then
+  ans=""
+  if { : < /dev/tty; } 2>/dev/null; then
+    printf 'cpt: 超过阈值 %s，继续？[y/N] ' "$CPT_CONFIRM_TOKENS" >&2
+    read -r ans < /dev/tty || ans=""
+    case "$ans" in y|Y|yes) ;; *) info "已取消"; exit 1 ;; esac
+  else
+    die "超过阈值 $CPT_CONFIRM_TOKENS 且无法确认，加 -y 强制发送"
+  fi
+fi
+
+command -v copilot >/dev/null 2>&1 || die "没找到 copilot 命令，请先安装 GitHub Copilot CLI"
+
+set -- copilot
+[ -n "$model" ] && set -- "$@" --model "$model"
+if [ "$mode" = "ask" ] && [ -n "$CPT_READONLY_TOOLS" ]; then
+  set -- "$@" --available-tools "$CPT_READONLY_TOOLS"
+fi
+if [ "$interactive" -eq 1 ]; then
+  set -- "$@" -i "$full"
+else
+  set -- "$@" -p "$full"
+fi
+# shellcheck disable=SC2086
+[ -n "$CPT_EXTRA_ARGS" ] && set -- "$@" $CPT_EXTRA_ARGS
+# shellcheck disable=SC2086
+[ -n "$passthru" ] && set -- "$@" $passthru
+
+# 管道输入已被读完，交互模式需要把 stdin 还给终端
+if [ "$interactive" -eq 1 ] && { : < /dev/tty; } 2>/dev/null; then
+  exec "$@" < /dev/tty
+fi
+exec "$@"

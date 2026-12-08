@@ -104,7 +104,7 @@ def compare(do, dn):
         for t, x1, x2, y1, y2 in sm.get_opcodes():
             if t == "equal":
                 continue
-            for x in _split(do, dn, a0 + x1, a0 + x2, b0 + y1, b0 + y2):
+            for x in [y for s in _split(do, dn, a0 + x1, a0 + x2, b0 + y1, b0 + y2) for y in _by_page(do, dn, *s)]:
                 if parts and x[0] - parts[-1][1] <= PART_GAP and x[2] - parts[-1][3] <= PART_GAP and \
                         _one_line(do, parts[-1][0], x[1]) and _one_line(dn, parts[-1][2], x[3]):
                     p = parts[-1]; parts[-1] = (p[0], x[1], p[2], x[3])
@@ -564,6 +564,7 @@ def _reconstruct(ka, kb, ja, jb, hunks):
 
 
 PAGE_MAP_MIN = 0.3     # 一页里至少 30% 的词和对面某一页相同，才算“对面有这一页”
+PAGE_MAP_ABS = 15      # 或者至少 15 个词相同（这一页后半新增了一大段，相同的比例低，但仍是同一页）
 
 
 def _page_blocks(do, dn, hunks):
@@ -582,9 +583,9 @@ def _page_blocks(do, dn, hunks):
     n2o, o2n = {}, {}
     for p, c in votes.items():
         for q, v in c.items():
-            if v >= PAGE_MAP_MIN * nwn[q] and v > n2o.get(q, (None, 0))[1]:
+            if v >= min(PAGE_MAP_MIN * nwn[q], PAGE_MAP_ABS) and v > n2o.get(q, (None, 0))[1]:
                 n2o[q] = (p, v)
-            if v >= PAGE_MAP_MIN * nwo[p] and v > o2n.get(p, (None, 0))[1]:
+            if v >= min(PAGE_MAP_MIN * nwo[p], PAGE_MAP_ABS) and v > o2n.get(p, (None, 0))[1]:
                 o2n[p] = (q, v)
     n2o = {q: x[0] for q, x in n2o.items()}
     o2n = {p: x[0] for p, x in o2n.items()}
@@ -639,3 +640,21 @@ def _page_blocks(do, dn, hunks):
             blocks.append(dict(sub=side, old_pages=[] if side == "add" else R, new_pages=R if side == "add" else [],
                                anchor=anchor, pairs=pairs, sig=sig(own, R[0])))
     return blocks
+
+
+def _by_page(do, dn, a, b, c, d):
+    """纯新增 / 纯删除跨了几页时，按页切开：
+    前一页末尾挪过来的段落和后面整页新增的内容不能粘成一处，否则“挪位置”“整页新增”都认不出来。"""
+    if a == b and c < d:
+        W, s, out = dn["W"], c, []
+        for k in range(c + 1, d + 1):
+            if k == d or W[k][0] != W[s][0]:
+                out.append((a, a, s, k)); s = k
+        return out
+    if c == d and a < b:
+        W, s, out = do["W"], a, []
+        for k in range(a + 1, b + 1):
+            if k == b or W[k][0] != W[s][0]:
+                out.append((s, k, c, c)); s = k
+        return out
+    return [(a, b, c, d)]
