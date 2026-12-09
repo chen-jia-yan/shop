@@ -1004,10 +1004,12 @@ class Store:
     # ------------------------------------------------------------ TAP 接口（只在本机文件里，不发给页面、不进分析报告）
     @property
     def tap_cfg(self) -> dict:
-        """config/tap.json：{"url": "https://tap.xxx", "tokenHeader": "Authorization"}；也可以用环境变量 TA_TAP_URL。登录凭证只放环境变量 TA_TAP_TOKEN。"""
+        """config/tap.json（tap setup 生成）：url / exact / method / body（logId 处写 {{logId}}）/ headers（固定请求头）/ secretHeaders（请求头 → 环境变量名）。
+        也可以只用环境变量 TA_TAP_URL。登录凭证的值只在环境变量里。"""
         d = read_json(self.tap_file, {}) if self.tap_file.exists() else {}
-        d = d if isinstance(d, dict) else {}
-        return {"url": str(d.get("url") or os.environ.get("TA_TAP_URL") or "").strip(), "tokenHeader": str(d.get("tokenHeader") or "Authorization").strip()}
+        d = {k: v for k, v in (d if isinstance(d, dict) else {}).items() if not str(k).startswith("_")}
+        d["url"] = str(d.get("url") or os.environ.get("TA_TAP_URL") or "").strip()
+        return d
 
     # ------------------------------------------------------------ Jira 草稿
     @property
@@ -1275,7 +1277,7 @@ class Store:
         if not r:
             raise UserError("没有批次 " + str(rid))
         bad = E.asset_problems()
-        if bad:  # 不生成旧样式的报告：宁可报错让人去覆盖 assets/
+        if bad:  # 不生成旧样式的报告：宁可报错让人去复制新的 scripts/
             raise UserError("没有生成报告。" + E.asset_hint(bad))
         st = json.loads(json.dumps(self.state(), ensure_ascii=False))
         # 工作台顶部是周期统计、下面有趋势和各系统对比：带上这一批之前 90 天内的批次（最多 30 个，列表数据，不含截图和日志）
@@ -1319,13 +1321,13 @@ class Store:
                 st["details"][c["uid"]] = d
         snap = {"state": st, "at": now(), "run": r["name"], "focus": rid, "csv": self.cases_csv(rid), "port": port}
         js = lambda s: s.replace("</", "<\\/")
-        page = (ROOT / "assets" / "index.html").read_text(encoding="utf-8")
-        page = page.replace('<link rel="stylesheet" href="app.css">', "<style>\n" + (ROOT / "assets" / "app.css").read_text(encoding="utf-8") + "\n</style>")
+        page = E.asset_text("index.html")
+        page = page.replace('<link rel="stylesheet" href="app.css">', "<style>\n" + E.asset_text("app.css") + "\n</style>")
         page = page.replace("<title>测试分析助手</title>", "<title>测试分析报告 · " + html_escape(r["name"]) + "</title>\n<meta name=\"generator\" content=\"" + html_escape("测试分析助手 " + E.SKILL_VERSION + " · " + str(ROOT.resolve())) + "\">")
         page = page.replace('<span class="ver" title="版本">v?</span>', '<span class="ver" title="' + html_escape("版本 " + E.SKILL_VERSION + " · 生成于 " + now()) + '">v' + html_escape(E.SKILL_VERSION) + "</span>")
         page = page.replace('<script src="core.js"></script>', "<script>window.TA_SNAPSHOT = " + js(json.dumps(snap, ensure_ascii=False)) + ";</script>\n" + '<script src="core.js"></script>')
         for name in re.findall(r'<script src="([\w.]+\.js)"></script>', page):
-            page = page.replace('<script src="' + name + '"></script>', "<script>\n" + js((ROOT / "assets" / name).read_text(encoding="utf-8")) + "\n</script>")
+            page = page.replace('<script src="' + name + '"></script>', "<script>\n" + js(E.asset_text(name)) + "\n</script>")
         return page
 
     def write_report(self, rid, out=None, port=8765) -> Path:

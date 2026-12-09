@@ -347,76 +347,32 @@ def _tap_try(I, url, apis, limit=30):
               ("  ← 像用例列表" if I.case_like(rows) else ""))
 
 
-def cmd_tap(a):
-    """检查 TAP 接口能不能用：地址 → 网络 → 登录 → 返回格式 → 用例和字段。只打印结构和条数，不打印 Token 和用例内容，结果可以发给维护人看。"""
-    import ta_import as I
-    st = T.Store(auto_ocr=False, lazy=True)
-    cfg = st.tap_cfg
-    ok = lambda s: print("  ✓ " + s)
-    bad = lambda s, tip="": print("  ✗ " + s + ("\n    → " + tip if tip else ""))
-    print("1. 接口地址")
-    if not cfg["url"]:
-        bad("没有配置", "把 config/tap.example.json 复制成 config/tap.json，url 填 TAP 网址，例如 http://tap-ctc.fwdasia.intranet")
-        return 1
-    try:
-        url = I.tap_url(cfg["url"])
-    except ValueError as e:
-        bad(str(e))
-        return 1
-    ok("会请求 POST " + url)
-    print("2. 登录凭证")
-    tok = os.environ.get("TA_TAP_TOKEN", "").strip()
-    ck = os.environ.get("TA_REPORT_COOKIE", "").strip()
-    if tok:
-        ok("TA_TAP_TOKEN 已设置（" + str(len(tok)) + " 个字符，放进 " + cfg["tokenHeader"] + " 请求头）")
-    if ck:
-        ok("TA_REPORT_COOKIE 已设置（" + str(len(ck)) + " 个字符）")
-    if not tok and not ck:
-        print("  - 没有设置凭证，先按不登录试（接口要登录的话第 3 步会提示）")
-    ids = [x for x in re.split(r"[\s,，;；]+", a.log_ids or "") if x]
-    if not ids:
-        print("3. 没有给 logId，只检查到这里。用法：python scripts/ta.py tap <logId>")
-        return 0
-    print("3. 连接并取数据（logIdList = " + json.dumps([int(x) if re.fullmatch(r"\d{1,15}", x) else x for x in ids]) + "）")
-    hd = {"Content-Type": "application/json", "Accept": "application/json"}
-    if tok:
-        hd[cfg["tokenHeader"] or "Authorization"] = tok
-    body = json.dumps({"logIdList": [int(x) if re.fullmatch(r"\d{1,15}", x) else x for x in ids]})
-    try:
-        data, ctype, final = I.fetch(url, method="POST", headers=hd, body=body, timeout=20)
-    except ValueError as e:
-        m = str(e)
-        if "需要登录" in m:
-            bad("接口要登录（HTTP 401/403）", "从浏览器复制凭证设置成 TA_TAP_TOKEN 或 TA_REPORT_COOKIE，见 README“TAP 接口”一节")
-        elif "HTTP 404" in m:
-            bad("接口地址不对（HTTP 404）", "在浏览器 F12 → Network 里找到 result/list 这个请求，把它的 Request URL 原样填进 tap.json 的 url")
-        elif "HTTP 405" in m:
-            bad("这个地址不接受 POST（HTTP 405）", "地址多半少了 /api 之类的前缀，按 F12 里看到的 Request URL 填完整地址")
-        elif "打不开链接" in m:
-            bad("连不上服务器：" + m.split("：")[0], "确认在公司网络 / VPN 里，浏览器能打开 TAP")
-        else:
-            bad(m)
-        return 1
-    ok("已连接，返回 " + str(len(data)) + " 字节（" + (ctype.split(";")[0] or "未知类型") + "）")
-    text = I.decode_text(data)
-    try:
-        obj = I.unwrap_json(json.loads(text.lstrip("﻿")))
-    except ValueError:
-        bad("返回的不是 JSON" + ("，像是登录页" if "<html" in text[:500].lower() else ""), "多半要登录：设置 TA_TAP_TOKEN 或 TA_REPORT_COOKIE")
-        return 1
-    print("4. 返回内容")
-    if isinstance(obj, dict):
-        print("  code=" + str(obj.get("code")) + "  message=" + str(obj.get("message"))[:80] + ("  tid=" + str(obj.get("tid")) if obj.get("tid") else ""))
-        if "code" in obj and str(obj.get("code")).strip().lower() not in I.TAP_OK:
-            bad("接口返回失败", "看 message；常见原因是 logId 不对（要用执行记录的编号）或凭证过期")
-            return 1
-    rows = obj.get("data") if isinstance(obj, dict) and "data" in obj else obj
-    arr = next((x["arr"] for x in I.find_arrays(rows)), [])
-    if not arr:
-        bad("没有返回用例", "确认 logId 是这次执行记录的编号（可以在 F12 里看浏览器发的 logIdList 是什么）")
-        return 1
+def _clipboard() -> str:
+    """读剪贴板（只在内存里用，不落盘）。Windows 用 PowerShell，macOS 用 pbpaste。"""
+    import subprocess
+    cmds = ([["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw"]] if os.name == "nt"
+            else [["pbpaste"], ["xclip", "-o", "-selection", "clipboard"]])
+    for c in cmds:
+        try:
+            r = subprocess.run(c, capture_output=True, timeout=10)
+            if r.returncode == 0 and r.stdout.strip():
+                return r.stdout.decode("utf-8", errors="replace")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return ""
+
+
+def _mask(v: str) -> str:
+    v = str(v)
+    return (v[:4] + "…" + v[-3:] if len(v) > 12 else "***") + "（" + str(len(v)) + " 个字符）"
+
+
+def _tap_report(I, r, ids):
+    """取到数据后：打印条数和字段对应（只打印结构，不打印用例内容）。返回字段是否够用。"""
+    arr = r["arr"]
     cols = I.columns_of([I.flatten(x) for x in arr[:50] if isinstance(x, dict)])
-    ok("取到 " + str(len(arr)) + " 条用例")
+    print("  ✓ 取到 " + str(len(arr)) + " 条用例" + ("（分 " + str(r["requests"]) + " 次请求）" if r["requests"] > 1 else "") +
+          "，code=" + str(r.get("code")) + ("  message=" + str(r.get("message"))[:60] if r.get("message") else ""))
     print("  字段：" + "、".join(cols[:30]))
     m = I.guess_mapping(cols)
     names = {f["key"]: f["name"] for f in I.FIELDS}
@@ -424,10 +380,161 @@ def cmd_tap(a):
         if k in names:
             print("  " + ("✓" if m.get(k) else "✗") + " " + names[k] + "：" + (m.get(k) or "没认出"))
     if not m.get("result"):
-        bad("没有“执行结果”（通过 / 失败）", "助手分不出哪些用例失败；如果接口有这个字段，导入时在字段对应里选上，否则要请 TAP 补上")
+        print("  ✗ 没有“执行结果”（通过 / 失败）\n    → 助手分不出哪些失败。接口有这个字段的话导入时在字段对应里选上；没有的话这条接口不是用例结果，换一条请求")
     if not m.get("error") and not m.get("stack"):
-        bad("没有“报错 / 日志”", "分析只能靠截图，结论会比较弱；建议请 TAP 补上失败原因和日志")
-    print("5. 结论：" + ("接口可以用，导入页填 logId 点“从 TAP 读取”，或运行 python scripts/ta.py triage --tap " + ",".join(ids) + " --name 批次名" if m.get("result") else "能连上，但字段不够，见上面 ✗"))
+        print("  ✗ 没有“报错 / 日志”\n    → 分析只能靠截图，结论会比较弱；F12 里看看点开单个用例时还有没有别的请求带日志")
+    fail = 0
+    if m.get("result"):
+        fail = sum(1 for x in arr if isinstance(x, dict) and re.search(r"fail|error|broken|失败|错误|异常", str(I.flatten(x).get(m["result"], "")), re.I))
+        print("  其中失败 " + str(fail) + " 条 → 和 TAP 页面上这次执行的失败数对一下，一致就说明接对了")
+    return bool(m.get("result"))
+
+
+def _tap_save_env(secrets: dict) -> bool:
+    """把登录凭证存成本机环境变量（Windows 用 setx 写进当前用户；值不进任何文件、不打印）。"""
+    import subprocess
+    if os.name != "nt":
+        print("  这台电脑不是 Windows，请自己在终端里 export 这些环境变量：" + "、".join(secrets))
+        return False
+    okall = True
+    for k, v in secrets.items():
+        try:
+            r = subprocess.run(["setx", k, v], capture_output=True, timeout=20)
+            okall &= r.returncode == 0
+            if r.returncode != 0:
+                print("  ✗ " + k + " 没存上（凭证太长时 setx 会失败，超过 1024 个字符就只能每次在 PowerShell 里 $env:" + k + "=\"…\" 临时设置）")
+        except (OSError, subprocess.SubprocessError) as e:
+            okall = False
+            print("  ✗ " + k + " 没存上：" + str(e)[:60])
+    return okall
+
+
+def cmd_tap_setup(a):
+    """从浏览器复制的 cURL 配置 TAP 接口：拆出地址 / 请求体 / 固定请求头写进 config/tap.json，登录凭证只放环境变量，先试一次再保存。"""
+    import ta_import as I
+    st = T.Store(auto_ocr=False, lazy=True)
+    print("1. 读取复制的请求（cURL）")
+    text = ""
+    if a.file:
+        text = Path(a.file).read_text(encoding="utf-8", errors="replace")
+        print("  从文件读：" + a.file + "（用完请删掉这个文件，里面有登录凭证）")
+    else:
+        text = _clipboard()
+        if text and "curl" in text[:200].lower():
+            print("  从剪贴板读到 " + str(len(text)) + " 个字符")
+        else:
+            print("  剪贴板里没有 cURL。请把 cURL 粘贴到这里，粘贴完按两次回车：")
+            lines = []
+            while True:
+                try:
+                    ln = input()
+                except EOFError:
+                    break
+                if not ln.strip() and lines and not lines[-1].strip():
+                    break
+                lines.append(ln)
+            text = "\n".join(lines)
+    try:
+        got = I.tap_from_curl(text)
+    except ValueError as e:
+        print("  ✗ " + str(e))
+        return 1
+    cfg, secrets = got["cfg"], got["secrets"]
+    del text
+    print("2. 拆出来的内容")
+    print("  接口：" + cfg["method"] + " " + cfg["url"])
+    if re.search(r"/task/share/|automation-task-report", cfg["url"]) and "/api/" not in cfg["url"]:
+        print("  ✗ 这是网页地址，不是接口。F12 → Network 里点 Fetch/XHR，找“载荷 / Payload”里有 logId 的那条再复制")
+        return 1
+    for k, v in cfg["headers"].items():
+        print("  固定请求头 " + k + " = " + v + "（写进 config/tap.json）")
+    for k, env in cfg["secretHeaders"].items():
+        print("  登录凭证 " + k + " → 环境变量 " + env + "，值 " + _mask(secrets[env]) + "（不写进文件）")
+    for n in got["notes"]:
+        print("  · " + n)
+    ids = [x for x in re.split(r"[\s,，;；]+", a.log_ids or "") if x] or got["sample"]
+    if not ids:
+        print("  ✗ 没认出 logId，请在命令后面加上：python scripts/ta.py tap setup <logId>")
+        return 1
+    print("3. 用这次的凭证试一次（logId：" + "、".join(ids[:5]) + "）")
+    saved = {k: os.environ.get(k) for k in secrets}
+    os.environ.update(secrets)   # 只在这个进程的内存里
+    try:
+        r = I.tap_fetch(cfg, ids, timeout=20)
+    except ValueError as e:
+        print("  ✗ " + str(e))
+        print("  没有保存任何东西。确认复制的是带 logId 的那条请求，并且浏览器里刚刚刷新过（凭证没过期）")
+        return 1
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    enough = _tap_report(I, r, ids)
+    print("4. 保存")
+    st.tap_file.parent.mkdir(parents=True, exist_ok=True)
+    T.write_json(st.tap_file, {"_说明": "由 python scripts/ta.py tap setup 生成，只放本机，不要发给别人。登录凭证不在这里，在环境变量里（secretHeaders 写的是变量名）。",
+                               **cfg}, 2)
+    print("  ✓ 已写 " + str(st.tap_file) + "（地址、请求体、固定请求头；不含凭证）")
+    if secrets:
+        ans = "y" if a.yes else input("  把登录凭证存成本机环境变量（" + "、".join(secrets) + "）？以后直接用，过期了再运行一次 tap setup [y/N] ").strip().lower()
+        if ans in ("y", "yes", "是"):
+            if _tap_save_env(secrets):
+                print("  ✓ 已存。要关掉这个命令行窗口、重新打开一个，新值才生效（助手已经在运行的话也要退出再打开）")
+        else:
+            print("  没存。临时用：在 PowerShell 里依次设置 " + "、".join("$env:" + k + "=\"…\"" for k in secrets) + " 再运行")
+    print("5. 结论：" + ("接好了。新开命令行后运行 python scripts/ta.py tap " + ids[0] + " 再确认一次；导入页填 logId 点“从 TAP 读取”，或 python scripts/ta.py triage --tap " + ",".join(ids) + " --name 批次名"
+                       if enough else "能取到数据，但字段不够分析，见上面 ✗"))
+    return 0
+
+
+def cmd_tap(a):
+    """检查 TAP 接口能不能用：配置 → 凭证 → 连接 → 返回 → 字段。只打印结构和条数，不打印凭证值和用例内容，结果可以发给维护人看。"""
+    import ta_import as I
+    if a.log_ids == "setup":
+        a.log_ids = a.more
+        return cmd_tap_setup(a)
+    st = T.Store(auto_ocr=False, lazy=True)
+    cfg = st.tap_cfg
+    print("1. 配置（" + str(st.tap_file) + "）")
+    if not cfg.get("url"):
+        print("  ✗ 没有配置\n    → 浏览器 F12 里复制那条请求的 cURL，然后运行 python scripts/ta.py tap setup")
+        return 1
+    ids = [x for x in re.split(r"[\s,，;；]+", a.log_ids or "") if x]
+    try:
+        plan = I.tap_plan(cfg, ids or ["0"])
+    except ValueError as e:
+        print("  ✗ " + str(e))
+        return 1
+    print("  ✓ 接口 " + plan["method"] + " " + plan["url"])
+    for k, v in (cfg.get("headers") or {}).items():
+        print("  ✓ 固定请求头 " + k + " = " + str(v))
+    print("2. 登录凭证（只从环境变量读）")
+    for h in plan["secret"]:
+        env = (cfg.get("secretHeaders") or {}).get(h) or ("TA_TAP_TOKEN" if h != "Cookie" else "TA_TAP_COOKIE")
+        v = os.environ.get(env, "").strip()
+        print("  " + ("✓ " if v else "✗ ") + h + " ← " + env + ("：已设置（" + str(len(v)) + " 个字符）" if v else "：没设置"))
+    if plan["missing"]:
+        print("    → 没设置的话多半会被拒。重新从浏览器复制 cURL 运行 python scripts/ta.py tap setup，会帮你存好")
+    if not plan["secret"]:
+        print("  - 没有配置登录凭证，先按不登录试")
+    if not ids:
+        print("3. 没有给 logId，只检查到这里。用法：python scripts/ta.py tap <logId>")
+        return 0
+    print("3. 连接并取数据（logId：" + "、".join(ids[:5]) + "）")
+    try:
+        r = I.tap_fetch(cfg, ids, timeout=20)
+    except ValueError as e:
+        m = str(e)
+        tip = ("接口地址不对：重新从 F12 复制 cURL 运行 tap setup" if "HTTP 404" in m else
+               "这个地址不接受这种请求方式：重新从 F12 复制 cURL 运行 tap setup" if "HTTP 405" in m else
+               "确认在公司网络 / VPN 里，浏览器能打开 TAP" if "打不开链接" in m else "")
+        print("  ✗ " + m + ("\n    → " + tip if tip else ""))
+        return 1
+    print("4. 返回内容")
+    enough = _tap_report(I, r, ids)
+    print("5. 结论：" + ("接口可以用。导入页填 logId 点“从 TAP 读取”，或运行 python scripts/ta.py triage --tap " + ",".join(ids) + " --name 批次名" if enough else "能连上，但字段不够，见上面 ✗"))
     return 0
 
 
@@ -807,8 +914,11 @@ def main():
     p.add_argument("file")
     p = sp.add_parser("ocr")
     p.add_argument("--import", dest="import_file")
-    p = sp.add_parser("tap", help="检查 TAP 接口能不能用（地址、网络、登录、返回字段）")
-    p.add_argument("log_ids", nargs="?", help="执行记录的 logId，多个用逗号隔开")
+    p = sp.add_parser("tap", help="TAP 接口：tap setup 从浏览器复制的 cURL 配置；tap <logId> 检查能不能用")
+    p.add_argument("log_ids", nargs="?", help="执行记录的 logId，多个用逗号隔开；写 setup 表示从浏览器复制的 cURL 配置接口")
+    p.add_argument("more", nargs="?", help="tap setup 时可选：用来试的 logId（默认用 cURL 里那个）")
+    p.add_argument("--file", help="tap setup：从文件读 cURL（默认读剪贴板）；用完请删掉这个文件")
+    p.add_argument("-y", "--yes", action="store_true", help="tap setup：不再询问，直接把凭证存成环境变量")
     p = sp.add_parser("basis", help="新增依据：列出待转换的描述，或写回转换结果")
     p.add_argument("action", nargs="?", choices=["list", "apply"], default="list")
     p.add_argument("file", nargs="?")

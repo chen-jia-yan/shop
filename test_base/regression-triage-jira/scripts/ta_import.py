@@ -1161,17 +1161,28 @@ def unwrap_json(obj, depth=0):
 
 
 # ---- TAP 接口：按执行记录的 logId 直接取用例结果
+# 配置（config/tap.json，只在本机）照着浏览器 F12 里那条请求抄：地址、请求方式、请求体（logId 的位置用 {{logId}} 占位）、
+# 固定请求头（workspace / project / SaaS id 这类编号）。登录凭证（x-Auth-Token、Csrf-Token、Cookie……）只记“放在哪个环境变量”，值不进文件。
+# 最省事的配法：python scripts/ta.py tap setup（读剪贴板里的 cURL，自动拆好、试一次、写配置、存环境变量）。
 TAP_PATH = "/api/task/automation/test/result/list"
 TAP_OK = {"0", "200", "0000", "00000", "success", "ok", "true"}
+TAP_SECRET_H = re.compile(r"cookie|token|auth|csrf|xsrf|session|passw|secret|ticket|jwt|sign", re.I)
+TAP_DROP_H = re.compile(r"^(user-agent|accept-encoding|accept-language|content-length|host|connection|sec-[\w-]+|pragma|cache-control|priority|dnt|"
+                        r"upgrade-insecure-requests|if-none-match|if-modified-since)$", re.I)
+TAP_LOG_KEY = re.compile(r"^log_?ids?(_?list)?$|^log_?id_?arr(ay)?$|^task_?log_?ids?(_?list)?$", re.I)
+TAP_ID_KEY = re.compile(r"^ids?(_?list)?$", re.I)
+TAP_DEFAULT_BODY = {"logIdList": ["{{logId:int}}"]}
 
 
-def tap_url(base: str) -> str:
-    """配置里填 TAP 地址（https://tap.xxx.com）或接口完整地址都可以。"""
+def tap_url(base: str, exact: bool = False) -> str:
+    """配置里填 TAP 网址（http://tap.xxx）、报告分享链接或接口完整地址都可以；exact=True（tap setup 写的）时原样用。"""
     b = (base or os.environ.get("TA_TAP_URL") or "").strip().rstrip("/")
     if not b:
-        raise ValueError("还没有配置 TAP 接口地址：把 config/tap.example.json 复制成 config/tap.json，填上 url（或设置环境变量 TA_TAP_URL）")
+        raise ValueError("还没有配置 TAP 接口：运行 python scripts/ta.py tap setup（或把 config/tap.example.json 复制成 config/tap.json 填 url）")
     if not re.match(r"https?://", b, re.I):
         raise ValueError("TAP 接口地址要以 http:// 或 https:// 开头：" + b)
+    if exact:
+        return b
     u = urllib.parse.urlparse(b)
     if "/api/" in u.path + "/":
         return b                                   # 填的是接口完整地址，原样用
@@ -1179,47 +1190,201 @@ def tap_url(base: str) -> str:
     return u.scheme + "://" + u.netloc + TAP_PATH
 
 
-def tap_items(base: str, log_ids, token_header: str = "Authorization"):
-    """POST {"logIdList": [...]} → 用例列表。登录凭证：环境变量 TA_TAP_TOKEN（放进 token_header 请求头）、TA_REPORT_COOKIE，
-    或这次会话里粘贴过的同一网站 cURL 带来的凭证。都只在内存里用，不写进文件。"""
+def tap_env_name(header: str, used=()) -> str:
+    """登录凭证请求头 → 放它的环境变量名。"""
+    h = header.lower()
+    name = ("TA_TAP_COOKIE" if h == "cookie" else "TA_TAP_CSRF" if ("csrf" in h or "xsrf" in h)
+            else "TA_TAP_TOKEN" if re.search(r"auth|token", h) else "")
+    if not name or name in used:
+        name = "TA_TAP_H_" + re.sub(r"[^A-Z0-9]+", "_", header.upper()).strip("_")
+    return name
+
+
+def _id_val(x, typ):
+    x = str(x).strip()
+    return int(x) if typ == "int" and re.fullmatch(r"\d{1,15}", x) else x
+
+
+def _tap_fill(o, ids, one):
+    """把请求体模板里的 {{logId}} 换成真实值：["{{logId}}"] → 全部 logId；"{{logId}}" → 当前这一个。"""
+    if isinstance(o, list) and len(o) == 1 and isinstance(o[0], str) and re.fullmatch(r"\{\{logId(:int)?\}\}", o[0]):
+        typ = "int" if o[0].endswith(":int}}") else "str"
+        return [_id_val(x, typ) for x in ids]
+    if isinstance(o, str) and re.fullmatch(r"\{\{logId(:int)?\}\}", o):
+        return _id_val(one, "int" if o.endswith(":int}}") else "str")
+    if isinstance(o, str) and "{{logId}}" in o:
+        return o.replace("{{logId}}", str(one))
+    if isinstance(o, dict):
+        return {k: _tap_fill(v, ids, one) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_tap_fill(v, ids, one) for v in o]
+    return o
+
+
+def _tap_has(o, list_form):
+    s = json.dumps(o, ensure_ascii=False)
+    return bool(re.search(r'\["\{\{logId(:int)?\}\}"\]', s)) if list_form else "{{logId" in s
+
+
+def tap_plan(cfg: dict, ids) -> dict:
+    """按配置拼出要发的请求（还不发）。返回 {url, method, headers, bodies:[(请求体, 本次的 logId)], missing:[(请求头, 环境变量)], secret:[请求头]}。"""
+    cfg = cfg or {}
+    url = tap_url(cfg.get("url") or "", bool(cfg.get("exact")))
+    method = str(cfg.get("method") or "POST").upper()
+    body = cfg["body"] if "body" in cfg else TAP_DEFAULT_BODY
+    hd = {"Accept": "application/json, text/plain, */*"}
+    if body is not None:
+        hd["Content-Type"] = "application/json"
+    hd.update({str(k): str(v) for k, v in (cfg.get("headers") or {}).items()})
+    secrets = {str(k): str(v) for k, v in (cfg.get("secretHeaders") or {}).items()}
+    # 以前的写法：TA_TAP_TOKEN 放进 tokenHeader 请求头；Cookie 也可以放 TA_TAP_COOKIE
+    if os.environ.get("TA_TAP_TOKEN") and "TA_TAP_TOKEN" not in secrets.values():
+        secrets[str(cfg.get("tokenHeader") or "Authorization")] = "TA_TAP_TOKEN"
+    if os.environ.get("TA_TAP_COOKIE") and "TA_TAP_COOKIE" not in secrets.values():
+        secrets["Cookie"] = "TA_TAP_COOKIE"
+    missing = []
+    for h, env in secrets.items():
+        v = os.environ.get(env, "").strip()
+        if v:
+            hd[h] = v
+        else:
+            missing.append((h, env))
+    if body is not None and _tap_has(body, True):
+        bodies = [(_tap_fill(body, ids, ids[0]), ids)]
+    elif (body is not None and _tap_has(body, False)) or "{{logId}}" in url:
+        bodies = [(_tap_fill(body, [x], x), [x]) for x in ids]      # 一次只能查一个 logId：逐个查再合并
+    else:
+        bodies = [(body, ids)]
+    return {"url": url, "method": method, "headers": hd, "bodies": bodies, "missing": missing, "secret": list(secrets)}
+
+
+def tap_fetch(cfg: dict, log_ids, timeout=40) -> dict:
+    """发请求、拆返回。返回 {rows, arr, url, bytes, ctype, code, message, requests}；出错抛 ValueError（说清楚是哪一步）。"""
     ids = [str(x).strip() for x in (log_ids if isinstance(log_ids, (list, tuple)) else re.split(r"[\s,，;；]+", str(log_ids or ""))) if str(x).strip()]
     if not ids:
         raise ValueError("请填写执行记录的 logId（多个用逗号或换行隔开）")
-    url = tap_url(base)
-    hd = {"Content-Type": "application/json", "Accept": "application/json"}
-    if os.environ.get("TA_TAP_TOKEN"):
-        hd[(token_header or "Authorization").strip() or "Authorization"] = os.environ["TA_TAP_TOKEN"].strip()
-    # logId 是数字时按数字发（接口要 list，元素类型不确定：纯数字发数字，其余发字符串）
-    body = json.dumps({"logIdList": [int(x) if re.fullmatch(r"\d{1,15}", x) else x for x in ids]})
-    try:
-        data, ctype, final = fetch(url, method="POST", headers=hd, body=body)
-    except ValueError as e:
-        if "需要登录" in str(e):
-            raise ValueError("TAP 接口要登录：设置环境变量 TA_TAP_TOKEN（或 TA_REPORT_COOKIE），或在“报告链接”框粘贴一次这个请求的 cURL，之后同一网站会自动带上凭证")
-        raise
-    text = decode_text(data)
-    try:
-        obj = unwrap_json(json.loads(text.lstrip("﻿")))
-    except ValueError:
-        if _login_page(text) or "<html" in text[:500].lower():
-            raise ValueError("TAP 接口返回的是网页不是数据，多半是没有登录凭证或已过期（设置 TA_TAP_TOKEN，或重新粘贴一次 cURL）")
-        raise ValueError("TAP 接口返回的不是 JSON（" + (ctype.split(";")[0] or "未知类型") + "）")
-    if isinstance(obj, dict) and "code" in obj and str(obj.get("code")).strip().lower() not in TAP_OK and not find_arrays(obj.get("data")):
-        raise ValueError("TAP 接口返回失败：code=" + str(obj.get("code")) + "，" + str(obj.get("message") or "") + (("（tid " + str(obj["tid"]) + "）") if obj.get("tid") else ""))
-    rows = obj.get("data") if isinstance(obj, dict) and "data" in obj else obj
-    if not find_arrays(rows) and not (isinstance(rows, list) and rows):
-        raise ValueError("TAP 接口没有返回用例（logId：" + "、".join(ids[:5]) + "）。请确认 logId 是“执行记录”的编号")
+    plan = tap_plan(cfg, ids)
+    miss = "、".join(env for _, env in plan["missing"])
+    arrs, first, total, last = [], None, 0, {}
+    for body, one in plan["bodies"]:
+        url = plan["url"].replace("{{logId}}", urllib.parse.quote(str(one[0])))
+        try:
+            data, ctype, final = fetch(url, method=plan["method"], headers=plan["headers"],
+                                       body=None if body is None else json.dumps(body, ensure_ascii=False), timeout=timeout)
+        except ValueError as e:
+            m = str(e)
+            if "需要登录" in m:
+                raise ValueError("TAP 接口要登录（" + re.sub(r".*(HTTP \d+).*", r"\1", m) + "）：" +
+                                 ("环境变量 " + miss + " 还没设置" if miss else "登录凭证过期了") + "。运行 python scripts/ta.py tap setup 重新从浏览器取一次")
+            raise
+        total += len(data)
+        text = decode_text(data)
+        try:
+            obj = unwrap_json(json.loads(text.lstrip("﻿")))
+        except ValueError:
+            if _login_page(text) or "<html" in text[:500].lower():
+                raise ValueError("TAP 接口返回的是网页不是数据，多半是登录凭证没带上或已过期" + ("（环境变量 " + miss + " 没设置）" if miss else "") +
+                                 "。运行 python scripts/ta.py tap setup 重新取一次")
+            raise ValueError("TAP 接口返回的不是 JSON（" + (ctype.split(";")[0] or "未知类型") + "）")
+        rows = obj.get("data") if isinstance(obj, dict) and "data" in obj else obj
+        if isinstance(obj, dict) and "code" in obj and str(obj.get("code")).strip().lower() not in TAP_OK and not find_arrays(rows):
+            raise ValueError("TAP 接口返回失败：code=" + str(obj.get("code")) + "，" + str(obj.get("message") or obj.get("msg") or "") +
+                             (("（tid " + str(obj["tid"]) + "）") if obj.get("tid") else "") +
+                             ("。常见原因：logId 不对，或凭证 / workspace、project、SaaS id 不对" if not miss else "。环境变量 " + miss + " 还没设置"))
+        found = find_arrays(rows)
+        arr = max((a["arr"] for a in found), key=len) if found else (rows if isinstance(rows, list) else [])   # 取最长的那个列表（分页返回里常有 columns 之类的短列表）
+        arrs.append(arr)
+        if first is None:
+            first, last = rows, (obj if isinstance(obj, dict) else {})
+        last_final, last_ctype = final, ctype
+    merged = first if len(arrs) == 1 else [x for a in arrs for x in a]
+    arr = arrs[0] if len(arrs) == 1 else merged
+    if not arr:
+        raise ValueError("TAP 接口没有返回用例（logId：" + "、".join(ids[:5]) + "）。请确认 logId 是“执行记录”的编号（F12 里这条请求的载荷 / Payload 里那个值）")
+    return {"rows": merged, "arr": arr, "url": last_final, "bytes": total, "ctype": last_ctype, "code": last.get("code"),
+            "message": last.get("message") or last.get("msg"), "requests": len(plan["bodies"]), "missing": plan["missing"], "ids": ids}
+
+
+def tap_items(cfg, log_ids):
+    """取用例 → 导入用的 [(文件名, 内容, 地址)] 和提醒。登录凭证只从环境变量读、只在内存里用。"""
+    if isinstance(cfg, str):
+        cfg = {"url": cfg}
+    r = tap_fetch(cfg, log_ids)
+    ids = r["ids"]
     name = "TAP 执行记录 " + "、".join(ids[:3]) + ("…" if len(ids) > 3 else "")
-    # 检查有没有执行结果、报错这两类关键字段（文档里列的字段不含这两项时提醒）
-    arr = next((a["arr"] for a in find_arrays(rows)), rows if isinstance(rows, list) else [])
-    cols = columns_of([flatten(x) for x in arr[:50] if isinstance(x, dict)])
+    cols = columns_of([flatten(x) for x in r["arr"][:50] if isinstance(x, dict)])
     m = guess_mapping(cols)
-    notes = ["TAP 接口：取到 " + str(len(arr)) + " 条用例，字段：" + "、".join(cols[:20])]
+    notes = ["TAP 接口：取到 " + str(len(r["arr"])) + " 条用例，字段：" + "、".join(cols[:20])]
     if not m.get("result"):
         notes.append("TAP 接口返回里没认出“执行结果”字段（通过 / 失败）。如果接口有这个字段，在下面字段对应里选上；如果确实没有，需要接口补上，否则分不出哪些失败")
     if not m.get("error") and not m.get("stack"):
         notes.append("TAP 接口返回里没认出“报错 / 日志”字段，分析只能靠截图；建议接口补上失败原因和日志")
-    return [(name + ".json", json.dumps(rows, ensure_ascii=False).encode("utf-8"), final)], notes
+    return [(name + ".json", json.dumps(r["arr"], ensure_ascii=False).encode("utf-8"), r["url"])], notes
+
+
+def _tap_find_id(o, pat, path=()):
+    """在请求体里找放 logId 的键：返回 (键路径, 原值)。"""
+    if isinstance(o, dict):
+        for k, v in o.items():
+            if pat.match(str(k)) and (isinstance(v, (str, int)) and not isinstance(v, bool) or
+                                      (isinstance(v, list) and v and all(isinstance(x, (str, int)) for x in v))):
+                return list(path) + [k], v
+        for k, v in o.items():
+            r = _tap_find_id(v, pat, list(path) + [k])
+            if r:
+                return r
+    return None
+
+
+def tap_from_curl(text: str) -> dict:
+    """浏览器 F12 里“复制为 cURL”的那条请求 → 配置。返回 {cfg, secrets(环境变量名→值，只在内存), sample(这次的 logId), notes}。"""
+    c = parse_curl(text)
+    if not c:
+        raise ValueError("看不懂这段 cURL。请在 F12 → Network 里右键那条请求 → Copy → Copy as cURL (cmd) 或 (bash)，整段复制")
+    cfg = {"url": c["url"], "exact": True, "method": c["method"], "headers": {}, "secretHeaders": {}}
+    secrets, notes, sample = {}, [], []
+    for k, v in c["headers"].items():
+        if TAP_DROP_H.match(k) or k.lower() in ("content-type", "accept"):
+            continue
+        if TAP_SECRET_H.search(k):
+            env = tap_env_name(k, secrets)
+            cfg["secretHeaders"][k] = env
+            secrets[env] = v
+        else:
+            cfg["headers"][k] = v
+    if c["body"]:
+        try:
+            body = json.loads(c["body"])
+        except ValueError:
+            raise ValueError("这条请求的请求体不是 JSON，不像是取用例的接口。请换成载荷（Payload）里有 logId 的那条请求")
+        hit = _tap_find_id(body, TAP_LOG_KEY) or _tap_find_id(body, TAP_ID_KEY)
+        if hit:
+            path, v = hit
+            one = v[0] if isinstance(v, list) else v
+            ph = "{{logId:int}}" if isinstance(one, int) else "{{logId}}"
+            sample = [str(x) for x in v] if isinstance(v, list) else [str(v)]
+            o = body
+            for k in path[:-1]:
+                o = o[k]
+            o[path[-1]] = [ph] if isinstance(v, list) else ph
+            notes.append("logId 放在请求体的 " + ".".join(map(str, path)) + (" 里（列表，一次可以查多个）" if isinstance(v, list) else "（一次查一个，多个会逐个查）"))
+        else:
+            notes.append("请求体里没认出放 logId 的字段（键名：" + "、".join(map(str, body.keys() if isinstance(body, dict) else []))[:120] +
+                         "），以后每次都按这次的请求体发。需要换 logId 时，在 config/tap.json 的 body 里把那个值改成 {{logId}}")
+        for k in ("pageSize", "size", "limit", "rows", "pageNum"):
+            if isinstance(body, dict) and isinstance(body.get(k), int) and k != "pageNum" and body[k] < 1000:
+                notes.append("请求体里有 " + k + "=" + str(body[k]) + "：一次最多取这么多条。用例更多时把 config/tap.json 里的 " + k + " 改大（比如 2000）")
+        cfg["body"] = body
+    else:
+        cfg["body"] = None
+        q = urllib.parse.parse_qsl(urllib.parse.urlparse(c["url"]).query, keep_blank_values=True)
+        for k, v in q:
+            if TAP_LOG_KEY.match(k) or TAP_ID_KEY.match(k):
+                sample = [v]
+                cfg["url"] = c["url"].replace(k + "=" + v, k + "={{logId}}", 1)
+                notes.append("logId 放在地址的 " + k + " 参数里")
+                break
+    return {"cfg": cfg, "secrets": secrets, "sample": sample, "notes": notes}
 
 
 def parse_many(files: list[tuple], urls: list[str] | tuple = (), tap: dict | None = None) -> dict:
@@ -1229,7 +1394,7 @@ def parse_many(files: list[tuple], urls: list[str] | tuple = (), tap: dict | Non
     items = list(files)
     if tap and tap.get("logIds"):
         try:
-            got, tn = tap_items(tap.get("url") or "", tap["logIds"], tap.get("tokenHeader") or "Authorization")
+            got, tn = tap_items({k: v for k, v in tap.items() if k != "logIds"}, tap["logIds"])
             items += got
             notes += tn
         except ValueError as e:

@@ -66,7 +66,7 @@
    python evals/selftest.py        导入、工作区、复核、历史记忆、Jira、本机服务
    ```
 3. 基准样本有差异：逐条确认是不是有意的改进；是，再运行 `python evals/check_consistency.py --update` 更新标准答案，并在提交说明里写清楚。
-4. 页面（`assets/`）只做显示和操作，不要在里面写判断逻辑。需要新数据就在 `ta_store.cases_view()` / `state()` / `case_detail()` 里加字段。
+4. 页面只有一份：`scripts/ta_assets.py`（`FILES["home.js"]` 这样按文件分段，直接改里面的内容；页面代码里不能出现连续三个单引号）。只做显示和操作，不要在里面写判断逻辑。升版本时 `SKILL.md` 的 version 和 `ta_assets.py` 的 `VERSION` 一起改，自检会核对。需要新数据就在 `ta_store.cases_view()` / `state()` / `case_detail()` 里加字段。
 
 ## 六、给 AI 的维护指令
 

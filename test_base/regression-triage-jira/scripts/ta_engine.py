@@ -42,27 +42,46 @@ SKILL_VERSION = _skill_version()
 ASSET_FILES = ("index.html", "app.css", "core.js", "home.js", "triage.js", "rerun.js", "jira.js", "config.js")
 
 
-def asset_problems() -> list:
-    """页面文件（assets/）各自带一行 `ta-assets <版本>`，必须和 SKILL.md 的版本一致。
-    版本号只看 SKILL.md 时，复制时 assets/ 没覆盖成功也会显示新版本号、页面却是旧样式；这里逐个文件核对。"""
-    bad = []
-    for name in ASSET_FILES:
-        f = ROOT / "assets" / name
+_PAGES = {}
+
+
+def _pages():
+    """页面只有一份：scripts/ta_assets.py（按本 skill 目录的路径加载，不会用到别处的同名文件）。返回 (FILES, 错误说明)。"""
+    if not _PAGES:
+        f = ROOT / "scripts" / "ta_assets.py"
         try:
-            m = re.search(r"ta-assets\s+([\w.\-]+)", f.read_text(encoding="utf-8", errors="replace")[:400])
-        except OSError:
-            bad.append("assets/" + name + " 不存在")
-            continue
-        if not m:
-            bad.append("assets/" + name + " 是旧版本（没有版本标记）")
-        elif m.group(1) != SKILL_VERSION:
-            bad.append("assets/" + name + " 是 v" + m.group(1) + "，应为 v" + SKILL_VERSION)
-    return bad
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("ta_assets", str(f))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _PAGES["files"], _PAGES["ver"] = dict(mod.FILES), str(getattr(mod, "VERSION", "?"))
+        except Exception as e:  # noqa: BLE001  文件缺失 / 被改坏
+            _PAGES["files"], _PAGES["ver"], _PAGES["err"] = {}, "", "scripts/ta_assets.py " + ("不存在" if not f.is_file() else "读不出来（" + str(e)[:80] + "）")
+    return _PAGES
+
+
+def asset_problems() -> list:
+    """页面能不能用：ta_assets.py 在、版本和 SKILL.md 一致、文件齐全。返回空表示页面一定是这个版本。"""
+    p = _pages()
+    if p.get("err"):
+        return [p["err"]]
+    if p["ver"] != SKILL_VERSION:
+        return ["scripts/ta_assets.py 是 v" + p["ver"] + "，SKILL.md 是 v" + SKILL_VERSION]
+    miss = [n for n in ASSET_FILES if n not in p["files"]]
+    return ["scripts/ta_assets.py 缺少 " + "、".join(miss)] if miss else []
+
+
+def asset_text(name: str) -> str:
+    """页面文件内容（只从 scripts/ta_assets.py 取；skill 里的 assets/ 文件夹已经不用了，留着也不会读）。"""
+    f = _pages()["files"]
+    if name not in f:
+        raise OSError("没有页面文件 " + name + "（" + "；".join(asset_problems() or ["scripts/ta_assets.py 里没有"]) + "）")
+    return f[name]
 
 
 def asset_hint(bad) -> str:
-    return ("页面文件和 SKILL.md 版本不一致，生成的页面会是旧样式：\n   - " + "\n   - ".join(bad) +
-            "\n   处理：把新版 skill 的 assets/ 整个文件夹复制过来覆盖（先删掉旧的 assets/ 再复制，别用“跳过同名文件”），然后重新运行。")
+    return ("页面文件和 SKILL.md 版本不一致：\n   - " + "\n   - ".join(bad) +
+            "\n   处理：把新版 skill 的 scripts/ 文件夹和 SKILL.md 一起复制过来覆盖，然后重新运行。")
 
 # ======================= 分类（config/categories.json） =======================
 # 内置判断用到的 9 个 code 不要改（名称、颜色、说明随便改）；新增分类直接在文件里加

@@ -1,4 +1,4 @@
-"""测试分析助手的本机服务：页面（assets/）和接口都在这里，只监听 127.0.0.1，别的电脑访问不到。
+"""测试分析助手的本机服务：页面（scripts/ta_assets.py）和接口都在这里，只监听 127.0.0.1，别的电脑访问不到。
 
 页面只负责显示和收集操作，分析、导入、截图识别、Jira 起草和提交都由 Python 完成（ta_store / ta_engine / ta_jira）。
 启动：双击桌面的“测试分析助手”（python scripts/ta.py shortcut 创建），或「打开测试分析助手.bat」，或 python scripts/ta.py open。
@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import ta_store as T
 
-ASSETS = T.ROOT / "assets"
+
 VERSION = T.E.SKILL_VERSION   # 来自 SKILL.md；ta.py open 发现开着的是别的版本 / 别的目录的助手会先把它关掉
 
 
@@ -146,22 +146,20 @@ def make_handler(st: T.Store, port: int):
                             return self._send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
                     return self._json(404, {"error": "没有这个文件"})
                 name = "index.html" if p in ("/", "") else p.lstrip("/")
-                f = (ASSETS / name).resolve()
-                if ASSETS.resolve() in f.parents and f.is_file():
-                    ct = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-                    if ct.startswith("text/") or f.suffix == ".js":
-                        ct = ("text/javascript" if f.suffix == ".js" else ct) + "; charset=utf-8"
-                    body = f.read_bytes()
-                    if f.name == "index.html":
+                if name in T.E.ASSET_FILES:  # 页面只有一份：scripts/ta_assets.py
+                    ct = {"html": "text/html", "css": "text/css", "js": "text/javascript"}[name.rsplit(".", 1)[1]] + "; charset=utf-8"
+                    bad = T.E.asset_problems()
+                    if bad and name == "index.html":  # 页面文件不对：直接说清楚，不显示旧样式
+                        from html import escape
+                        msg = '<!DOCTYPE html><meta charset="utf-8"><title>测试分析助手</title><pre style="font:15px/1.7 sans-serif;padding:24px;color:#b91c1c;white-space:pre-wrap">' + escape(T.E.asset_hint(bad)) + "</pre>"
+                        return self._send(500, msg.encode("utf-8"), ct)
+                    try:
+                        body = T.E.asset_text(name).encode("utf-8")
+                    except OSError:
+                        return self._json(404, {"error": "没有这个页面"})
+                    if name == "index.html":
                         body = body.replace(b'<span class="ver" title="版本">v?</span>', ver_badge().encode("utf-8"))
-                        bad = T.E.asset_problems()
-                        if bad:  # assets/ 没覆盖成功：页面顶上直接说清楚，不让人对着旧样式找原因
-                            from html import escape
-                            warn = ('<div style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#b91c1c;color:#fff;padding:10px 16px;font:14px/1.6 sans-serif;white-space:pre-wrap">'
-                                    + escape(T.E.asset_hint(bad)) + "</div>")
-                            body = body.replace(b"</body>", warn.encode("utf-8") + b"</body>")
-                    # 页面文件不让浏览器缓存：升级后刷新就是新样式
-                    return self._send(200, body, ct)
+                    return self._send(200, body, ct)   # _send 带 no-store，升级后刷新就是新样式
                 self._json(404, {"error": "没有这个页面"})
             except T.UserError as e:
                 self._json(400, {"error": str(e)})

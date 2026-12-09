@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import shutil
 import sys
@@ -326,6 +327,22 @@ def t_follow(tmp: Path):
         def do_POST(self):   # 模拟平台接口：要带 token，返回用例列表（截图要带同样的 token 才能取）
             n = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(n) or b"{}")
+            if self.path == "/gw/tap/api/log/case/page":   # 模拟公司里的真实写法：路径和文档不同，要带 workspace / project / SaaS id 和登录凭证
+                need = {"workspace-id": "ws9", "project-id": "pj7", "saas-id": "fwd", "x-auth-token": "tok123", "csrf-token": "cs456"}
+                ok = all(self.headers.get(k) == v for k, v in need.items()) and "SESSION=abc" in (self.headers.get("Cookie") or "")
+                if not ok:
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                rows = [{"caseNum": "TC_%03d" % i, "caseName": "用例%d" % i, "caseResult": "FAIL" if i % 3 == 0 else "PASS", "errorMsg": "boom" if i % 3 == 0 else ""}
+                        for i in range(1, 7)] if body.get("logId") in (201, 202) else []
+                out = json.dumps({"code": 200, "msg": "ok", "data": {"total": len(rows), "records": rows}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+                return
             if self.path.endswith("/api/task/automation/test/result/list"):   # 模拟 TAP 接口：data 是字符串（Response<String>）
                 ids = body.get("logIdList") or []
                 rows = [{"caseName": "保单查询", "caseNum": "TC_LAS_001", "testClass": "TestPolicy", "testMethod": "test_01_query", "testCaseDescription": "查询保单",
@@ -414,6 +431,48 @@ def t_follow(tmp: Path):
         check("TAP 接口：code 不是成功时说明原因", not p["tables"] and p["errors"] and "logId not found" in p["errors"][0], p["errors"])
         p = I.parse_many([], [], {"url": base.rstrip("/"), "logIds": "102"})
         check("TAP 接口：没有执行结果字段时提醒", p["tables"] and any("执行结果" in n for n in p["notes"]), p["notes"])
+        # TAP 接口：从浏览器复制的 cURL 配置（路径和文档不同、logId 单个、要带 workspace / project / SaaS id、x-Auth-Token、Csrf-Token、Cookie）
+        tc = ("curl '" + base + "gw/tap/api/log/case/page' \\\n  -H 'Accept: application/json, text/plain, */*' \\\n  -H 'Content-Type: application/json;charset=UTF-8' \\\n"
+              "  -H 'Workspace-Id: ws9' \\\n  -H 'Project-Id: pj7' \\\n  -H 'Saas-Id: fwd' \\\n  -H 'x-Auth-Token: tok123' \\\n  -H 'Csrf-Token: cs456' \\\n"
+              "  -b 'SESSION=abc; lang=zh' \\\n  -H 'User-Agent: Mozilla/5.0' \\\n  --data-raw '{\"logId\":201,\"pageNum\":1,\"pageSize\":20}' \\\n  --compressed")
+        g = I.tap_from_curl(tc)
+        cfg = g["cfg"]
+        flat = json.dumps(cfg, ensure_ascii=False)
+        check("TAP setup：凭证拆到环境变量、不进配置", all(s not in flat for s in ("tok123", "cs456", "SESSION=abc"))
+              and set(g["secrets"]) == {"TA_TAP_TOKEN", "TA_TAP_CSRF", "TA_TAP_COOKIE"} and g["secrets"]["TA_TAP_TOKEN"] == "tok123", (cfg, list(g["secrets"])))
+        check("TAP setup：workspace / project / SaaS id 留作固定请求头", cfg["headers"] == {"Workspace-Id": "ws9", "Project-Id": "pj7", "Saas-Id": "fwd"}, cfg["headers"])
+        check("TAP setup：认出 logId 的位置", cfg["body"]["logId"] == "{{logId:int}}" and g["sample"] == ["201"] and cfg["exact"] and cfg["url"].endswith("/gw/tap/api/log/case/page"), cfg)
+        check("TAP setup：提醒 pageSize 太小", any("pageSize" in n for n in g["notes"]), g["notes"])
+        cfg["body"]["pageSize"] = 2000
+        keep = {k: os.environ.get(k) for k in g["secrets"]}
+        try:
+            for k in g["secrets"]:
+                os.environ.pop(k, None)
+            try:
+                I.tap_fetch(cfg, ["201"])
+                msg = ""
+            except ValueError as e:
+                msg = str(e)
+            check("TAP 接口：没设凭证时说清楚是哪个环境变量", "TA_TAP_TOKEN" in msg and "tap setup" in msg, msg)
+            os.environ.update(g["secrets"])
+            r = I.tap_fetch(cfg, "201,202")
+            check("TAP 接口：按 cURL 配置取到（多个 logId 逐个查再合并）", len(r["arr"]) == 12 and r["requests"] == 2, (r["requests"], len(r["arr"])))
+            got, _ = I.tap_items(cfg, "201")
+            m = I.guess_mapping(I.columns_of([I.flatten(x) for x in json.loads(got[0][1])]))
+            check("TAP 接口：分页返回（data.records）也能拆出用例", m.get("result") == "caseResult", m)
+            try:
+                I.tap_fetch(cfg, ["999"])
+                msg = ""
+            except ValueError as e:
+                msg = str(e)
+            check("TAP 接口：logId 不对时说明", "没有返回用例" in msg, msg)
+        finally:
+            for k, v in keep.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        check("TAP setup：网页地址不当成接口", "/api/" not in I.tap_from_curl("curl 'http://h/task/share/automation-task-report?reportId=36'")["cfg"]["url"])
         check("字符串里的 JSON 也能读", I.parse_file("x.json", json.dumps({"code": 0, "data": json.dumps([{"caseName": "A", "caseResult": "FAIL"}])}))["tables"][0]["rows"][0]["caseName"] == "A")
         I.HOST_HEADERS.clear()
     finally:
@@ -443,8 +502,20 @@ def t_report(st, rid):
     check("分析报告：带着这一批每条失败用例的完整日志", det and all(c["uid"] in det for c in snap["state"]["cases"] if c.get("failed") and c["run"] == rid), list(det)[:3])
     p = st.write_report(rid)
     check("分析报告：固定位置", p.name == "测试分析报告.html" and p.exists(), p)
-    check("页面文件：每个都是 SKILL.md 的版本", E.asset_problems() == [], E.asset_problems())
-    check("分析报告：页面标记的版本和 SKILL.md 一致", ("ta-assets " + E.SKILL_VERSION) in page and ('>v' + E.SKILL_VERSION + '</span>') in page)
+    check("页面文件：scripts/ta_assets.py 齐全、版本和 SKILL.md 一致", E.asset_problems() == [], E.asset_problems())
+    old_dir = E.ROOT / "assets"
+    planted = not old_dir.exists()
+    if planted:   # 电脑上还留着以前的 assets/（旧样式）：页面和报告都不能用到它
+        old_dir.mkdir()
+        for n in E.ASSET_FILES:
+            (old_dir / n).write_text("OLD-STYLE 分类与重跑标准", encoding="utf-8")
+    try:
+        rp = st.report_html(rid)
+        check("留着旧的 assets/ 也不会用到：报告是新版页面", "OLD-STYLE" not in rp and "判断依据" in rp and "分类与重跑标准" not in rp)
+    finally:
+        if planted:
+            shutil.rmtree(old_dir, ignore_errors=True)
+    check("分析报告：版本号和 SKILL.md 一致", ('>v' + E.SKILL_VERSION + '</span>') in page)
     old = E.SKILL_VERSION
     try:
         E.SKILL_VERSION = "0.0.0-old"
@@ -452,11 +523,10 @@ def t_report(st, rid):
             st.report_html(rid)
             ok = False
         except T.UserError as e:
-            ok = "assets/" in str(e)
-        check("页面文件版本不一致时不生成报告", ok)
+            ok = "ta_assets.py" in str(e)
+        check("页面文件版本和 SKILL.md 不一致时不生成报告", ok)
     finally:
         E.SKILL_VERSION = old
-
 
 def t_server(st, rid):
     import ta_server

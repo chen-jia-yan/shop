@@ -132,10 +132,13 @@ workspace/
 ## 6.1 `config/tap.json`（TAP 接口，只放本机）
 
 ```json
-{"url": "https://tap.公司域名", "tokenHeader": "Authorization"}
+{"url": "http://tap.公司域名/实际接口路径", "exact": true, "method": "POST",
+ "body": {"logId": "{{logId:int}}", "pageSize": 2000},
+ "headers": {"Workspace-Id": "…", "Project-Id": "…", "Saas-Id": "…"},
+ "secretHeaders": {"x-Auth-Token": "TA_TAP_TOKEN", "Csrf-Token": "TA_TAP_CSRF", "Cookie": "TA_TAP_COOKIE"}}
 ```
 
-从 `config/tap.example.json` 复制。`url` 填 TAP 地址会自动接上 `/api/task/automation/test/result/list`，也可以填完整地址；也可以用环境变量 `TA_TAP_URL`。导入时 POST `{"logIdList": [...]}`，返回的 `data` 是字符串时自动解析。登录凭证只放环境变量 `TA_TAP_TOKEN`（放进 `tokenHeader` 请求头）或 `TA_REPORT_COOKIE`。**这个文件不发给页面、不进分析报告、不写进 jira.json**，页面只知道“配没配好”（`meta.tapReady`）；不要随 skill 分享（已在 .gitignore）。
+由 `ta.py tap setup` 从浏览器复制的 cURL 生成（`I.tap_from_curl`）：请求体里放 logId 的位置写成 `{{logId}}`（`:int` 按数字发；写成 `["{{logId}}"]` 表示一次传全部 logId，否则逐个请求再合并）；`headers` 是固定请求头；`secretHeaders` 是“登录凭证请求头 → 环境变量名”，值只在环境变量里，请求时从环境变量读进内存（`I.tap_plan`）。旧写法 `{"url": "https://tap.xxx", "tokenHeader": "Authorization"}` 仍然可用：`exact` 不为 true 时 `url` 只取域名、接上 `/api/task/automation/test/result/list`，POST `{"logIdList": [...]}`，凭证 `TA_TAP_TOKEN`。返回取最长的用例列表（`data` 是字符串、分页 `data.records` 都行）。**这个文件不发给页面、不进分析报告、不写进 jira.json**，页面只知道“配没配好”（`meta.tapReady`）；不要随 skill 分享（已在 .gitignore）。
 `system` 是默认值，批次有系统时用批次的；`rootCauseField` 填了就把分类代码写进这个字段。`rerunUrl` 填了之后，“一键重跑”会 POST `{"run": 批次名, "cases": [用例ID]}`。
 每张单自动加两个标签：`triage-<草稿编号>`（防止重复提交同一张草稿）、`tasig-<报错指纹>`（提交前查有没有未关闭的同一报错的单）。
 

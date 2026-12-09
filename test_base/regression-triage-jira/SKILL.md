@@ -4,13 +4,13 @@ description: 分析自动化回归测试（TAP 平台上的 NBS / LAS / Smart / 
 compatibility: Windows + Python 3.10+（只用 Python 自带的库，不用 pip 安装）。截图文字识别用 Windows 自带 OCR。提交 Jira 需要本机环境变量 JIRA_BASE_URL、JIRA_API_TOKEN（Cloud 还要 JIRA_EMAIL）。
 metadata:
   owner: IT QA team (Guangzhou)
-  version: "3.4.1"
+  version: "3.5.0"
   jira-project: ROTQA
 ---
 
 # 回归失败分诊与 Jira 起草（测试分析助手）
 
-skill 自带一个本机页面（`assets/`），只负责显示和操作；**分析、导入、截图识别、Jira 起草和提交全部由 `scripts/` 的 Python 完成**，页面和命令行同一套判断。服务只监听 127.0.0.1，数据不出本机。
+skill 自带一个本机页面（只有一份：`scripts/ta_assets.py`），只负责显示和操作；**分析、导入、截图识别、Jira 起草和提交全部由 `scripts/` 的 Python 完成**，页面和命令行同一套判断。服务只监听 127.0.0.1，数据不出本机。
 
 ## 怎么用
 
@@ -28,7 +28,7 @@ skill 自带一个本机页面（`assets/`），只负责显示和操作；**分
 - `ta.py triage`、`ta.py analyze`（含导入重跑结果）、`ta.py record` 都会自动生成 / 更新报告，并打印“分析报告：<路径>”。
 - 用户已经在页面里导入和分析的，最后运行 `python scripts/ta.py report <批次>` 生成报告。
 - 结束前检查命令输出里有“分析报告：”这一行；没有就运行 `ta.py report`。**没有报告不算完成。** 不要另外手写 HTML、Markdown 报告或别的页面代替它。
-- **只用本 SKILL.md 所在目录里的脚本**：命令写成 `python <本 SKILL.md 所在目录>/scripts/ta.py …`，不要用电脑上别处的旧副本，也不要沿用以前对话里的路径。每条命令第一行会打印 `测试分析助手 v<版本> · <目录>`，**版本必须和本文件开头的 version 一致、目录必须是本 skill 的目录**，不一致就停下来告诉用户“电脑上有旧版 skill 在运行”。第二行如果是 `✗ 页面文件和 SKILL.md 版本不一致`，说明 `assets/` 没有覆盖成功（这时不会生成报告），把这段提示原样告诉用户，让用户重新复制 `assets/` 文件夹，不要自己改页面文件或另做页面。
+- **只用本 SKILL.md 所在目录里的脚本**：命令写成 `python <本 SKILL.md 所在目录>/scripts/ta.py …`，不要用电脑上别处的旧副本，也不要沿用以前对话里的路径。每条命令第一行会打印 `测试分析助手 v<版本> · <目录>`，**版本必须和本文件开头的 version 一致、目录必须是本 skill 的目录**，不一致就停下来告诉用户“电脑上有旧版 skill 在运行”。第二行如果是 `✗ 页面文件和 SKILL.md 版本不一致`，说明 `scripts/ta_assets.py`（页面）缺失或是旧的（这时不会生成报告），把这段提示原样告诉用户，让用户把新版的 `scripts/` 和 `SKILL.md` 一起复制过去，不要自己改页面文件或另做页面。skill 目录里如果还有以前的 `assets/` 文件夹，不用管，程序不会读它。
 - **只发本次命令打印的报告路径**：不要打开 `workspace/reports/` 里以前生成的报告，也不要自己写 HTML 页面。打开的页面左上角会显示 v<版本>，和本文件一致才对。
 - 报告默认显示这一批，同时带着这一批之前 90 天内的批次（只有列表数据，不含截图和日志），工作台的周期统计、趋势、各系统对比才完整。报告只能查看；要确认、改分类、重跑、提 Jira，在助手里操作（报告右上角“在助手中打开”）。
 
@@ -57,7 +57,7 @@ skill 自带一个本机页面（`assets/`），只负责显示和操作；**分
 
 规则只认关键字、看不到图片。AI 负责补两块：**看截图**、**读懂报错的意思**。
 
-1. **一条命令完成导入和分析**：`python scripts/ta.py triage <报告链接或文件> --name 批次名 --env U401 --system LAS`（系统不写会自动识别）；从 TAP 直接取用 `python scripts/ta.py triage --tap <logId>[,<logId>…] --name 批次名`（接口地址写在本机文件 `config/tap.json`，页面上不显示；接不通时先跑 `python scripts/ta.py tap <logId>` 看哪一步有问题）。会导入、识别截图文字、分析、生成报告、后台打开页面，并打印结论和“还要看截图”的清单（同一组只列一张代表截图）。用户已在页面导入的，用 `ta.py list` 找批次，跳到第 2 步。
+1. **一条命令完成导入和分析**：`python scripts/ta.py triage <报告链接或文件> --name 批次名 --env U401 --system LAS`（系统不写会自动识别）；从 TAP 直接取用 `python scripts/ta.py triage --tap <logId>[,<logId>…] --name 批次名`（接口配置在本机文件 `config/tap.json`，页面上不显示。还没配置或凭证过期时，让用户在浏览器 F12 → Network 里右键取用例的那条请求 → Copy as cURL，自己在命令行运行 `python scripts/ta.py tap setup`；**不要让用户把 cURL、Token、Cookie 发到对话里**。接不通时先跑 `python scripts/ta.py tap <logId>` 看哪一步有问题）。会导入、识别截图文字、分析、生成报告、后台打开页面，并打印结论和“还要看截图”的清单（同一组只列一张代表截图）。用户已在页面导入的，用 `ta.py list` 找批次，跳到第 2 步。
    - 输出里有“有 N 条新增依据还没转成规则”时：先运行 `python scripts/ta.py basis`，逐条把同事写的描述转成提示词库词条（`lexicon`）或自定义规则（`custom`），转不了的写 `reject` 并说明原因，存成 json 后 `python scripts/ta.py basis apply 文件`。只用描述里写明的原文，不要猜。
 2. **看截图**：`python scripts/ta.py shots <批次>` 给出要看的用例、截图完整路径、`checklist`（看图时逐项抄下来的内容）、`categories`（每类的判别标准）。先打开第一张截图确认自己能看图；看不到图片（模型不支持或只拿到文件名）→ 告诉用户“当前模型不能看图”，只依据报错、`ocr_text`、`auto_look` 判断。
    对每条代表截图按 `checklist` 看：**弹窗标题和正文逐字抄**（不翻译、不概括、看不清不写），窗口标题，红字提示，按钮是否灰色，停在哪个窗口。
@@ -100,7 +100,7 @@ skill 自带一个本机页面（`assets/`），只负责显示和操作；**分
 6. **数据库状态不能推测。** “数据不存在 / 数据正常”只能来自人工核查结果。
 7. **业务报错弹窗不是干扰。** 只有 `noise_popups` 和提示词库里归为 Popup_Interference 的才算干扰。
 8. **未经人工审核不写入 Jira。** 只有页面上“审核通过”的单才能导出或提交；提交前先预检（按报错指纹标签 `tasig-…` 和用例ID 查重）。
-9. **账号只放环境变量。** Jira Token、TAP 凭证（TA_TAP_TOKEN）不写进页面、配置文件或对话；TAP 接口地址只在本机 `config/tap.json`，不要在对话或报告里写出来。
+9. **账号只放环境变量。** Jira Token、TAP 凭证（TA_TAP_TOKEN / TA_TAP_CSRF / TA_TAP_COOKIE）不写进页面、配置文件或对话；TAP 接口地址和 Workspace / Project / SaaS id 只在本机 `config/tap.json`，不要在对话或报告里写出来。
 10. **每次都交付分析报告。** 最终产物固定是 `测试分析报告.html`（助手页面），用 `ta.py` 生成，不自己另做页面或文档代替；路径必须发给用户。
 
 ## 文件
@@ -108,8 +108,8 @@ skill 自带一个本机页面（`assets/`），只负责显示和操作；**分
 ```
 打开测试分析助手.bat      双击启动
 SKILL.md / README.md
-assets/                  页面（core 框架、home 工作台和导入、triage 分诊和证据、rerun 重跑和分派、jira、config）
 scripts/
+  ta_assets.py           页面（唯一一份）：core 框架、home 工作台和导入、triage 分诊和证据、rerun 重跑和分派、jira、config
   ta.py                  命令行：open / triage / analyze / list / show / shots / record / report / export / ocr / basis / tap / check
   ta_engine.py           判断逻辑（唯一一份）：分类、判定等级、日志 + 截图合并、提示词库、归组、跨批次、洞察
   ta_import.py           读取报告：链接、cURL、html/mhtml（含截图）、json、allure、junit、csv
@@ -123,7 +123,7 @@ config/
   rules.default.json     默认规则和默认提示词库（升级时新增的自动合并进来）
   corrections.json       纠错样本（团队共用）
   jira.json              Jira 字段配置
-  tap.example.json       TAP 接口地址模板（复制成 tap.json，只放本机，不分享）
+  tap.example.json       TAP 接口配置示例（`ta.py tap setup` 从 cURL 生成 tap.json，只放本机，不分享）
 evals/                   check_consistency.py（基准样本）、selftest.py（自检）
 references/              分类标准、分析方法、维护方法、数据格式、Jira 模板
 workspace/               运行时数据（本机）：runs/、history.json（历史记忆）、reports/<批次名>/测试分析报告.html

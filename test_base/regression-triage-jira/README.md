@@ -60,19 +60,25 @@
 - 服务只监听 127.0.0.1，别的电脑访问不到。左侧菜单最下面“退出助手”可以关掉。运行记录在 `workspace\server.log`，打不开时看这里。
 - `workspace/` 是你自己的数据（批次、截图、草稿、历史记忆），不要放进代码库或发给别人。
 - `config/` 是团队共用的分类、规则、提示词库和配置，跟着 skill 一起同步。
-- **升级后页面还是旧样式**：页面长什么样只由 `assets/` 决定，版本号却写在 `SKILL.md` 里。复制时 `assets/` 没被覆盖（选了“跳过同名文件”、只复制了 scripts、复制到了另一个目录），就会出现“版本号是新的、样式是旧的”。现在 `assets/` 里每个文件第一行都有 `ta-assets <版本>`，和 `SKILL.md` 不一致时命令会报 `✗ 页面文件和 SKILL.md 版本不一致` 并列出是哪个文件，也不会生成报告。处理：删掉旧的 `assets/`，把新版的整个 `assets/` 复制过去，再运行 `python scripts/ta.py check`。
+- **页面只有一份**：在 `scripts/ta_assets.py` 里，跟着 `scripts/` 一起复制。从 3.5.0 起 skill 里没有 `assets/` 文件夹了；电脑上以前的 skill 目录里如果还留着 `assets/`，程序不会读它，可以直接删掉。页面和 `SKILL.md` 版本对不上时，命令会报 `✗ 页面文件和 SKILL.md 版本不一致`，也不会生成报告，这时把新版的 `scripts/` 和 `SKILL.md` 一起复制过去。
 
 ## TAP 接口（直接按 logId 读取执行结果）
 
-1. **找真实的接口地址和 logId**：浏览器打开一份 TAP 自动化报告，按 F12 → Network（网络）→ 刷新页面，在过滤框输入 `result/list`，点开那条请求：
-   - Headers → Request URL：接口完整地址（确认是不是“域名 + /api/task/automation/test/result/list”）；
-   - Payload（载荷）：`logIdList` 里的值就是 logId；
-   - Request Headers：有 `Authorization` / `token` 之类 → 要 Token；只有 `Cookie` → 要 Cookie；都没有 → 不用登录。
-2. **填地址**：把 `config/tap.example.json` 复制成 `config/tap.json`，`url` 填 TAP 网址（例如 `http://tap-ctc.fwdasia.intranet`）；如果第 1 步看到的地址不是“域名 + /api/task/…”，就填那个完整地址。请求头不叫 Authorization 时改 `tokenHeader`。这个文件只在本机，页面和报告里都看不到。
-3. **要登录时设置凭证**（Windows，命令行窗口执行一次，之后新开的窗口都有效）：
-   ```
-   setx TA_TAP_TOKEN "Bearer eyJ……（Authorization 后面的整段，原样复制）"
-   setx TA_REPORT_COOKIE "SESSION=……; xxx=……（Cookie 后面的整段）"
-   ```
-   设置后**关掉所有命令行窗口和助手，重新打开**才生效。凭证会过期，过期后重新复制再 setx 一次。也可以不设置：F12 里右键这条请求 → Copy → Copy as cURL (cmd)，粘贴到导入页“报告链接”框导入一次，助手这次运行期间会记住凭证（只在内存里）。
-4. **检查**：`python scripts/ta.py tap <logId>`，逐步显示 地址 → 凭证 → 连接 → 返回 → 字段，哪一步不通会说原因和怎么改。全是 ✓ 后，导入页填 logId 点“从 TAP 读取”。
+TAP 真正取用例的接口地址、参数、要带的请求头，以浏览器里看到的为准。接口文档写的路径、`reportId`，和页面实际发的请求不一样很正常：分享链接上的 `reportId` 是报告页面用的，取用例的请求用的是 `logId`。所以不用手抄，**让助手照着浏览器那条请求学一遍**：
+
+1. **找到那条请求**：浏览器打开这次执行的报告页面，F12 → Network（网络）→ 点 **Fetch/XHR** → 刷新页面。逐条点开，找 **Payload（载荷）里有 logId**、**Response（响应）里是用例列表**（能看到用例名、PASS / FAIL）的那条。地址里一般有 `result`、`case`、`log` 之类的词，带 `/api/`。
+2. **复制**：右键这条请求 → Copy → **Copy as cURL (cmd)**（bash 版也行）。
+3. **让助手配置**：命令行运行 `python scripts/ta.py tap setup`。它会读剪贴板里的 cURL，然后：
+   - 拆出接口地址、请求方式、请求体，认出 logId 放在哪（以后换成你填的 logId）；
+   - `Workspace-Id`、`Project-Id`、`Saas-Id` 这类编号当作固定请求头，写进 `config/tap.json`；
+   - `x-Auth-Token`、`Csrf-Token`、`Cookie` 这类登录凭证**不写进文件**，只显示前几位；
+   - **先用这份凭证真的请求一次**，打印取到几条用例、几条失败、认出了哪些字段。请求成功才保存配置；
+   - 问你要不要把凭证存成本机环境变量（`TA_TAP_TOKEN`、`TA_TAP_CSRF`、`TA_TAP_COOKIE`），选 y 就用 setx 存好。
+4. **确认接对了**：关掉命令行窗口，新开一个，运行 `python scripts/ta.py tap <logId>`，第 4 步显示的“失败 N 条”和 TAP 页面上这次执行的失败数一致，就是接对了。之后导入页填 logId 点“从 TAP 读取”，或者 `python scripts/ta.py triage --tap <logId> --name 批次名`。
+
+常见情况：
+- **401 / 403、返回网页、“凭证过期”**：Token 和 Cookie 一般几小时到一天就会过期。浏览器里刷新 TAP，重新复制 cURL，再运行一次 `tap setup`。
+- **取到数据但“没认出执行结果”**：复制的不是用例列表那条请求（比如是报告概要、菜单），回到第 1 步换一条。
+- **只取到 20 条**：请求体里有 `pageSize`，`tap setup` 会提醒。把 `config/tap.json` 里的 `pageSize` 改大（比如 2000）。
+- **setx 提示太长**：Cookie 超过 1024 个字符时 setx 存不了。每次在 PowerShell 里先执行 `$env:TA_TAP_COOKIE="…"` 再运行，或者只存 Token（不少接口不需要 Cookie，可以去掉试试）。
+- `config/tap.json` 只在本机（已在 .gitignore），页面和分析报告里都看不到；凭证的值只在环境变量里，不要发到对话或群里。`tap <logId>` 的输出只有结构和条数，可以发给维护人看。
