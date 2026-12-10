@@ -1,0 +1,14 @@
+{
+  "id": "excel.business_dashboard", "format": "excel", "name": "经营看板",
+  "summary": "仪表盘排在最前：指标卡、公式拼出的洞察句、机构与产品明细、季度趋势，改原始数字全部重算",
+  "scenes": ["report", "business_report"], "tags": ["看板", "管理层", "月度经营会"],
+  "audience": "管理层",
+  "use_when": "需要一个每月更新数字、看板自动刷新的经营报表；也是 PPT 经营汇报的数据源",
+  "avoid_when": "只要一张静态统计表 → 用“统计报表”",
+  "size": "仪表盘 + 3 张数据表 + 参数",
+  "default_theme": "blue", "themes": "*",
+  "structure": ["仪表盘", "机构明细", "产品结构", "季度趋势", "参数"],
+  "cards": ["excel.kpi_dashboard", "excel.summary_table", "excel.definitions"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "战略规划部", "confirmed_by": "", "notes": "被 ppt/business_review 引用，改表名或字段名时同步改 PPT 的 data_from"
+}

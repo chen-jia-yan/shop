@@ -1,0 +1,65 @@
+{
+  "meta": {
+    "title": "银行保险渠道业务介绍",
+    "short_title": "银保渠道业务介绍",
+    "subtitle": "合作模式、产品体系、服务支持与合作流程",
+    "category": "业务介绍",
+    "deck_type": "proposal",
+    "presenter": "银保渠道部",
+    "date": "2026 年 12 月",
+    "confidentiality": "内部",
+    "agenda": true,
+    "duration_min": 15,
+    "sample": true,
+    "tags": ["业务介绍", "银保", "示例"]
+  },
+  "slides": [
+    {"type": "cover", "icon": "house"},
+    {"type": "section", "title": "我们是谁", "subtitle": "规模、网点与团队"},
+    {"type": "content", "key": true, "title": "合作网点 **1,260 家**，覆盖 18 个省市",
+     "kicker": "银保渠道 2026 年 1-11 月概况",
+     "layout": "kpis",
+     "data": {"items": [
+       {"label": "合作银行", "value": "12", "unit": "家", "icon": "house"},
+       {"label": "合作网点", "value": "1,260", "unit": "家", "delta": "▲ 180 家", "delta_label": "较年初", "icon": "flag", "highlight": true},
+       {"label": "驻点客户经理", "value": "860", "unit": "人", "icon": "team"},
+       {"label": "期交新单保费", "value": "9.6", "unit": "亿元", "delta": "▲ 18%", "delta_label": "同比", "icon": "coin"}]},
+     "source": "示例样本"},
+    {"type": "content", "title": "三层服务体系：网点、区域、总部各司其职",
+     "data": {"levels": [
+       {"label": "网点", "items": ["驻点客户经理", "需求面谈", "投保协助", "保单服务"], "highlight": true},
+       {"label": "区域", "items": ["督导培训", "产品说明会", "理赔协助"]},
+       {"label": "总部", "items": ["产品与定价", "系统对接", "合规管理", "数据分析"]}]},
+     "takeaway": "客户在网点就能完成**投保、保全、理赔报案**"},
+    {"type": "section", "title": "产品与服务", "subtitle": "按客户需求分层配置"},
+    {"type": "content", "title": "按“保障 → 储蓄 → 传承”分层配置产品",
+     "data": {"levels": [
+       {"label": "传承", "title": "终身寿险", "desc": "资产定向传承"},
+       {"label": "储蓄", "title": "年金险", "desc": "教育金、养老金规划"},
+       {"label": "保障", "title": "重疾、医疗、意外", "desc": "先保障、再储蓄"}]},
+     "notes": "介绍时强调先保障后储蓄的配置顺序，避免只讲收益。"},
+    {"type": "content", "title": "六项服务支持，合作网点开箱即用",
+     "layout": "icon_grid",
+     "data": {"items": [
+       {"title": "驻点培训", "desc": "新网点上线 2 周内完成", "icon": "book"},
+       {"title": "系统直连", "desc": "银行柜面系统一键出单", "icon": "link"},
+       {"title": "双录支持", "desc": "可回溯双录设备与质检", "icon": "check"},
+       {"title": "理赔绿色通道", "desc": "网点代客报案", "icon": "claim"},
+       {"title": "客户活动", "desc": "健康讲座、财富沙龙", "icon": "megaphone"},
+       {"title": "数据月报", "desc": "网点经营数据每月推送", "icon": "bar_chart"}]}},
+    {"type": "section", "title": "合作流程", "subtitle": "从签约到首单约 6 周"},
+    {"type": "content", "title": "从签约到首单约 **6 周**",
+     "data": {"nodes": [
+       {"time": "第 1 周", "title": "签署合作协议", "desc": "总对总或分对分"},
+       {"time": "第 2-3 周", "title": "系统对接", "desc": "出单、对账接口联调"},
+       {"time": "第 4 周", "title": "人员培训", "desc": "产品、合规、双录"},
+       {"time": "第 5 周", "title": "网点上线", "desc": "驻点经理到岗"},
+       {"time": "第 6 周", "title": "首单出单", "desc": "上线首月专项支持"}], "current": 0}},
+    {"type": "content", "title": "常见合作问题",
+     "data": {"items": [
+       {"q": "网点需要准备什么？", "a": "提供驻点工位和柜面系统权限，培训和物料由我们负责。"},
+       {"q": "销售过程怎么保证合规？", "a": "全流程双录，总部质检抽检；话术和宣传材料统一审核后下发。"},
+       {"q": "理赔需要客户跑保险公司吗？", "a": "可以在网点由客户经理协助报案和递交材料，审核结果短信通知。"}]}},
+    {"type": "end", "text": "期待合作", "sub": "示例样本：数据均为虚构", "contacts": [{"label": "联系部门", "value": "银保渠道部"}, {"label": "联系方式", "value": "【待补充】"}]}
+  ]
+}

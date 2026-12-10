@@ -1,0 +1,7 @@
+{"id": "ppt.progress_bars", "format": "ppt", "name": "进度条达成", "category": "stats",
+ "summary": "多项完成率并排比较，红色目标线",
+ "use_when": "3-8 个项目或机构的完成进度", "avoid_when": "只有 1 项 → 用 gauge_rate",
+ "slots": [{"path": "title", "max_chars": 28}, {"path": "data.items", "min": 3, "max": 8, "fields": {"label": 8}}],
+ "fragment": {"type": "content", "title": "合规培训覆盖率：两个渠道**未达 100%**", "layout": "bars",
+   "data": {"items": [{"label": "个险", "value": 100, "display": "100%", "target": 100}, {"label": "银保", "value": 92, "display": "92%", "target": 100, "highlight": true}, {"label": "团险", "value": 100, "display": "100%", "target": 100}, {"label": "互联网", "value": 86, "display": "86%", "target": 100, "highlight": true}], "max": 100}, "source": "示例样本"},
+ "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

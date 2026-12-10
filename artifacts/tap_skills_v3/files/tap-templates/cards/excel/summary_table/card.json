@@ -1,0 +1,46 @@
+{
+ "id": "excel.summary_table",
+ "format": "excel",
+ "name": "汇总表",
+ "category": "data",
+ "summary": "按月 / 按机构等维度汇总的分组统计表，公式引用明细",
+ "use_when": "统计报表里的分机构、分月汇总",
+ "avoid_when": "明细要一行一条保留 → 用台账表",
+ "slots": [
+  {
+   "path": "fields",
+   "min": 2,
+   "max": 8
+  },
+  {
+   "path": "rows",
+   "min": 1,
+   "max": 40
+  }
+ ],
+ "fragment": {
+  "type": "group",
+  "by": "机构",
+  "measures": [
+   {
+    "name": "新单件数",
+    "agg": "sum",
+    "field": "新单件数",
+    "format": "int"
+   },
+   {
+    "name": "新单保费",
+    "agg": "sum",
+    "field": "新单保费",
+    "format": "money",
+    "databar": true
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

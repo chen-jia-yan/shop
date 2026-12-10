@@ -1,0 +1,60 @@
+{
+ "id": "excel.gantt_tracker",
+ "format": "excel",
+ "name": "甘特跟踪",
+ "category": "data",
+ "summary": "带开始/结束日期和进度的横向甘特条，逾期标红",
+ "use_when": "整改计划、项目计划等有时间跨度的跟踪",
+ "avoid_when": "按日期的到期提醒优先，不需要进度条 → 用时效应",
+ "slots": [
+  {
+   "path": "fields",
+   "min": 3,
+   "max": 8
+  },
+  {
+   "path": "rows",
+   "min": 1,
+   "max": 30
+  }
+ ],
+ "fragment": {
+  "type": "data",
+  "name": "整改事项",
+  "key": "编号",
+  "fields": [
+   {
+    "name": "编号",
+    "type": "text",
+    "required": true
+   },
+   {
+    "name": "计划开始",
+    "type": "date",
+    "required": true
+   },
+   {
+    "name": "计划完成",
+    "type": "date",
+    "required": true
+   },
+   {
+    "name": "进度",
+    "type": "percent",
+    "input": true,
+    "databar": true
+   },
+   {
+    "name": "剩余天数",
+    "type": "formula",
+    "formula": "=IF({@状态}=\"已完成\",\"\",{@计划完成}-TODAY())"
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

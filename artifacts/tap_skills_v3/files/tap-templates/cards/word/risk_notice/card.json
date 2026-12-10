@@ -1,0 +1,35 @@
+{
+ "id": "word.risk_notice",
+ "format": "word",
+ "name": "风险提示",
+ "category": "text",
+ "summary": "对外材料的合规提示：免责、犹豫期、退保损失等",
+ "use_when": "产品资料、客户方案结尾的合规风险提示",
+ "avoid_when": "风险需要排序评估 → 用风险四象限",
+ "slots": [
+  {
+   "path": "items",
+   "min": 1,
+   "max": 6,
+   "fields": {
+    "text": 60
+   }
+  }
+ ],
+ "fragment": {
+  "type": "callout",
+  "kind": "risk",
+  "title": "风险提示",
+  "items": [
+   "保险产品不同于银行存款，提前退保可能导致经济损失。",
+   "请如实告知健康状况，未如实告知可能导致合同解除或不承担保险责任。",
+   "本资料仅为产品介绍，具体内容以保险合同条款为准。"
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

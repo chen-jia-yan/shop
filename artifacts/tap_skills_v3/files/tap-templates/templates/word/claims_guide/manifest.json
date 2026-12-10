@@ -1,0 +1,14 @@
+{
+  "id": "word.claims_guide", "format": "word", "name": "理赔服务指引",
+  "summary": "客户自助理赔用：出险先做什么、按险种备材料、办理时效、易受阻情形、常见问题",
+  "scenes": ["claims"], "tags": ["对客", "流程", "材料清单"],
+  "audience": "已投保客户、客服",
+  "use_when": "需要一份客户拿着就能办理赔的说明",
+  "avoid_when": "内部理赔作业规范 → 用“管理办法”模板改写",
+  "size": "5 章 · 约 6 页",
+  "default_theme": "soft", "themes": "*", "font_preset": "modern",
+  "structure": ["出险后先做三件事：核心要点、流程图", "按险种准备材料：清单", "办理时效：时间线", "容易受阻的情形：提示框", "常见问题"],
+  "cards": ["word.flow_process", "word.materials_checklist", "word.sla_timeline", "word.faq", "word.contact"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "理赔部", "confirmed_by": "", "notes": ""
+}

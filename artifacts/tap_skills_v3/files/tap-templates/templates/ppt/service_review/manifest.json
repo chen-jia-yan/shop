@@ -1,0 +1,14 @@
+{
+  "id": "ppt.service_review", "format": "ppt", "name": "服务分析与改进汇报",
+  "summary": "用服务旅程找出客户不满的环节，用投诉数据佐证，再给出前后对比、路线图和分工",
+  "scenes": ["claims", "business_report", "compliance"], "tags": ["服务", "投诉", "改进方案"],
+  "audience": "管理层、服务条线",
+  "use_when": "理赔、保全、客服等服务环节的问题诊断和改进方案",
+  "avoid_when": "面向客户的流程说明 → 用 Word 理赔指引",
+  "size": "约 12 页 · 15 分钟",
+  "default_theme": "blue", "themes": "*",
+  "structure": ["封面", "服务表现：指标卡", "服务旅程（情绪曲线 + 痛点）", "投诉原因排名", "改进前后对比", "改进路线图", "目标与分工", "结束页"],
+  "cards": ["ppt.kpi_cards", "ppt.service_journey", "ppt.trend_insight", "ppt.before_after", "ppt.project_roadmap", "ppt.action_summary"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "理赔部", "confirmed_by": "", "notes": ""
+}

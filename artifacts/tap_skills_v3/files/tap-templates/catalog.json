@@ -1,0 +1,1079 @@
+{
+ "taxonomy": {
+  "_说明": "模板库的分类和标签。前端按这里的顺序显示筛选项。新增分类直接在这里加一项；模板和卡片里写的 scene / category 必须是这里有的 key，build_catalog.py 会检查。色系选项不写在这里，自动从 tap-config/themes.json 读取。",
+  "formats": [
+   {
+    "key": "ppt",
+    "name": "演示文稿",
+    "ext": ".pptx",
+    "skill": "kb-to-ppt"
+   },
+   {
+    "key": "word",
+    "name": "Word 文档",
+    "ext": ".docx",
+    "skill": "kb-to-word"
+   },
+   {
+    "key": "excel",
+    "name": "Excel 工作簿",
+    "ext": ".xlsx",
+    "skill": "kb-to-excel"
+   }
+  ],
+  "scenes": [
+   {
+    "key": "business_report",
+    "name": "经营汇报",
+    "desc": "月度、季度、年度经营情况，向管理层汇报"
+   },
+   {
+    "key": "client_proposal",
+    "name": "客户方案",
+    "desc": "面向客户的保障方案、家庭保障说明"
+   },
+   {
+    "key": "product",
+    "name": "产品介绍",
+    "desc": "产品说明书、产品上市培训、卖点与对比"
+   },
+   {
+    "key": "business_intro",
+    "name": "业务介绍",
+    "desc": "渠道、服务、业务线的整体介绍"
+   },
+   {
+    "key": "claims",
+    "name": "理赔指引",
+    "desc": "理赔流程、材料、时效、常见问题"
+   },
+   {
+    "key": "policy_service",
+    "name": "保单服务",
+    "desc": "保全变更、续期、保单台账"
+   },
+   {
+    "key": "compliance",
+    "name": "合规台账",
+    "desc": "合规自查、整改跟踪、投诉处理"
+   },
+   {
+    "key": "report",
+    "name": "报表统计",
+    "desc": "经营看板、统计报表、明细数据"
+   },
+   {
+    "key": "function",
+    "name": "功能说明",
+    "desc": "系统、App、工具的功能介绍和操作手册"
+   },
+   {
+    "key": "rules",
+    "name": "制度办法",
+    "desc": "管理办法、规范、通知"
+   },
+   {
+    "key": "training",
+    "name": "培训",
+    "desc": "内部培训、上市培训、话术"
+   }
+  ],
+  "card_categories": [
+   {
+    "key": "stats",
+    "name": "统计",
+    "desc": "指标、趋势、排名、分布、达成"
+   },
+   {
+    "key": "compare",
+    "name": "对比",
+    "desc": "方案、版本、新旧、优劣对比"
+   },
+   {
+    "key": "process",
+    "name": "流程",
+    "desc": "步骤、旅程、时间线、路线图"
+   },
+   {
+    "key": "policy",
+    "name": "保单",
+    "desc": "保障责任、保单要素、缴费领取"
+   },
+   {
+    "key": "product",
+    "name": "产品",
+    "desc": "卖点、适用人群、责任结构、案例"
+   },
+   {
+    "key": "function",
+    "name": "功能",
+    "desc": "功能清单、系统分层、协同关系"
+   },
+   {
+    "key": "analysis",
+    "name": "分析",
+    "desc": "风险矩阵、问题拆解、结论摘要"
+   },
+   {
+    "key": "text",
+    "name": "文字",
+    "desc": "要点、问答、术语、提示"
+   },
+   {
+    "key": "structure",
+    "name": "结构页",
+    "desc": "章节、总结、金句、签批"
+   },
+   {
+    "key": "data",
+    "name": "数据表",
+    "desc": "台账、视图、提醒、仪表盘（Excel）"
+   }
+  ],
+  "status": {
+   "draft": "待审：新建或模型提议的，经确认前不进画廊",
+   "active": "已上架：在画廊里显示",
+   "retired": "已下线：保留文件，不显示，可恢复"
+  }
+ },
+ "cards": [
+  {
+   "id": "excel.alert_rules",
+   "name": "提醒规则",
+   "format": "excel",
+   "category": "analysis",
+   "summary": "逐条规则定义：命中条件、级别、标记字段、处置建议",
+   "use_when": "台账的自动提醒（超时、临近、未分派、缺信息）",
+   "avoid_when": "只需人工浏览无需自动标记 → 省略"
+  },
+  {
+   "id": "excel.checklist",
+   "name": "勾选清单",
+   "format": "excel",
+   "category": "data",
+   "summary": "分组的勾选清单，顶部进度自动更新",
+   "use_when": "理赔材料、投保材料等按组核对勾选",
+   "avoid_when": "要带必填/选填且不做进度统计 → 用材料清单（Word）"
+  },
+  {
+   "id": "excel.compare_matrix",
+   "name": "对比矩阵",
+   "format": "excel",
+   "category": "compare",
+   "summary": "多个版本的逐项对比矩阵，可高亮推荐版本",
+   "use_when": "产品多版本对比、方案差异对比",
+   "avoid_when": "对比项少 → 用对比卡组（Word）"
+  },
+  {
+   "id": "excel.definitions",
+   "name": "口径说明",
+   "format": "excel",
+   "category": "text",
+   "summary": "指标定义 + 数据来源 / 更新方法的说明区",
+   "use_when": "看板之后对本口径的说明，避免误解",
+   "avoid_when": "只有一句话 → 直接写成备注"
+  },
+  {
+   "id": "excel.gantt_tracker",
+   "name": "甘特跟踪",
+   "format": "excel",
+   "category": "data",
+   "summary": "带开始/结束日期和进度的横向甘特条，逾期标红",
+   "use_when": "整改计划、项目计划等有时间跨度的跟踪",
+   "avoid_when": "按日期的到期提醒优先，不需要进度条 → 用时效应"
+  },
+  {
+   "id": "excel.kpi_dashboard",
+   "name": "指标看板",
+   "format": "excel",
+   "category": "data",
+   "summary": "指标卡 + 洞察句 + 图表，全部由公式引用原始数据，改数据自动重算",
+   "use_when": "台账 / 看板的驾驶舱页，向管理层呈现进度",
+   "avoid_when": "没有原始数据表，只有静态数字 → 用普通指标卡"
+  },
+  {
+   "id": "excel.ledger_table",
+   "name": "台账表",
+   "format": "excel",
+   "category": "data",
+   "summary": "一行一条原样保留的明细，字段类型丰富（日期/人员/公式/智能列）",
+   "use_when": "投诉、整改、保单等需要登记跟踪的主数据表",
+   "avoid_when": "是临时明细不需要长期跟踪 → 用普通数据表"
+  },
+  {
+   "id": "excel.policy_table",
+   "name": "保单跟进表",
+   "format": "excel",
+   "category": "policy",
+   "summary": "保单级的续期/跟进台账，长保单号按文本存储",
+   "use_when": "续期缴费、续保跟进、保单服务跟踪",
+   "avoid_when": "跟进对象不是保单 → 用通用台账表"
+  },
+  {
+   "id": "excel.premium_calculator",
+   "name": "保费试算器",
+   "format": "excel",
+   "category": "product",
+   "summary": "带输入格、查表公式和自动输出的保费试算器",
+   "use_when": "客户现场按年龄、保额、交费期间试算保费",
+   "avoid_when": "没有费率表或试算逻辑 → 不要用，改用静态说明"
+  },
+  {
+   "id": "excel.status_board",
+   "name": "状态看板视图",
+   "format": "excel",
+   "category": "data",
+   "summary": "按状态分列的看板视图，超时/异常项标色",
+   "use_when": "按处理状态、回访结果等分列的拖拽式看板",
+   "avoid_when": "按时间排序不需要分列 → 用待办视图"
+  },
+  {
+   "id": "excel.summary_table",
+   "name": "汇总表",
+   "format": "excel",
+   "category": "data",
+   "summary": "按月 / 按机构等维度汇总的分组统计表，公式引用明细",
+   "use_when": "统计报表里的分机构、分月汇总",
+   "avoid_when": "明细要一行一条保留 → 用台账表"
+  },
+  {
+   "id": "excel.todo_view",
+   "name": "待办视图",
+   "format": "excel",
+   "category": "data",
+   "summary": "按条件筛选排序的列表视图，指向原始数据，点主键跳回",
+   "use_when": "未结案、待跟进等按指定条件筛出的视图",
+   "avoid_when": "按状态分组 → 用状态看板视图"
+  },
+  {
+   "id": "ppt.action_summary",
+   "name": "总结与行动",
+   "format": "ppt",
+   "category": "structure",
+   "summary": "前 3 项行动为卡片（负责人、时限、状态），其余列成明细，右侧列待决策事项",
+   "use_when": "汇报结尾，落到谁在什么时候做什么",
+   "avoid_when": "培训类材料 → 用 key_points 收尾"
+  },
+  {
+   "id": "ppt.before_after",
+   "name": "现状与方案对比",
+   "format": "ppt",
+   "category": "compare",
+   "summary": "左灰右主色：现状 / 旧版 / 传统做法 vs 方案 / 新版 / 改进后",
+   "use_when": "讲改进、升级、新旧版本差异",
+   "avoid_when": "三个以上对象 → 用 radar_compare 或 segment_columns"
+  },
+  {
+   "id": "ppt.big_number",
+   "name": "大数字",
+   "format": "ppt",
+   "category": "stats",
+   "summary": "一个特别重要的数字占满半页，右侧 2-3 条说明",
+   "use_when": "整份材料最想让人记住的一个数",
+   "avoid_when": "有多个同等重要的数字 → 用 kpi_cards"
+  },
+  {
+   "id": "ppt.chart_target",
+   "name": "达成对比（目标线 + 问题项）",
+   "format": "ppt",
+   "category": "stats",
+   "summary": "柱图带红色目标虚线，自动把未达标的项换警示色并加标注框，右侧写原因",
+   "use_when": "比较各机构、各产品是否达到目标",
+   "avoid_when": "分类超过 8 个 → 用 detail_table 或 progress_bars"
+  },
+  {
+   "id": "ppt.client_case",
+   "name": "客户案例推演",
+   "format": "ppt",
+   "category": "product",
+   "summary": "左侧客户画像，右侧“缺口 → 方案 → 结果”推演，可加保障结构条",
+   "use_when": "用一个典型客户讲清楚为什么需要、配多少",
+   "avoid_when": "没有具体客户画像 → 用 coverage_overview"
+  },
+  {
+   "id": "ppt.collab_hub",
+   "name": "协同关系（中心辐射）",
+   "format": "ppt",
+   "category": "function",
+   "summary": "一个核心目标，周围 4-6 个协同方及各自职责",
+   "use_when": "跨部门协同、以客户为中心的服务",
+   "avoid_when": "有上下级关系 → 用 org_hierarchy"
+  },
+  {
+   "id": "ppt.conversion_funnel",
+   "name": "转化漏斗",
+   "format": "ppt",
+   "category": "process",
+   "summary": "3-6 层逐级转化，每层数值和说明",
+   "use_when": "获客、面谈、成交的逐级转化",
+   "avoid_when": "各层之间不是递减关系 → 用 progress_bars"
+  },
+  {
+   "id": "ppt.coverage_overview",
+   "name": "保障责任一览",
+   "format": "ppt",
+   "category": "policy",
+   "summary": "一张保单保什么：核心责任主色卡片，可选责任虚线框，金额醒目",
+   "use_when": "向客户或一线讲清楚一款产品 / 一张保单的保障",
+   "avoid_when": "要逐条列给付条件 → 用 Word 保障责任表"
+  },
+  {
+   "id": "ppt.detail_table",
+   "name": "明细表",
+   "format": "ppt",
+   "category": "stats",
+   "summary": "最多 7 行 6 列的明细，高亮一列",
+   "use_when": "需要列出具体数字供对照",
+   "avoid_when": "行数更多 → 放 Excel，PPT 里用图表讲结论"
+  },
+  {
+   "id": "ppt.gauge_rate",
+   "name": "单项达成率（环形仪表）",
+   "format": "ppt",
+   "category": "stats",
+   "summary": "一个比例指标的环形仪表，带目标刻度",
+   "use_when": "只想突出一个达成率、覆盖率",
+   "avoid_when": "多项比较 → 用 progress_bars"
+  },
+  {
+   "id": "ppt.growth_stairs",
+   "name": "发展阶梯",
+   "format": "ppt",
+   "category": "process",
+   "summary": "3-5 级逐级升级，最后一级高亮",
+   "use_when": "版本升级、职级发展、服务等级",
+   "avoid_when": "没有递进关系 → 用 highlight_grid"
+  },
+  {
+   "id": "ppt.highlight_grid",
+   "name": "亮点卡片",
+   "format": "ppt",
+   "category": "product",
+   "summary": "3-8 个并列的亮点、功能、服务，每个配图标，可加角标",
+   "use_when": "产品卖点、新增功能、服务支持清单",
+   "avoid_when": "要点之间有先后 → 用 process_steps"
+  },
+  {
+   "id": "ppt.key_points",
+   "name": "要点",
+   "format": "ppt",
+   "category": "text",
+   "summary": "2-8 条带标题和说明的要点，自动配图标，多于 4 条分两列",
+   "use_when": "规则、注意事项、原则",
+   "avoid_when": "每条都是独立功能或卖点 → 用 highlight_grid"
+  },
+  {
+   "id": "ppt.kpi_cards",
+   "name": "指标卡组",
+   "format": "ppt",
+   "category": "stats",
+   "summary": "3-4 个核心指标，每张卡可加迷你趋势、进度环或预警线，底部一句结论",
+   "use_when": "汇报开篇讲整体表现；每个指标都有一句可解读的变化",
+   "avoid_when": "指标超过 4 个 → 用 detail_table；只有 1 个 → 用 big_number"
+  },
+  {
+   "id": "ppt.milestone_timeline",
+   "name": "里程碑时间线",
+   "format": "ppt",
+   "category": "process",
+   "summary": "3-7 个带时间的节点，当前节点之前实色、之后浅色",
+   "use_when": "上线计划、项目里程碑、合作流程时间安排",
+   "avoid_when": "多条线并行 → 用 project_roadmap"
+  },
+  {
+   "id": "ppt.mix_donut",
+   "name": "构成占比 + 解读",
+   "format": "ppt",
+   "category": "stats",
+   "summary": "环形图看构成，右侧写结构变化及影响",
+   "use_when": "产品、渠道、客群的构成（≤6 项）",
+   "avoid_when": "构成随时间变化 → 用 trend_insight 的堆叠柱"
+  },
+  {
+   "id": "ppt.needs_pyramid",
+   "name": "需求层次（金字塔）",
+   "format": "ppt",
+   "category": "product",
+   "summary": "3-5 层，从塔尖到塔基，讲配置顺序或优先级",
+   "use_when": "保障配置顺序、产品分层、优先级",
+   "avoid_when": "各层是系统模块 → 用 system_layers"
+  },
+  {
+   "id": "ppt.org_hierarchy",
+   "name": "组织 / 分类拆解",
+   "format": "ppt",
+   "category": "function",
+   "summary": "一个根节点下 2-5 个分支，每个分支若干要点",
+   "use_when": "组织架构、产品分类、问题拆解",
+   "avoid_when": "分支超过 5 个 → 拆页"
+  },
+  {
+   "id": "ppt.process_steps",
+   "name": "步骤流程",
+   "format": "ppt",
+   "category": "process",
+   "summary": "3-6 步箭头流程，可强调关键一步，底部写目标",
+   "use_when": "讲做事的先后步骤、操作流程、专项推进步骤",
+   "avoid_when": "有明确日期 → 用 milestone_timeline；超过 6 步 → 拆页或用 timeline"
+  },
+  {
+   "id": "ppt.progress_bars",
+   "name": "进度条达成",
+   "format": "ppt",
+   "category": "stats",
+   "summary": "多项完成率并排比较，红色目标线",
+   "use_when": "3-8 个项目或机构的完成进度",
+   "avoid_when": "只有 1 项 → 用 gauge_rate"
+  },
+  {
+   "id": "ppt.project_roadmap",
+   "name": "泳道路线图",
+   "format": "ppt",
+   "category": "process",
+   "summary": "多条工作线按时间段排布，重点项目主色块，红线标“当前”",
+   "use_when": "2-6 条线并行推进的计划",
+   "avoid_when": "只有一条线 → 用 milestone_timeline"
+  },
+  {
+   "id": "ppt.qa_script",
+   "name": "问答话术",
+   "format": "ppt",
+   "category": "text",
+   "summary": "客户高频问题 + 规范回答 + 自动匹配的“避免说”",
+   "use_when": "培训话术、合作方常见问题",
+   "avoid_when": "问题超过 6 个 → 放 Word FAQ"
+  },
+  {
+   "id": "ppt.radar_compare",
+   "name": "方案对比（雷达 + 对比表）",
+   "format": "ppt",
+   "category": "compare",
+   "summary": "左侧雷达图看综合差异，右侧对比表列具体数值，推荐方案高亮",
+   "use_when": "2-3 个方案或版本在 3-8 个维度上的综合对比",
+   "avoid_when": "只比 1-2 个维度 → 用 chart_target；只有两方 → 用 before_after"
+  },
+  {
+   "id": "ppt.region_tilemap",
+   "name": "区域分布（方块地图 + 排名）",
+   "format": "ppt",
+   "category": "stats",
+   "summary": "示意方块地图，颜色深浅表示数值，负值标红，右侧自动排名",
+   "use_when": "各区域、分公司的增速或达成分布",
+   "avoid_when": "区域超过 12 个 → 用 detail_table；不是地理划分 → 用 progress_bars"
+  },
+  {
+   "id": "ppt.risk_matrix",
+   "name": "风险四象限",
+   "format": "ppt",
+   "category": "analysis",
+   "summary": "按影响程度和可能性分四象限，右上角高亮为优先处置",
+   "use_when": "风险评估、问题优先级排序",
+   "avoid_when": "不需要排序 → 用 key_points"
+  },
+  {
+   "id": "ppt.section_page",
+   "name": "章节页",
+   "format": "ppt",
+   "category": "structure",
+   "summary": "章节标题 + 一句副标题，右侧自动章节导航",
+   "use_when": "每个大章节开头",
+   "avoid_when": "全篇少于 6 页 → 不用章节页"
+  },
+  {
+   "id": "ppt.segment_columns",
+   "name": "分群分栏",
+   "format": "ppt",
+   "category": "compare",
+   "summary": "2-3 列并排，每列一个客群 / 场景 / 选项及其要点",
+   "use_when": "按客群讲不同的需求和话术",
+   "avoid_when": "需要逐维度打分 → 用 radar_compare"
+  },
+  {
+   "id": "ppt.service_journey",
+   "name": "服务旅程（情绪曲线 + 痛点）",
+   "format": "ppt",
+   "category": "process",
+   "summary": "客户经历的 3-6 个环节、感受曲线，痛点环节标红并写说明",
+   "use_when": "分析理赔、投保、保全等服务的体验问题",
+   "avoid_when": "只讲操作步骤、没有体验数据 → 用 process_steps"
+  },
+  {
+   "id": "ppt.statement",
+   "name": "金句页",
+   "format": "ppt",
+   "category": "structure",
+   "summary": "一句观点占满一页",
+   "use_when": "章节开头立论、培训中的核心理念",
+   "avoid_when": "一份材料超过 2 页金句会显得空"
+  },
+  {
+   "id": "ppt.system_layers",
+   "name": "系统 / 服务分层",
+   "format": "ppt",
+   "category": "function",
+   "summary": "2-5 层自上而下，每层若干功能标签，可高亮一层",
+   "use_when": "系统架构、功能模块、服务体系",
+   "avoid_when": "要讲先后顺序 → 用 process_steps"
+  },
+  {
+   "id": "ppt.trend_insight",
+   "name": "趋势 + 解读",
+   "format": "ppt",
+   "category": "stats",
+   "summary": "左侧柱图或折线看趋势，右侧解读栏写 2-3 条关键发现",
+   "use_when": "讲一个指标随时间的变化及原因",
+   "avoid_when": "要比较多个对象 → 用 chart_target"
+  },
+  {
+   "id": "ppt.waterfall_bridge",
+   "name": "目标到实际拆解（瀑布图）",
+   "format": "ppt",
+   "category": "analysis",
+   "summary": "从起点（目标、去年）逐项加减到终点，看差异来自哪里",
+   "use_when": "解释超额或缺口由哪些部分贡献",
+   "avoid_when": "各项之间没有加减关系 → 用 chart_target"
+  },
+  {
+   "id": "word.chart_combo",
+   "name": "组合图",
+   "format": "word",
+   "category": "stats",
+   "summary": "柱形 + 折线双轴：一个指标的量与增速同时呈现",
+   "use_when": "既要看向绝对值、又要看同比率的变化",
+   "avoid_when": "只想看占比 → 用环形图；只想看排名 → 用条形图"
+  },
+  {
+   "id": "word.compare_cards",
+   "name": "对比卡组",
+   "format": "word",
+   "category": "compare",
+   "summary": "2-3 张并排卡片对比「版本 / 方案」，可高亮推荐项",
+   "use_when": "版本对比、方案选择、犹豫期前后等「二选一 / 三选一」",
+   "avoid_when": "对比项超过 10 行 → 用对比矩阵（Excel）"
+  },
+  {
+   "id": "word.contact",
+   "name": "联系方式",
+   "format": "word",
+   "category": "data",
+   "summary": "客服热线、地址、营业时间等联系信息列表",
+   "use_when": "理赔指引、服务指南结尾让客户知道找谁",
+   "avoid_when": "联系人是内部接口人 → 用职责分工表"
+  },
+  {
+   "id": "word.coverage_table",
+   "name": "保障责任表",
+   "format": "word",
+   "category": "policy",
+   "summary": "逐条保障责任：给付条件 / 比例 / 金额的对比表",
+   "use_when": "产品说明书里逐条说明保障责任",
+   "avoid_when": "要展示保障的层级关系 → 用结构树"
+  },
+  {
+   "id": "word.data_table",
+   "name": "数据表",
+   "format": "word",
+   "category": "data",
+   "summary": "几行几列的规矩表格，数字右对齐，涨跌或合计自动着色",
+   "use_when": "保费明细、责任一览、职责分工等规整数据；合计行可选",
+   "avoid_when": "数据是层次结构 → 用结构树"
+  },
+  {
+   "id": "word.exec_summary",
+   "name": "执行摘要",
+   "format": "word",
+   "category": "text",
+   "summary": "结论前置：一句结论 + 3-5 条带数字的发现 + 待决策事项",
+   "use_when": "报告开头给管理层看结论；每条发现都要有数字和指向章节",
+   "avoid_when": "只有一句结论没有展开 → 用金句"
+  },
+  {
+   "id": "word.facts_sheet",
+   "name": "要素表",
+   "format": "word",
+   "category": "data",
+   "summary": "两栏的「名称 / 值」要素表，适合产品要素、客户情况",
+   "use_when": "产品说明书、客户方案里的基本信息、投保规则",
+   "avoid_when": "数据要纵向比较多列 → 用数据表"
+  },
+  {
+   "id": "word.faq",
+   "name": "常见问题",
+   "format": "word",
+   "category": "text",
+   "summary": "一问一答列表，用通俗语言解释规则",
+   "use_when": "理赔指引、产品说明、操作手册结尾的答疑",
+   "avoid_when": "答案是固定定义 → 用术语表"
+  },
+  {
+   "id": "word.flow_process",
+   "name": "流程图",
+   "format": "word",
+   "category": "process",
+   "summary": "3-6 步箭头流程，可高亮关键一步",
+   "use_when": "讲做事先后顺序、操作流程、投保理赔流程",
+   "avoid_when": "有明确日期 → 用时间线卡；是行动分工 → 用分步事项"
+  },
+  {
+   "id": "word.function_list",
+   "name": "功能清单",
+   "format": "word",
+   "category": "function",
+   "summary": "模块 / 功能 / 变化 / 对象的结构化清单表",
+   "use_when": "产品功能概览、系统模块介绍、版本变化",
+   "avoid_when": "只是人数少的功能点 → 用要点列表"
+  },
+  {
+   "id": "word.glossary",
+   "name": "术语表",
+   "format": "word",
+   "category": "text",
+   "summary": "术语 + 一句通俗定义，帮助客户理解专业概念",
+   "use_when": "产品资料、制度办法文末的术语解释",
+   "avoid_when": "是问答形式 → 用常见问题"
+  },
+  {
+   "id": "word.kpi_row",
+   "name": "指标行",
+   "format": "word",
+   "category": "stats",
+   "summary": "3-5 个核心指标横向排开，每个可带同比涨跌和单位",
+   "use_when": "开篇或章节首屏快速呈现整体表现",
+   "avoid_when": "要解读单个大数字 → 用大数字卡"
+  },
+  {
+   "id": "word.materials_checklist",
+   "name": "材料清单",
+   "format": "word",
+   "category": "data",
+   "summary": "带必填/选填标记和备注的清单，用于核对所需材料",
+   "use_when": "理赔材料、投保材料、办理材料等逐项核对",
+   "avoid_when": "只要勾选进度 → 用真正的 check 列表"
+  },
+  {
+   "id": "word.progress_target",
+   "name": "进度目标",
+   "format": "word",
+   "category": "stats",
+   "summary": "多条达标进度，超出/低于目标自动着色，目标处有刻度线",
+   "use_when": "区域达成率、人员覆盖率、预算执行率等有明确目标的进度",
+   "avoid_when": "没有统一目标口径，只是排序 → 用条形排名图"
+  },
+  {
+   "id": "word.risk_matrix",
+   "name": "风险四象限",
+   "format": "word",
+   "category": "analysis",
+   "summary": "按影响程度 × 发生可能性分四象限，右上角高亮为优先处置",
+   "use_when": "风险评估、问题优先级排序",
+   "avoid_when": "不需要排序 → 用要点列表"
+  },
+  {
+   "id": "word.risk_notice",
+   "name": "风险提示",
+   "format": "word",
+   "category": "text",
+   "summary": "对外材料的合规提示：免责、犹豫期、退保损失等",
+   "use_when": "产品资料、客户方案结尾的合规风险提示",
+   "avoid_when": "风险需要排序评估 → 用风险四象限"
+  },
+  {
+   "id": "word.signoff",
+   "name": "签批栏",
+   "format": "word",
+   "category": "structure",
+   "summary": "文档末尾的签批 / 审批栏",
+   "use_when": "制度、办法、方案等需要会签的正式文档",
+   "avoid_when": "日常报告不需要签批 → 省略"
+  },
+  {
+   "id": "word.sla_timeline",
+   "name": "时效时间线",
+   "format": "word",
+   "category": "process",
+   "summary": "横向时间轴标注节点，当前进度用高亮标记",
+   "use_when": "理赔时效、退保时效、服务时限等有明确时间节点的流程",
+   "avoid_when": "并列步骤没有先后 → 用流程图卡"
+  },
+  {
+   "id": "word.steps_detail",
+   "name": "分步事项",
+   "format": "word",
+   "category": "process",
+   "summary": "带责任方 / 时限 / 说明的步骤列表，适合写行动项",
+   "use_when": "汇报里的实施举措、职场分工、待办事项",
+   "avoid_when": "是时间线里程碑而非行动项 → 用时间线卡"
+  },
+  {
+   "id": "word.structure_tree",
+   "name": "结构树",
+   "format": "word",
+   "category": "product",
+   "summary": "以根节点分层的责任 / 模块结构图",
+   "use_when": "保障责任构成、产品线层次、系统模块分层",
+   "avoid_when": "只有一层平铺 → 用要素表"
+  }
+ ],
+ "templates": [
+  {
+   "id": "excel.business_dashboard",
+   "name": "经营看板",
+   "format": "excel",
+   "scenes": [
+    "report",
+    "business_report"
+   ],
+   "tags": [
+    "看板",
+    "管理层",
+    "月度经营会"
+   ],
+   "summary": "仪表盘排在最前：指标卡、公式拼出的洞察句、机构与产品明细、季度趋势，改原始数字全部重算",
+   "size": "仪表盘 + 3 张数据表 + 参数",
+   "audience": "管理层"
+  },
+  {
+   "id": "excel.claims_checklist",
+   "name": "理赔材料准备清单",
+   "format": "excel",
+   "scenes": [
+    "claims"
+   ],
+   "tags": [
+    "清单",
+    "对客",
+    "勾选"
+   ],
+   "summary": "按险种分组的材料清单，下拉勾选后完成进度自动更新",
+   "size": "1 张清单",
+   "audience": "客户、客服"
+  },
+  {
+   "id": "excel.complaints_ledger",
+   "name": "客户投诉处理台账",
+   "format": "excel",
+   "scenes": [
+    "compliance",
+    "report"
+   ],
+   "tags": [
+    "台账",
+    "时效",
+    "提醒",
+    "看板"
+   ],
+   "summary": "一行一件工单原样保留；待办视图、状态看板、超时提醒、驾驶舱全部由公式联动",
+   "size": "数据 + 字段说明 + 2 个视图 + 仪表盘 + 提醒规则 + 参数",
+   "audience": "客服、合规、管理层"
+  },
+  {
+   "id": "excel.compliance_ledger",
+   "name": "合规整改跟踪台账",
+   "format": "excel",
+   "scenes": [
+    "compliance"
+   ],
+   "tags": [
+    "整改",
+    "台账",
+    "逾期预警",
+    "周例会"
+   ],
+   "summary": "问题清单与整改事项双表关联，逾期 / 临近自动预警，部门进度和高风险未改完一屏可见",
+   "size": "2 张数据表 + 2 个视图 + 仪表盘 + 4 条提醒",
+   "audience": "合规部、各责任部门"
+  },
+  {
+   "id": "excel.policy_ledger",
+   "name": "续期保单跟进台账",
+   "format": "excel",
+   "scenes": [
+    "policy_service",
+    "compliance"
+   ],
+   "tags": [
+    "保单",
+    "续期",
+    "继续率",
+    "台账"
+   ],
+   "summary": "应交保单逐张跟进：宽限期满日、剩余天数、预警自动算；待跟进视图、回访看板、机构汇总",
+   "size": "数据 + 2 个视图 + 仪表盘 + 4 条提醒 + 参数",
+   "audience": "客服、代理人、渠道管理"
+  },
+  {
+   "id": "excel.product_compare",
+   "name": "产品版本对比与保费试算",
+   "format": "excel",
+   "scenes": [
+    "product",
+    "client_proposal"
+   ],
+   "tags": [
+    "对比",
+    "试算",
+    "费率"
+   ],
+   "summary": "版本对比矩阵（✓ ✗ 自动着色）+ 录入年龄、保额即可出保费的试算表",
+   "size": "对比矩阵 + 试算表",
+   "audience": "代理人、客户"
+  },
+  {
+   "id": "excel.statistics_report",
+   "name": "月度统计报表",
+   "format": "excel",
+   "scenes": [
+    "report",
+    "business_report"
+   ],
+   "tags": [
+    "统计",
+    "月度",
+    "机构",
+    "可追加"
+   ],
+   "summary": "一行一个机构一个月的明细，改参数表的统计月，看板指标、洞察和机构汇总自动切换",
+   "size": "仪表盘 + 明细表 + 口径说明 + 参数",
+   "audience": "经营分析、机构考核"
+  },
+  {
+   "id": "ppt.business_intro",
+   "name": "业务介绍",
+   "format": "ppt",
+   "scenes": [
+    "business_intro"
+   ],
+   "tags": [
+    "渠道",
+    "合作",
+    "对外可用"
+   ],
+   "summary": "介绍一条业务线：规模、服务体系、产品分层、服务支持、合作流程、常见问题",
+   "size": "约 12 页 · 15 分钟",
+   "audience": "合作方、新员工、上级单位"
+  },
+  {
+   "id": "ppt.business_review",
+   "name": "季度经营汇报",
+   "format": "ppt",
+   "scenes": [
+    "business_report",
+    "report"
+   ],
+   "tags": [
+    "季度",
+    "管理层",
+    "数据驱动",
+    "20 分钟"
+   ],
+   "summary": "先给结论，再按“概览 → 区域与产品 → 风险 → 举措”展开，结尾落到行动和待决策事项",
+   "size": "18 页（含自动目录和执行摘要）· 约 20 分钟",
+   "audience": "公司或渠道管理层"
+  },
+  {
+   "id": "ppt.client_proposal",
+   "name": "客户家庭保障方案",
+   "format": "ppt",
+   "scenes": [
+    "client_proposal",
+    "product"
+   ],
+   "tags": [
+    "对客",
+    "家庭保障",
+    "10 分钟"
+   ],
+   "summary": "面向客户的短方案：保什么、三个版本怎么选、以客户画像推演保障缺口，自动带重要提示页",
+   "size": "6 页（含自动重要提示页）· 约 10 分钟",
+   "audience": "客户及家庭成员"
+  },
+  {
+   "id": "ppt.function_intro",
+   "name": "系统 / 功能介绍",
+   "format": "ppt",
+   "scenes": [
+    "function",
+    "training"
+   ],
+   "tags": [
+    "系统",
+    "上线",
+    "培训"
+   ],
+   "summary": "介绍一个系统或 App：模块分层、新增功能、关键操作流程、新旧对比、上线安排、常见问题",
+   "size": "约 12 页 · 15 分钟",
+   "audience": "一线使用人员、业务部门"
+  },
+  {
+   "id": "ppt.monthly_brief",
+   "name": "月度经营简报",
+   "format": "ppt",
+   "scenes": [
+    "business_report",
+    "report"
+   ],
+   "tags": [
+    "月度",
+    "简报",
+    "10 分钟"
+   ],
+   "summary": "7 页讲完一个月：指标卡、达成对比、关键趋势、下月三件事、待决策事项",
+   "size": "7 页 · 约 10 分钟",
+   "audience": "管理层、月度经营会"
+  },
+  {
+   "id": "ppt.product_training",
+   "name": "产品上市培训",
+   "format": "ppt",
+   "scenes": [
+    "product",
+    "training"
+   ],
+   "tags": [
+    "上市",
+    "代理人",
+    "话术",
+    "40 分钟"
+   ],
+   "summary": "讲清楚产品亮点、怎么讲给客户、有哪些服务支持，每个亮点对应一个客户顾虑",
+   "size": "约 26 页 · 40 分钟",
+   "audience": "代理人、客户经理、内勤培训"
+  },
+  {
+   "id": "ppt.service_review",
+   "name": "服务分析与改进汇报",
+   "format": "ppt",
+   "scenes": [
+    "claims",
+    "business_report",
+    "compliance"
+   ],
+   "tags": [
+    "服务",
+    "投诉",
+    "改进方案"
+   ],
+   "summary": "用服务旅程找出客户不满的环节，用投诉数据佐证，再给出前后对比、路线图和分工",
+   "size": "约 12 页 · 15 分钟",
+   "audience": "管理层、服务条线"
+  },
+  {
+   "id": "word.business_analysis",
+   "name": "经营分析报告",
+   "format": "word",
+   "scenes": [
+    "business_report",
+    "report"
+   ],
+   "tags": [
+    "季度",
+    "管理层",
+    "图表"
+   ],
+   "summary": "执行摘要先行，按规模、结构、机构、风险、举措逐章给结论和数据",
+   "size": "6 章 · 约 9 页",
+   "audience": "管理层、经营分析会"
+  },
+  {
+   "id": "word.claims_guide",
+   "name": "理赔服务指引",
+   "format": "word",
+   "scenes": [
+    "claims"
+   ],
+   "tags": [
+    "对客",
+    "流程",
+    "材料清单"
+   ],
+   "summary": "客户自助理赔用：出险先做什么、按险种备材料、办理时效、易受阻情形、常见问题",
+   "size": "5 章 · 约 6 页",
+   "audience": "已投保客户、客服"
+  },
+  {
+   "id": "word.client_proposal",
+   "name": "客户保障方案书",
+   "format": "word",
+   "scenes": [
+    "client_proposal"
+   ],
+   "tags": [
+    "对客",
+    "家庭保障",
+    "测算"
+   ],
+   "summary": "结论先行：家庭情况 → 保障缺口测算 → 建议配置 → 版本对比 → 责任说明与风险提示 → 下一步",
+   "size": "5 章 · 约 6 页",
+   "audience": "客户及家庭成员"
+  },
+  {
+   "id": "word.function_manual",
+   "name": "功能操作手册",
+   "format": "word",
+   "scenes": [
+    "function",
+    "training"
+   ],
+   "tags": [
+    "系统",
+    "操作说明",
+    "手册"
+   ],
+   "summary": "功能清单 → 登录设置 → 关键流程（流程图 + 逐步说明）→ 常用入口 → 常见问题 → 版本记录",
+   "size": "5 章 · 约 6 页（自动目录）",
+   "audience": "系统使用人员"
+  },
+  {
+   "id": "word.management_policy",
+   "name": "管理办法 / 制度",
+   "format": "word",
+   "scenes": [
+    "rules",
+    "policy_service",
+    "compliance"
+   ],
+   "tags": [
+    "公文",
+    "制度",
+    "正式"
+   ],
+   "summary": "正式公文格式：总则、职责、时限、监督考核、附则，宋体正文、首行缩进",
+   "size": "5 章 · 约 5 页",
+   "audience": "全体员工、相关部门"
+  },
+  {
+   "id": "word.policy_service_guide",
+   "name": "保单服务办理指南",
+   "format": "word",
+   "scenes": [
+    "policy_service",
+    "claims"
+   ],
+   "tags": [
+    "对客",
+    "保全",
+    "续期",
+    "退保"
+   ],
+   "summary": "常用保全服务一览、续期交费时间点、退保损失提示与流程、材料清单、常见问题",
+   "size": "4 章 · 约 5 页",
+   "audience": "客户、客服人员"
+  },
+  {
+   "id": "word.product_manual",
+   "name": "产品说明书",
+   "format": "word",
+   "scenes": [
+    "product"
+   ],
+   "tags": [
+    "对客",
+    "条款解读",
+    "要素表"
+   ],
+   "summary": "一款产品的完整说明：保障结构、责任、投保规则、责任免除、投保理赔流程、FAQ、术语与风险提示",
+   "size": "7 章 · 约 10 页",
+   "audience": "客户、销售人员"
+  }
+ ]
+}

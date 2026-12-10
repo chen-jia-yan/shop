@@ -1,0 +1,14 @@
+{
+  "id": "ppt.function_intro", "format": "ppt", "name": "系统 / 功能介绍",
+  "summary": "介绍一个系统或 App：模块分层、新增功能、关键操作流程、新旧对比、上线安排、常见问题",
+  "scenes": ["function", "training"], "tags": ["系统", "上线", "培训"],
+  "audience": "一线使用人员、业务部门",
+  "use_when": "系统上线、版本升级、功能推广",
+  "avoid_when": "需要逐步操作说明 → 配合 Word 功能操作手册",
+  "size": "约 12 页 · 15 分钟",
+  "default_theme": "blue", "themes": "*",
+  "structure": ["封面", "整体架构：分层", "新增功能：亮点卡片", "关键流程", "新旧对比", "上线时间线", "常见问题", "结束页"],
+  "cards": ["ppt.section_page", "ppt.system_layers", "ppt.highlight_grid", "ppt.process_steps", "ppt.before_after", "ppt.milestone_timeline", "ppt.qa_script"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "信息技术部", "confirmed_by": "", "notes": ""
+}

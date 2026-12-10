@@ -1,0 +1,74 @@
+{
+ "id": "word.data_table",
+ "format": "word",
+ "name": "数据表",
+ "category": "data",
+ "summary": "几行几列的规矩表格，数字右对齐，涨跌或合计自动着色",
+ "use_when": "保费明细、责任一览、职责分工等规整数据；合计行可选",
+ "avoid_when": "数据是层次结构 → 用结构树",
+ "slots": [
+  {
+   "path": "caption",
+   "max_chars": 40,
+   "optional": true
+  },
+  {
+   "path": "columns",
+   "min": 2,
+   "max": 6
+  },
+  {
+   "path": "rows",
+   "min": 1,
+   "max": 20
+  }
+ ],
+ "fragment": {
+  "type": "table",
+  "caption": "主要产品线表现",
+  "columns": [
+   "产品线",
+   "新单保费（亿元）",
+   "占比",
+   "同比",
+   "价值率"
+  ],
+  "rows": [
+   [
+    "重疾险",
+    "4.65",
+    "31%",
+    "+2%",
+    "33%"
+   ],
+   [
+    "年金险",
+    "4.20",
+    "28%",
+    "+45%",
+    "8%"
+   ],
+   [
+    "终身寿险",
+    "3.00",
+    "20%",
+    "+12%",
+    "22%"
+   ],
+   [
+    "合计",
+    "15.00",
+    "100%",
+    "+14%",
+    "21%"
+   ]
+  ],
+  "total_row": true
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

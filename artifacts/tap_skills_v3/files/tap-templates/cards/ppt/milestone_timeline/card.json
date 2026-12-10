@@ -1,0 +1,7 @@
+{"id": "ppt.milestone_timeline", "format": "ppt", "name": "里程碑时间线", "category": "process",
+ "summary": "3-7 个带时间的节点，当前节点之前实色、之后浅色",
+ "use_when": "上线计划、项目里程碑、合作流程时间安排", "avoid_when": "多条线并行 → 用 project_roadmap",
+ "slots": [{"path": "title", "max_chars": 28}, {"path": "data.nodes", "min": 3, "max": 7, "fields": {"time": 8, "title": 8}}],
+ "fragment": {"type": "content", "title": "上线安排：12 月试点，1 月全面推广",
+   "data": {"nodes": [{"time": "12 月 1 日", "title": "华南试点", "desc": "200 名代理人"}, {"time": "12 月 20 日", "title": "问题修复", "desc": "收集试点反馈"}, {"time": "1 月 5 日", "title": "全面推广", "desc": "全部机构"}, {"time": "1 月 31 日", "title": "旧版下线", "desc": "停止新单录入"}], "current": 0}},
+ "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

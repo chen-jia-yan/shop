@@ -1,0 +1,74 @@
+{
+ "id": "excel.premium_calculator",
+ "format": "excel",
+ "name": "保费试算器",
+ "category": "product",
+ "summary": "带输入格、查表公式和自动输出的保费试算器",
+ "use_when": "客户现场按年龄、保额、交费期间试算保费",
+ "avoid_when": "没有费率表或试算逻辑 → 不要用，改用静态说明",
+ "slots": [
+  {
+   "path": "inputs",
+   "min": 2,
+   "max": 8
+  },
+  {
+   "path": "outputs",
+   "min": 1,
+   "max": 8
+  },
+  {
+   "path": "lookups",
+   "min": 1,
+   "max": 4
+  }
+ ],
+ "fragment": {
+  "type": "calculator",
+  "inputs": [
+   {
+    "key": "age",
+    "label": "被保险人年龄",
+    "value": 30,
+    "unit": "周岁"
+   },
+   {
+    "key": "amount",
+    "label": "基本保额",
+    "value": 500000,
+    "unit": "元",
+    "format": "money"
+   }
+  ],
+  "outputs": [
+   {
+    "key": "premium",
+    "label": "年交保费",
+    "format": "money",
+    "emphasis": true,
+    "formula": "=ROUND({input.amount}/1000*{output.rate}*{output.factor},0)"
+   }
+  ],
+  "lookups": [
+   {
+    "name": "费率表",
+    "columns": [
+     "年龄起",
+     "男10年"
+    ],
+    "rows": [
+     [
+      18,
+      30.5
+     ]
+    ]
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

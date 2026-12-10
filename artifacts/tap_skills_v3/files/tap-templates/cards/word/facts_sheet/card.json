@@ -1,0 +1,56 @@
+{
+ "id": "word.facts_sheet",
+ "format": "word",
+ "name": "要素表",
+ "category": "data",
+ "summary": "两栏的「名称 / 值」要素表，适合产品要素、客户情况",
+ "use_when": "产品说明书、客户方案里的基本信息、投保规则",
+ "avoid_when": "数据要纵向比较多列 → 用数据表",
+ "slots": [
+  {
+   "path": "caption",
+   "max_chars": 30,
+   "optional": true
+  },
+  {
+   "path": "items",
+   "min": 2,
+   "max": 12,
+   "fields": {
+    "label": 12,
+    "value": 30,
+    "note": 20
+   }
+  }
+ ],
+ "fragment": {
+  "type": "facts",
+  "caption": "投保规则",
+  "cols": 2,
+  "items": [
+   {
+    "label": "投保年龄",
+    "value": "出生满 28 天至 55 周岁"
+   },
+   {
+    "label": "保障期间",
+    "value": "终身"
+   },
+   {
+    "label": "犹豫期",
+    "value": "签收后 15 日"
+   },
+   {
+    "label": "等待期",
+    "value": "生效后 90 日",
+    "note": "意外导致的不受限制"
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

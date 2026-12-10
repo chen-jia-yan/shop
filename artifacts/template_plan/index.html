@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="style.css">
+<title>Word Excel PPT 模板库与卡片化改造方案</title>
+</head>
+<body>
+<!-- report-kit -->
+<div class="report"><div class="report-wrap">
+
+  <header class="report-header">
+    <div class="report-header-left">
+      <span class="report-from">方案</span>
+    </div>
+    <span class="report-date" id="reportDate"></span>
+  </header>
+
+  <h1 class="report-headline">从“每次现写”<br>到“选模板、填内容”</h1>
+
+  <div class="report-intro">
+    <p><strong>可行，建议在现有 Python 渲染引擎之上加一层“模板库 + 卡片库”。</strong>用户在画廊里挑整套模板或单页卡片，再切换色系、字体和疏密。模型只负责挑卡片、往卡片的槽位里填内容，不再从头排版。渲染引擎和共享配置照旧保留。</p>
+    <p>你找到的 <code>@ivangdavila/office</code> 是一份通用的 Office 操作速查，<strong>没有脚本，也没有模板</strong>，不能直接复用。同一作者的 PPTX、XLSX 单项技能里有一套质检方法值得吸收，许可是 MIT-0，可以直接摘用。</p>
+  </div>
+
+  <hr class="report-rule">
+
+  <main class="report-body">
+
+    <section class="report-section">
+      <div class="section-header"><h2 class="section-heading">I. 现状：问题出在哪里</h2></div>
+      <div class="section-items">
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">1. 版式能力其实已经有了</h3></div>
+          <div class="item-body">
+            <p><strong>缺的是“成品”这一层，不是渲染能力。</strong>三个技能现在是“写内容 JSON → 引擎渲染”：</p>
+            <ul class="item-bullets">
+              <li>PPT：<code>layouts.py</code> 加上 diagrams 三个文件，页面类型有 cover、content、section、statement、big_number、summary、end。</li>
+              <li>Word：<code>blocks_basic.py</code> / <code>blocks_visual.py</code>，以及 soft、blue、navy 等样式。</li>
+              <li>Excel：<code>xl_dash.py</code> / <code>xl_views.py</code>，以及 <code>sheet-types.md</code>。</li>
+            </ul>
+            <p>但模型每次都要从空白 JSON 开始决定结构、每页放什么、用哪种元素，所以压力大，质量也不稳定。</p>
+          </div>
+        </article>
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">2. 示例只是演示，不能选</h3></div>
+          <div class="item-body">
+            <p>Word 4 份、Excel 5 份、PPT 3 份示例 JSON 只是演示样本。用户看不到缩略图，没法“挑一个改改”；模型也不会把它们当起点。<strong>第一步就是把这 12 份示例升级成可选的成品模板。</strong></p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="report-section">
+      <div class="section-header"><h2 class="section-heading">II. 目标形态：三层结构</h2></div>
+      <div class="section-items">
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">1. 分层</h3></div>
+          <div class="item-body">
+            <table class="data-table">
+              <thead><tr><th>层</th><th>是什么</th><th>谁维护</th><th>用户看到的</th></tr></thead>
+              <tbody>
+                <tr><td>成品模板</td><td>整套文档 / 演示 / 工作簿的结构：章节、页序、每页用哪张卡片，附示例内容</td><td>设计 + 业务，按场景出</td><td>画廊里的封面缩略图和翻页预览</td></tr>
+                <tr><td>卡片</td><td>单页或单个区块的版式。定义槽位：标题、4 个指标、5 步流程……每个槽位有字数上限；每张卡片有若干变体</td><td>设计；模型可以提议新卡片</td><td>“换一张”时的候选列表</td></tr>
+                <tr><td>主题</td><td>色系、字体、疏密、封面风格、Logo，全部是变量</td><td>共享配置 tap-config（已有）</td><td>色块、字体下拉、疏密滑块</td></tr>
+              </tbody>
+            </table>
+            <p>三层互相独立：<strong>同一套模板可以换任意色系，同一张卡片可以放进任意模板。</strong>这依赖一个前提：卡片里的颜色只引用色板变量，不写死颜色值。现在共享配置的颜色已经大部分变量化了（之前改的 <code>$accent</code> 一类写法）。</p>
+          </div>
+        </article>
+        <article class="report-item report-item--image-right">
+          <div class="item-label">
+            <h3 class="item-title">2. 你发的 4 页就是第一批卡片</h3>
+            <p>每页都可以抽象成带槽位的卡片：</p>
+            <ul class="item-bullets">
+              <li><strong>指标卡组</strong>：4 个指标 + 迷你趋势 / 进度 / 预警线 + 结论条</li>
+              <li><strong>方案对比</strong>：雷达图 + 对比表，可高亮推荐列</li>
+              <li><strong>服务旅程</strong>：5 个环节 + 情绪曲线 + 痛点标红</li>
+              <li><strong>区域分布</strong>：示意方块地图 + 排序条形图</li>
+            </ul>
+            <p class="fig-caption"><span class="fig-ref">图 1</span>：现有 PPT 输出，均为示例数据</p>
+          </div>
+          <div class="item-body">
+            <div class="image-wrap"><img src="images/269942e9.png" alt="经营概览页：四张指标卡片和底部结论条"></div>
+            <div class="image-wrap"><img src="images/02d8767c.png" alt="三个版本对比页：左侧雷达图，右侧对比表"></div>
+            <div class="image-wrap"><img src="images/768f9c1c.png" alt="理赔服务旅程页：五个环节、情绪曲线和痛点说明"></div>
+            <div class="image-wrap"><img src="images/8abbf953.png" alt="区域增速页：示意方块地图和条形图"></div>
+          </div>
+        </article>
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">3. 一张卡片的定义</h3></div>
+          <div class="item-body">
+            <p>每张卡片是一个文件夹：定义文件、示例内容、缩略图（由真实渲染结果截图生成），渲染代码复用现有引擎。定义文件的样子：</p>
+<pre><code>{
+  "id": "ppt.kpi_cards", "name": "指标卡组", "skill": "ppt",
+  "use_when": "汇报开篇讲整体表现；有 3-4 个核心指标且各有一句解读",
+  "avoid_when": "指标超过 4 个 → 用 kpi_table；只有 1 个 → 用 big_number",
+  "slots": {
+    "headline": {"type": "text", "max": 28, "hint": "结论句，带关键数字"},
+    "kpis": {"type": "list", "min": 3, "max": 4, "item": {
+        "label": {"max": 8}, "value": {}, "delta": {}, "visual": ["spark", "ring", "bar_with_line"]}},
+    "takeaway": {"type": "text", "max": 40, "optional": true}
+  },
+  "variants": ["top_border", "tinted", "minimal"],
+  "palette_tokens": ["primary", "tint", "positive", "negative"]
+}</code></pre>
+            <p><code>use_when</code> / <code>avoid_when</code> 写的是给模型看的选用方法，不是校验规则，和变更影响分析的思路一致。槽位的数量和字数上限由脚本检查。</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="report-section">
+      <div class="section-header"><h2 class="section-heading">III. 用户流程：挑选、搭配、微调</h2></div>
+      <div class="section-items">
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">1. 五步</h3></div>
+          <div class="item-body">
+            <table class="data-table">
+              <thead><tr><th>步骤</th><th>用户做什么</th><th>系统做什么</th></tr></thead>
+              <tbody>
+                <tr><td>① 说需求</td><td>“做一份 Q3 个险经营汇报，给分公司总”</td><td>模型按场景、读者、篇幅推荐 2-3 套模板，说明推荐理由</td></tr>
+                <tr><td>② 挑模板</td><td>在画廊里看缩略图、翻页预览，选一套</td><td>可以只用模板的一部分页面，也可以从卡片库加页</td></tr>
+                <tr><td>③ 搭配</td><td>切换色系、字体、疏密、封面风格，预览实时变化</td><td>只改主题变量，不重新生成内容</td></tr>
+                <tr><td>④ 填内容</td><td>提供数据或知识库范围</td><td>模型按槽位填内容；超字数或槽位不够就换卡片变体，不硬塞</td></tr>
+                <tr><td>⑤ 改</td><td>“第 5 页换成表格版”“删掉区域页”“整体改蓝色”</td><td>对内容 JSON 做局部修改，只重渲染受影响的页</td></tr>
+              </tbody>
+            </table>
+            <p>画廊放在 TAP 前端，和现在的交付页是同一种做法。用户的选择存成一个选择文件（<code>selection.json</code>，内容是模板 + 色系 + 字体 + 疏密 + 页面增删），作为渲染输入，可以保存为“我的常用搭配”。</p>
+          </div>
+        </article>
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">2. 预览必须和成品一致</h3></div>
+          <div class="item-body">
+            <p><strong>缩略图和预览要用真实渲染出的文件转图片，不要另做一套 HTML 仿真。</strong>两套实现迟早会走样，用户在画廊里看到的和下载的不一样，是这类功能最容易失去信任的地方。</p>
+            <p>做法是在 TAP 服务端用 LibreOffice 把 pptx、docx、xlsx 转成 PNG：每个模板 × 每个色系预先生成一次；用户切换时直接取缓存图，填好内容后再实时渲染一次。</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="report-section">
+      <div class="section-header"><h2 class="section-heading">IV. 模板之外：灵活调整的三级</h2></div>
+      <div class="section-items">
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">1. 越往下越自由，也越需要检查</h3></div>
+          <div class="item-body">
+            <table class="data-table">
+              <thead><tr><th>级别</th><th>调整什么</th><th>怎么实现</th><th>风险控制</th></tr></thead>
+              <tbody>
+                <tr><td>L1 参数</td><td>色系、字体、疏密、Logo、页眉页脚、密级标识</td><td>只改共享配置的变量</td><td>色板自动做对比度检查（已有饱和度和留白方面的约定）</td></tr>
+                <tr><td>L2 结构</td><td>增删页面或章节、调整顺序、换卡片或变体、表格和图表互换</td><td>局部修改内容 JSON，同一类槽位的卡片可以互换</td><td>槽位检查：数量、字数、必填项</td></tr>
+                <tr><td>L3 自由组合</td><td>卡片库里没有合适的版式</td><td>模型用现有的基础元素（网格、文本块、图表、图标、流程）拼出新页面</td><td>视觉质检加人工确认；效果好的存为“待审”卡片</td></tr>
+              </tbody>
+            </table>
+            <p><strong>L3 是“越用越好”的来源。</strong>新卡片和变更影响分析的判例一样走沉淀流程：模型提议 → 设计确认后入库（填确认人）→ 下次自动出现在候选里。没确认的不进画廊。卡片库靠沉淀扩充，不用一次画完。</p>
+          </div>
+        </article>
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">2. 品牌官方模板也能接入</h3></div>
+          <div class="item-body">
+            <p>如果品牌部有官方的 .potx / .dotx / .xltx，可以作为第二种模板来源：渲染时以它作为母版，往占位符里填内容。<strong>能不能换色，取决于模板颜色是否引用主题色。</strong>引用主题色的，改主题 XML 就能整体换色；写死颜色的，只能固定色系使用。接入前要先给模板做一遍盘点：版式数量、占位符、写死的颜色。</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="report-section">
+      <div class="section-header"><h2 class="section-heading">V. 那个插件：能不能用，学什么</h2></div>
+      <div class="section-items">
+        <article class="report-item">
+          <div class="item-label">
+            <h3 class="item-title">1. 查到了什么</h3>
+            <span class="item-badge">不直接复用</span>
+          </div>
+          <div class="item-body">
+            <p><code>@ivangdavila/office</code> 在 ClawHub（OpenClaw 的技能商店）上，SkillHub 上的 <code>clawhub_ivangdavila</code> 是它的国内镜像。<a class="cite-ref" href="https://clawhub.ai/ivangdavila/office" target="_blank">[1]<span class="cite-tooltip">ClawHub：Office</span></a> 内容是一份通用速查：</p>
+            <ul class="item-bullets">
+              <li>VLOOKUP、透视表</li>
+              <li>邮件合并、目录</li>
+              <li>幻灯片 6×6 原则</li>
+              <li>甚至还有办公室物资管理</li>
+            </ul>
+            <p><strong>没有脚本，没有模板，也没有品牌能力，作为引擎没有复用价值。</strong>我没能确认它是否在 DeepSeek 的插件市场里，只在这两个商店找到。</p>
+            <p>同一作者另有三个单项技能，都只有方法文档、没有代码：</p>
+            <ul class="item-bullets">
+              <li><code>powerpoint-pptx</code> <a class="cite-ref" href="https://clawhub.ai/ivangdavila/skills/powerpoint-pptx" target="_blank">[2]<span class="cite-tooltip">ClawHub：Powerpoint / PPTX</span></a></li>
+              <li><code>excel-xlsx</code> <a class="cite-ref" href="https://clawhub.ai/ivangdavila/excel-xlsx" target="_blank">[3]<span class="cite-tooltip">ClawHub：Excel / XLSX</span></a></li>
+              <li><code>word-docx</code>：SkillHub 显示约 49.8 万次下载 <a class="cite-ref" href="https://skillhub.cn/skills/clawhub_ivangdavila/word-docx" target="_blank">[4]<span class="cite-tooltip">SkillHub：Word / DOCX</span></a></li>
+            </ul>
+            <p>PPTX 和 XLSX 两个是 MIT-0 许可，可以自由摘用。Word 那个我只看到了简介（样式、编号、修订记录、分节、兼容性检查），正文没有读到。</p>
+          </div>
+        </article>
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">2. 值得吸收的</h3></div>
+          <div class="item-body">
+            <p>它们的写法正是“方法而不是规则”，和你想要的方向一致。以下几条可以并入我们的质量评分表和质检脚本：</p>
+            <table class="data-table">
+              <thead><tr><th>来源</th><th>做法</th><th>落到我们哪里</th></tr></thead>
+              <tbody>
+                <tr><td>PPTX</td><td>先清点内容有几个要点，再选版式；不要选占位符比内容多的版式</td><td>卡片的 <code>use_when</code> 和槽位数量检查</td></tr>
+                <tr><td>PPTX</td><td>有模板时，忠于模板比“设计直觉”更重要；复制好的现成页比重做更安全</td><td>模型的总原则：先找卡片，再考虑 L3 自由组合</td></tr>
+                <tr><td>PPTX</td><td>模板复用后常残留示例文字和示例图表</td><td>新增质检项：成品中不得出现卡片的示例内容（“示例样本”标记除外）</td></tr>
+                <tr><td>PPTX</td><td>内容质检和视觉质检分开；默认第一次渲染有问题，至少改一轮再验</td><td>质检脚本输出缩略图拼版，模型看图后再修一轮</td></tr>
+                <tr><td>PPTX</td><td>母版和版式会覆盖单页修改</td><td>接入官方 .potx 时的盘点清单</td></tr>
+                <tr><td>XLSX</td><td>计算写成公式、不写死结果；交付时公式错误为零；保单号、证件号等标识按文本存储</td><td>Excel 质检补充：#REF! / #DIV/0! 扫描、长数字列格式检查</td></tr>
+                <tr><td>XLSX</td><td>沿用模板时保留冻结、筛选、数据验证、打印设置</td><td>Excel 模板的“保留项”清单</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">3. 安装方面的提醒</h3></div>
+          <div class="item-body">
+            <p>SkillHub 的安装方式是 <code>curl … | bash</code> 下载脚本后直接执行。企业内网环境建议<strong>不安装，只把方法摘进我们自己的技能里</strong>。这样不引入外部依赖，也不用过安全审查。</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="report-section">
+      <div class="section-header"><h2 class="section-heading">VI. 实施步骤</h2></div>
+      <div class="section-items">
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">分三期</h3></div>
+          <div class="item-body">
+            <table class="data-table">
+              <thead><tr><th>阶段</th><th>交付</th><th>说明</th></tr></thead>
+              <tbody>
+                <tr><td>一期：模板库</td><td>三个技能各建模板和卡片目录；12 份示例转成成品模板；PPT 先拆出约 15 张卡片（含图 1 的 4 张）；一个可切换色系的静态画廊</td><td>主要是整理，不改引擎；我可以直接做</td></tr>
+                <tr><td>二期：选择和修改</td><td>选择文件作为渲染输入；槽位检查；局部修改、只重渲受影响的页；新增质检项（示例残留、溢出、空槽位、公式错误）</td><td>技能说明改成“先推荐模板，再填槽位”的流程</td></tr>
+                <tr><td>三期：接入和沉淀</td><td>TAP 前端画廊；服务端用 LibreOffice 生成缩略图；接入官方母版；L3 新卡片的沉淀流程</td><td>需要 TAP 平台配合</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+        <article class="report-item">
+          <div class="item-label"><h3 class="item-title">需要你确认的</h3></div>
+          <div class="item-body">
+            <ul class="item-bullets">
+              <li>品牌部有没有官方的 Office 模板（.potx / .dotx）？有的话一期就盘点接入，没有就全部用卡片方式。</li>
+              <li>画廊放在 TAP 前端，还是先用静态交付页？前者要前端排期，后者一期就能看到。</li>
+              <li>TAP 服务端能否安装 LibreOffice？这决定缩略图能不能保证“所见即所得”。</li>
+              <li>第一批模板优先覆盖哪些场景？我的建议：经营汇报、产品培训、客户方案、理赔指引、合规台账。</li>
+            </ul>
+          </div>
+        </article>
+      </div>
+    </section>
+
+  </main>
+
+</div></div>
+
+<div class="settings-wrap">
+  <div class="settings-panel" id="settingsPanel">
+    <div class="settings-header">Customize Report</div>
+    <div class="settings-swatches" id="settingsSwatches"></div>
+    <div class="settings-fonts" id="settingsFonts"></div>
+  </div>
+  <button class="settings-btn" id="settingsBtn" title="Customize">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.830 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.650 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+    </svg>
+  </button>
+</div>
+</body>
+</html>

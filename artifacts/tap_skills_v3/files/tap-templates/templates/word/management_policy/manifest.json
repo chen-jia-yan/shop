@@ -1,0 +1,14 @@
+{
+  "id": "word.management_policy", "format": "word", "name": "管理办法 / 制度",
+  "summary": "正式公文格式：总则、职责、时限、监督考核、附则，宋体正文、首行缩进",
+  "scenes": ["rules", "policy_service", "compliance"], "tags": ["公文", "制度", "正式"],
+  "audience": "全体员工、相关部门",
+  "use_when": "发布或修订管理办法、规范、细则",
+  "avoid_when": "面向客户的说明 → 用指引类模板",
+  "size": "5 章 · 约 5 页",
+  "default_theme": "blue", "themes": "*", "font_preset": "formal",
+  "structure": ["第一章 总则", "第二章 职责分工", "第三章 办理时限：数据表", "第四章 监督与考核", "第五章 附则：版本记录、签批"],
+  "cards": ["word.data_table", "word.steps_detail", "word.signoff"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "运营部", "confirmed_by": "", "notes": ""
+}

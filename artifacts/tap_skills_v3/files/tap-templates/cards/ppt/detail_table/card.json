@@ -1,0 +1,7 @@
+{"id": "ppt.detail_table", "format": "ppt", "name": "明细表", "category": "stats",
+ "summary": "最多 7 行 6 列的明细，高亮一列",
+ "use_when": "需要列出具体数字供对照", "avoid_when": "行数更多 → 放 Excel，PPT 里用图表讲结论",
+ "slots": [{"path": "title", "max_chars": 28}, {"path": "data.columns", "min": 2, "max": 6}, {"path": "data.rows", "min": 2, "max": 7}],
+ "fragment": {"type": "content", "title": "五个区域中四个超额完成", "layout": "table",
+   "data": {"columns": ["区域", "新单保费（亿元）", "目标", "达成率", "同比"], "rows": [["华南", "4.10", "3.60", "113.9%", "+28.1%"], ["华中", "3.20", "2.90", "110.3%", "+16.8%"], ["西南", "2.70", "2.60", "103.8%", "+12.0%"], ["华北", "2.40", "2.00", "120.0%", "+9.1%"], ["华东", "2.60", "2.90", "89.7%", "−4.1%"]], "highlight_col": 3, "source": "示例样本"}},
+ "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

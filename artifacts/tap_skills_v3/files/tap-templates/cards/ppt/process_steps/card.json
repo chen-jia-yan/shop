@@ -1,0 +1,8 @@
+{"id": "ppt.process_steps", "format": "ppt", "name": "步骤流程", "category": "process",
+ "summary": "3-6 步箭头流程，可强调关键一步，底部写目标",
+ "use_when": "讲做事的先后步骤、操作流程、专项推进步骤", "avoid_when": "有明确日期 → 用 milestone_timeline；超过 6 步 → 拆页或用 timeline",
+ "slots": [{"path": "title", "max_chars": 28}, {"path": "data.steps", "min": 3, "max": 6, "fields": {"title": 6, "desc": 22}}],
+ "fragment": {"type": "content", "title": "继续率专项分四步推进，11 月底前完成逐单回访",
+   "data": {"steps": [{"title": "名单筛选", "desc": "筛出 13 个月内未续费保单", "icon": "search"}, {"title": "逐单回访", "desc": "客服 + 代理人双线回访", "icon": "phone"}, {"title": "分类处置", "desc": "缴费困难的提供减额交清等方案", "icon": "checklist"}, {"title": "复盘考核", "desc": "继续率纳入 12 月考核", "icon": "flag"}], "highlight": [2]},
+   "takeaway": "目标：13 个月继续率回升到 **88%**"},
+ "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

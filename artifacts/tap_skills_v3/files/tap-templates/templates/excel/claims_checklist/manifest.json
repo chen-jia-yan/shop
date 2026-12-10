@@ -1,0 +1,14 @@
+{
+  "id": "excel.claims_checklist", "format": "excel", "name": "理赔材料准备清单",
+  "summary": "按险种分组的材料清单，下拉勾选后完成进度自动更新",
+  "scenes": ["claims"], "tags": ["清单", "对客", "勾选"],
+  "audience": "客户、客服",
+  "use_when": "需要一份可以逐项勾选的材料或检查清单",
+  "avoid_when": "要讲流程和时效 → 用 Word 理赔指引",
+  "size": "1 张清单",
+  "default_theme": "blue", "themes": "*",
+  "structure": ["使用说明", "材料清单"],
+  "cards": ["excel.checklist"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "理赔部", "confirmed_by": "", "notes": ""
+}

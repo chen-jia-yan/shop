@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知识生成 PPT 模板样张 V4</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="kick">知识生成 PPT · 模板样张 · 待确认</div>
+  <h1>以橙色为主，扩到 7 套主题，补齐保险业务常用页面</h1>
+  <p>同一份内容可以一键切换主题：上方选主题，下方 17 页样张同步换色。点任意一页放大，← → 翻页。所有数字、人物、产品均为示例样本。</p>
+  <div class="sum">
+    <div><b>7</b><span>套主题（新增淡雅米橙、信赖科技蓝、康护青绿）</span></div>
+    <div><b>9</b><span>种新页面（执行摘要、瀑布、区域地图、保障责任、案例、旅程、雷达对比、路线图、问答话术）</span></div>
+    <div><b>+1</b><span>合规页：对外版本自动插入风险提示</span></div>
+    <div><b>10</b><span>项智能能力（标题体检、图表自动标注、Excel 数据联动……）</span></div>
+  </div>
+</header>
+
+<div class="bar"><div class="bar-in">
+  <div class="themes" id="themes"></div>
+  <div class="filters" id="filters"><button class="on" data-f="all">全部 17 页</button><button data-f="new">新增</button><button data-f="up">升级</button><button data-f="keep">保留</button></div>
+  <div class="view" id="view"><button class="on" data-v="grid">两列</button><button data-v="big">大图</button></div>
+</div></div>
+<div class="tdesc" id="tdesc"></div>
+
+<main class="deck grid" id="deck" data-theme="orange"></main>
+
+<section class="section-h"><h2>智能能力</h2><p>从“按数据选版式”扩展到从故事线到合规的全流程。标“已有”的是现有能力的增强。</p></section>
+<section class="smart">
+  <div class="sm"><span class="st">新增</span><h4>故事线生成</h4><p>按汇报类型（经营分析、培训、产品、项目……）套叙事结构，先出页面大纲（每页一句结论）给你确认再生成。</p>
+    <div class="eg">经营分析：结论先行 → 执行摘要 → 整体 → 拆解 → 原因 → 行动 → 需要决策</div></div>
+  <div class="sm"><span class="st">新增</span><h4>标题体检</h4><p>标题不是结论、没有数字、超过 26 字时提示并给出改写建议。</p>
+    <div class="eg"><s>各区域达成情况</s> → <b>华东是唯一未完成目标的区域</b></div></div>
+  <div class="sm"><span class="st">新增</span><h4>执行摘要自动生成</h4><p>把各页结论标题串成一页摘要，带页码跳转，并汇总“需要决策”的事项。</p></div>
+  <div class="sm"><span class="st">新增</span><h4>图表智能标注</h4><p>自动标出目标线、最高 / 最低项和差距；需要突出的项用强调色、其余灰色；数据有异常时建议换图（如差异分析建议用瀑布图）。</p></div>
+  <div class="sm"><span class="st">新增</span><h4>与 Excel 数据联动</h4><p>图表和指标直接读取 Excel 工作簿的数据表或仪表盘，口径与表格一致；每页脚注自动写数据来源。</p>
+    <div class="eg">数据来源：经营看板.xlsx · 机构明细</div></div>
+  <div class="sm"><span class="st old">已有 · 增强</span><h4>版式自动选择</h4><p>按数据形状选图示，从 18 种扩到 27 种；同一版式连续 3 页以上提示换版式。</p></div>
+  <div class="sm"><span class="st">新增</span><h4>讲稿与时长</h4><p>每页生成演讲备注，按字数估算讲述时长，目录页显示每章时长；超出会议时长时建议删减哪几页。</p></div>
+  <div class="sm"><span class="st">新增</span><h4>合规守门</h4><p>对外版本自动插入风险提示页、给案例和试算加“示例样本”水印；扫描“保本”“稳赚”等用语，话术页的“避免说”栏自动匹配合规词表。</p></div>
+  <div class="sm"><span class="st old">已有 · 增强</span><h4>密度控制</h4><p>要点过多自动拆页；一页强调色不超过 2 处；文字放不下逐级缩字号，仍放不下提示拆页。</p></div>
+  <div class="sm"><span class="st">新增</span><h4>一份内容，多种版本</h4><p>同一份内容输出完整版和管理层精简版（只保留摘要、关键图表和行动页），也可以切换主题另存客户版。</p></div>
+</section>
+
+<section class="section-h"><h2>主题清单</h2><p>颜色都写在共享配置里；“默认用于”是按汇报类型的默认选择，可随时改。</p></section>
+<section class="ttable" id="ttable"></section>
+
+<section class="ask"><div>
+  <b>请确认：</b>① 7 套主题的颜色和取舍，尤其是三套新增主题；② 经营分析的默认主题是否从“尊享深绿”改为“信赖科技蓝”（与 Excel 蓝色系一致）；③ 9 种新页面里有没有不需要的，或者还缺哪类页面；④ 10 项智能能力的优先级。确认后我再改生成脚本和配置。
+</div></section>
+
+<div class="lb" id="lb"><div class="lb-in" id="lbin"></div></div>
+<script src="app.js"></script>
+</body>
+</html>

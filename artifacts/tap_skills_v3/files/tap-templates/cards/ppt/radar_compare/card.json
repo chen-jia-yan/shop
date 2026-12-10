@@ -1,0 +1,10 @@
+{"id": "ppt.radar_compare", "format": "ppt", "name": "方案对比（雷达 + 对比表）", "category": "compare",
+ "summary": "左侧雷达图看综合差异，右侧对比表列具体数值，推荐方案高亮",
+ "use_when": "2-3 个方案或版本在 3-8 个维度上的综合对比", "avoid_when": "只比 1-2 个维度 → 用 chart_target；只有两方 → 用 before_after",
+ "slots": [{"path": "title", "max_chars": 28}, {"path": "data.axes", "min": 3, "max": 8}, {"path": "data.series", "min": 2, "max": 3}, {"path": "data.table.rows", "min": 2, "max": 5}],
+ "fragment": {"type": "content", "title": "尊享版在保障与保费之间**最均衡**", "kicker": "三个版本对比 · 示例数据", "sample": true,
+   "data": {"axes": ["保额", "病种覆盖", "轻中症赔付", "增值服务", "保费友好"],
+            "series": [{"name": "基础版", "values": [2, 3, 1, 1, 5]}, {"name": "尊享版", "values": [3, 4, 4, 3, 4], "highlight": true}, {"name": "臻享版", "values": [5, 5, 5, 5, 2]}], "max": 5,
+            "table": {"columns": ["对比项", "基础版", "尊享版", "臻享版"], "rows": [["重疾保额", "30 万", "50 万", "100 万"], ["轻 / 中症", "—", "✓ 各 3 / 2 次", "✓ 各 5 / 3 次"], ["就医绿通", "✗", "✓", "✓ 含海外"], ["示例年交保费", "10,328", "12,150", "24,600"]], "highlight_col": 2}},
+   "source": "产品对比 · 试算.xlsx（示例样本）"},
+ "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

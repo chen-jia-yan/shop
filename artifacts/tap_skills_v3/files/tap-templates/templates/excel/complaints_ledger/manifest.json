@@ -1,0 +1,14 @@
+{
+  "id": "excel.complaints_ledger", "format": "excel", "name": "客户投诉处理台账",
+  "summary": "一行一件工单原样保留；待办视图、状态看板、超时提醒、驾驶舱全部由公式联动",
+  "scenes": ["compliance", "report"], "tags": ["台账", "时效", "提醒", "看板"],
+  "audience": "客服、合规、管理层",
+  "use_when": "要持续登记和跟踪一类事件（投诉、工单、问题），并按时效预警",
+  "avoid_when": "一次性的统计表 → 用“统计报表”",
+  "size": "数据 + 字段说明 + 2 个视图 + 仪表盘 + 提醒规则 + 参数",
+  "default_theme": "blue", "themes": "*",
+  "structure": ["使用说明", "数据（原始工单）", "字段说明", "视图·待办", "视图·看板", "仪表盘", "提醒规则", "参数"],
+  "cards": ["excel.ledger_table", "excel.alert_rules", "excel.todo_view", "excel.status_board", "excel.kpi_dashboard"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "客户服务部", "confirmed_by": "", "notes": ""
+}

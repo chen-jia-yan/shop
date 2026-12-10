@@ -1,0 +1,64 @@
+{
+ "id": "word.flow_process",
+ "format": "word",
+ "name": "流程图",
+ "category": "process",
+ "summary": "3-6 步箭头流程，可高亮关键一步",
+ "use_when": "讲做事先后顺序、操作流程、投保理赔流程",
+ "avoid_when": "有明确日期 → 用时间线卡；是行动分工 → 用分步事项",
+ "slots": [
+  {
+   "path": "caption",
+   "max_chars": 30,
+   "optional": true
+  },
+  {
+   "path": "steps",
+   "min": 3,
+   "max": 6,
+   "fields": {
+    "title": 8,
+    "desc": 22
+   }
+  },
+  {
+   "path": "highlight",
+   "optional": true
+  }
+ ],
+ "fragment": {
+  "type": "flow",
+  "caption": "电子投保流程",
+  "highlight": [
+   4
+  ],
+  "steps": [
+   {
+    "title": "选择客户",
+    "desc": "从客户档案带出"
+   },
+   {
+    "title": "生成计划书",
+    "desc": "选产品和保额"
+   },
+   {
+    "title": "录入投保信息",
+    "desc": "证件拍照识别"
+   },
+   {
+    "title": "远程双录",
+    "desc": "客户手机确认"
+   },
+   {
+    "title": "支付与签名",
+    "desc": "即时出单"
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

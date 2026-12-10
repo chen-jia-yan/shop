@@ -1,0 +1,7 @@
+{"id": "ppt.region_tilemap", "format": "ppt", "name": "区域分布（方块地图 + 排名）", "category": "stats",
+ "summary": "示意方块地图，颜色深浅表示数值，负值标红，右侧自动排名",
+ "use_when": "各区域、分公司的增速或达成分布", "avoid_when": "区域超过 12 个 → 用 detail_table；不是地理划分 → 用 progress_bars",
+ "slots": [{"path": "title", "max_chars": 24}, {"path": "data.items", "min": 3, "max": 12, "desc": "区域名需在 rules.ppt.tilemap_regions 中，或写 pos"}],
+ "fragment": {"type": "content", "title": "增长重心南移：华南同比 **+28%**", "kicker": "各区域新单保费同比增速",
+   "data": {"items": [{"label": "华北", "value": 0.091}, {"label": "华中", "value": 0.168}, {"label": "华东", "value": -0.041}, {"label": "西南", "value": 0.120}, {"label": "华南", "value": 0.281}], "number_format": "+0.0%"}, "source": "示例样本"},
+ "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

@@ -1,0 +1,61 @@
+{
+  "meta": {
+    "title": "三季度理赔服务分析与改进方案",
+    "short_title": "理赔服务分析",
+    "subtitle": "客户不满集中在审核环节，四项改进 12 月底前上线",
+    "category": "服务分析",
+    "deck_type": "service",
+    "presenter": "理赔部 · 客户服务部",
+    "date": "2026 年 10 月",
+    "confidentiality": "内部",
+    "agenda": true,
+    "duration_min": 15,
+    "sample": true,
+    "tags": ["理赔", "服务", "投诉", "示例"]
+  },
+  "slides": [
+    {"type": "cover", "icon": "claim"},
+    {"type": "section", "title": "服务表现", "subtitle": "时效、满意度与投诉"},
+    {"type": "content", "key": true, "title": "平均结案 **9.5 天**，比服务承诺多 2.5 天",
+     "layout": "kpis",
+     "data": {"items": [
+       {"label": "理赔件数", "value": "3,420", "unit": "件", "delta": "▲ 12%", "delta_label": "同比", "icon": "claim"},
+       {"label": "平均结案时效", "value": "9.5", "unit": "天", "delta": "▲ 1.2 天", "delta_label": "同比", "good": "down", "icon": "clock", "alert": true},
+       {"label": "客户满意度", "value": "86", "unit": "分", "delta": "▼ 3 分", "delta_label": "环比", "icon": "heart"},
+       {"label": "理赔投诉", "value": "16", "unit": "件", "delta": "▲ 5 件", "delta_label": "环比", "good": "down", "icon": "warning", "alert": true}]},
+     "takeaway": "时效变慢是满意度下降和投诉增加的主要原因",
+     "source": "客户投诉处理台账.xlsx（示例样本）"},
+    {"type": "content", "key": true, "alert": true, "title": "客户的不满集中在**审核环节**",
+     "kicker": "理赔服务旅程 · 结合三季度 16 件投诉",
+     "data": {"steps": [
+       {"title": "报案", "desc": "线上 / 热线 · 即时", "icon": "mobile", "emotion": 3.6, "note_title": "体验较好", "note": "线上报案 3 分钟完成"},
+       {"title": "提交材料", "desc": "平均 2.1 次补件", "icon": "document", "emotion": 2.2, "pain": true, "note_title": "材料要求不一", "note": "同一案件多次补件，客户往返"},
+       {"title": "审核", "desc": "平均 9.5 天", "icon": "search", "emotion": 1.4, "pain": true, "note_title": "进度不透明", "note": "只告知“审核中”，5 件投诉指向此环节"},
+       {"title": "调查（如需）", "desc": "约 15% 案件", "icon": "clock", "emotion": 2.0, "note_title": "沟通不足", "note": "调查前未提前告知原因"},
+       {"title": "赔付", "desc": "结案后 1 天到账", "icon": "check", "emotion": 3.2, "note_title": "到账快", "note": "但扣减金额缺少说明"}]},
+     "source": "客户投诉处理台账.xlsx（示例样本）"},
+    {"type": "content", "title": "16 件投诉中 **11 件**与材料和进度有关",
+     "kicker": "三季度理赔投诉原因（件）",
+     "data": {"chart": "bar", "categories": ["进度不透明", "多次补件", "扣减无说明", "调查未告知", "其他"],
+              "series": [{"name": "投诉件数", "values": [6, 5, 2, 2, 1]}], "highlight": "进度不透明", "labels": true},
+     "source": "客户投诉处理台账.xlsx（示例样本）"},
+    {"type": "section", "title": "改进方案", "subtitle": "四项举措，12 月底前上线"},
+    {"type": "content", "title": "从“客户问进度”变成“主动告知进度”",
+     "data": {"left": {"title": "现在", "items": ["只显示“审核中”", "补件逐项通知，平均 2.1 次", "调查不提前告知", "扣减金额只给总数"]},
+              "right": {"title": "改进后", "items": ["分 4 个节点推送进度", "按险种一次性告知全部材料", "调查前电话说明原因和时长", "赔付通知附扣减明细"]}}},
+    {"type": "content", "title": "四项改进按月推进，**12 月**全部上线",
+     "data": {"periods": ["10 月", "11 月", "12 月"], "current_period": 1, "now": 1.4,
+              "lanes": [
+                {"name": "进度推送", "items": [{"title": "节点定义与开发", "start": 0, "end": 2, "key": true}], "milestones": [{"at": 2, "title": "上线"}]},
+                {"name": "一次性告知", "items": [{"title": "材料清单统一", "start": 0.5, "end": 1.5}]},
+                {"name": "调查告知", "items": [{"title": "话术与流程", "start": 1, "end": 2}]},
+                {"name": "扣减明细", "items": [{"title": "通知模板改版", "start": 1.5, "end": 3}]}]}},
+    {"type": "summary", "title": "改进目标与分工",
+     "actions": [
+       {"action": "进度节点推送", "desc": "受理、审核、调查、结案 4 个节点短信和 App 推送", "owner": "理赔部 · 信息技术部", "due": "12 月 15 日", "status": "开发中"},
+       {"action": "材料一次性告知", "desc": "按险种统一材料清单，首次补件即告知全部", "owner": "理赔部", "due": "11 月 30 日", "status": "进行中"},
+       {"action": "扣减明细说明", "desc": "赔付通知书增加扣减项目和依据", "owner": "客户服务部", "due": "12 月 31 日", "status": "待启动"}],
+     "decisions": ["平均结案时效目标定为 7 天还是 8 天"]},
+    {"type": "end", "text": "谢谢", "sub": "示例样本：数据均为虚构"}
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "ppt.product_training", "format": "ppt", "name": "产品上市培训",
+  "summary": "讲清楚产品亮点、怎么讲给客户、有哪些服务支持，每个亮点对应一个客户顾虑",
+  "scenes": ["product", "training"], "tags": ["上市", "代理人", "话术", "40 分钟"],
+  "audience": "代理人、客户经理、内勤培训",
+  "use_when": "新产品上市或产品升级，需要让一线人员会讲、讲对",
+  "avoid_when": "给客户看 → 用“客户方案”；只讲条款细节 → 用 Word 产品说明书",
+  "size": "约 26 页 · 40 分钟",
+  "default_theme": "orange", "themes": "*",
+  "structure": ["封面", "产品亮点：金句、亮点卡片、交集、阶梯", "怎么讲：大数字、仪表、分栏、要点", "服务支持", "总结与行动", "结束页"],
+  "cards": ["ppt.section_page", "ppt.statement", "ppt.highlight_grid", "ppt.growth_stairs", "ppt.big_number", "ppt.gauge_rate", "ppt.segment_columns", "ppt.key_points", "ppt.action_summary"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "培训部", "confirmed_by": "", "notes": ""
+}

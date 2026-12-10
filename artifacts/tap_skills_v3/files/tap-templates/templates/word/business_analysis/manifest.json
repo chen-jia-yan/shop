@@ -1,0 +1,14 @@
+{
+  "id": "word.business_analysis", "format": "word", "name": "经营分析报告",
+  "summary": "执行摘要先行，按规模、结构、机构、风险、举措逐章给结论和数据",
+  "scenes": ["business_report", "report"], "tags": ["季度", "管理层", "图表"],
+  "audience": "管理层、经营分析会",
+  "use_when": "需要书面的经营分析，比 PPT 写得更完整、可存档",
+  "avoid_when": "要现场讲 → 用 PPT 季度经营汇报；要持续更新的数字 → 用 Excel 经营看板",
+  "size": "6 章 · 约 9 页",
+  "default_theme": "blue", "themes": "*", "font_preset": "modern",
+  "structure": ["核心结论：执行摘要、指标卡片", "业务规模：组合图", "产品结构：环形图、数据表", "机构表现：进度条", "风险：四象限", "举措：纵向步骤、签批"],
+  "cards": ["word.exec_summary", "word.kpi_row", "word.chart_combo", "word.data_table", "word.progress_target", "word.risk_matrix", "word.steps_detail", "word.signoff"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "战略规划部", "confirmed_by": "", "notes": ""
+}

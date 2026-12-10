@@ -1,0 +1,6 @@
+{"id": "ppt.statement", "format": "ppt", "name": "金句页", "category": "structure",
+ "summary": "一句观点占满一页",
+ "use_when": "章节开头立论、培训中的核心理念", "avoid_when": "一份材料超过 2 页金句会显得空",
+ "slots": [{"path": "text", "max_chars": 30}, {"path": "sub", "max_chars": 40, "optional": true}],
+ "fragment": {"type": "statement", "text": "客户买的不是一份合同，而是**出事时有人兜底**", "sub": "讲产品之前，先讲风险"},
+ "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

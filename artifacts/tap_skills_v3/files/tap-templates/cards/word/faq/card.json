@@ -1,0 +1,39 @@
+{
+ "id": "word.faq",
+ "format": "word",
+ "name": "常见问题",
+ "category": "text",
+ "summary": "一问一答列表，用通俗语言解释规则",
+ "use_when": "理赔指引、产品说明、操作手册结尾的答疑",
+ "avoid_when": "答案是固定定义 → 用术语表",
+ "slots": [
+  {
+   "path": "items",
+   "min": 2,
+   "max": 8,
+   "fields": {
+    "q": 40,
+    "a": 120
+   }
+  }
+ ],
+ "fragment": {
+  "type": "faq",
+  "items": [
+   {
+    "q": "报了案有时间限制吗？",
+    "a": "请在知道保险事故发生后尽快报案。延迟报案导致事故性质难以确定的，可能影响理赔。"
+   },
+   {
+    "q": "材料可以线上提交吗？",
+    "a": "可以。多数情形支持线上拍照上传；部分情形需要寄送原件，审核时会告知。"
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

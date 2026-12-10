@@ -1,0 +1,15 @@
+{"id": "ppt.kpi_cards", "format": "ppt", "name": "指标卡组", "category": "stats",
+ "summary": "3-4 个核心指标，每张卡可加迷你趋势、进度环或预警线，底部一句结论",
+ "use_when": "汇报开篇讲整体表现；每个指标都有一句可解读的变化", "avoid_when": "指标超过 4 个 → 用 detail_table；只有 1 个 → 用 big_number",
+ "slots": [{"path": "title", "max_chars": 28, "desc": "结论句，带关键数字"}, {"path": "kicker", "max_chars": 40, "optional": true},
+           {"path": "data.items", "min": 2, "max": 4, "fields": {"label": 8, "value": 7}, "desc": "每项：指标名、数值、单位、变化"},
+           {"path": "takeaway", "max_chars": 40, "optional": true}],
+ "variants": {"plain": {"desc": "只有数字，不带辅助图", "patch": {"data": {"items": [{"label": "新单保费", "value": "15.0", "unit": "亿元", "delta": "▲ 13%", "delta_label": "同比", "icon": "coin", "highlight": true}, {"label": "目标达成率", "value": "107%", "delta": "超额 1.0 亿元", "icon": "target"}, {"label": "有效人力", "value": "1.18", "unit": "万人", "delta": "▲ 3%", "delta_label": "同比", "icon": "team"}]}}}},
+ "fragment": {"type": "content", "title": "新单保费 15.0 亿元，**超额完成**季度目标", "kicker": "四项核心指标中三项改善", "layout": "kpis",
+   "data": {"items": [
+     {"label": "新单保费", "value": "15.0", "unit": "亿元", "delta": "▲ 13%", "delta_label": "同比", "icon": "coin", "highlight": true, "trend": [13.3, 11.8, 12.1, 13.4, 15.0]},
+     {"label": "目标达成率", "value": "107%", "delta": "超额 1.0 亿元", "icon": "target", "progress": 1.0, "progress_label": "目标 14.0 亿元"},
+     {"label": "有效人力", "value": "1.18", "unit": "万人", "delta": "▲ 3%", "delta_label": "同比", "icon": "team", "trend": [1.09, 1.12, 1.11, 1.15, 1.18]},
+     {"label": "13 个月继续率", "value": "86.4%", "delta": "▼ 1.8pct", "delta_label": "同比", "icon": "shield", "alert": true, "bench": {"value": 0.864, "mark": 0.85, "label": "预警线 85%"}}]},
+   "takeaway": "规模增长快于价值增长，下季度重点是**稳住继续率**", "source": "示例样本"},
+ "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

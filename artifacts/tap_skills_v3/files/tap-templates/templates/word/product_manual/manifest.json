@@ -1,0 +1,14 @@
+{
+  "id": "word.product_manual", "format": "word", "name": "产品说明书",
+  "summary": "一款产品的完整说明：保障结构、责任、投保规则、责任免除、投保理赔流程、FAQ、术语与风险提示",
+  "scenes": ["product"], "tags": ["对客", "条款解读", "要素表"],
+  "audience": "客户、销售人员",
+  "use_when": "产品上市需要一份正式说明材料",
+  "avoid_when": "只需要讲卖点 → 用 PPT 产品培训或客户方案",
+  "size": "7 章 · 约 10 页",
+  "default_theme": "soft", "themes": "*", "font_preset": "modern",
+  "structure": ["产品概览：责任结构图、要素表", "保障责任表", "投保规则：时间线", "责任免除：风险提示", "投保与理赔流程", "常见问题", "术语与风险提示"],
+  "cards": ["word.structure_tree", "word.facts_sheet", "word.coverage_table", "word.sla_timeline", "word.risk_notice", "word.flow_process", "word.faq", "word.glossary"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "产品部", "confirmed_by": "", "notes": "对外材料：条款、费率、病种数必须来自知识库"
+}

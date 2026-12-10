@@ -1,0 +1,14 @@
+{
+  "id": "ppt.client_proposal", "format": "ppt", "name": "客户家庭保障方案",
+  "summary": "面向客户的短方案：保什么、三个版本怎么选、以客户画像推演保障缺口，自动带重要提示页",
+  "scenes": ["client_proposal", "product"], "tags": ["对客", "家庭保障", "10 分钟"],
+  "audience": "客户及家庭成员",
+  "use_when": "代理人面谈、线上讲解，需要几页讲清楚方案",
+  "avoid_when": "需要逐条列条款 → 配合 Word 客户保障方案书",
+  "size": "6 页（含自动重要提示页）· 约 10 分钟",
+  "default_theme": "soft", "themes": "*",
+  "structure": ["封面", "保障责任一览", "版本对比（雷达 + 对比表）", "客户案例推演", "重要提示（自动）", "结束页"],
+  "cards": ["ppt.coverage_overview", "ppt.radar_compare", "ppt.client_case"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "产品部", "confirmed_by": "", "notes": "对外材料：渲染前必须换成知识库中的正式条款和费率"
+}

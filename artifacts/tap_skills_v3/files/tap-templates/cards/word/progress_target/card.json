@@ -1,0 +1,53 @@
+{
+ "id": "word.progress_target",
+ "format": "word",
+ "name": "进度目标",
+ "category": "stats",
+ "summary": "多条达标进度，超出/低于目标自动着色，目标处有刻度线",
+ "use_when": "区域达成率、人员覆盖率、预算执行率等有明确目标的进度",
+ "avoid_when": "没有统一目标口径，只是排序 → 用条形排名图",
+ "slots": [
+  {
+   "path": "caption",
+   "max_chars": 40,
+   "optional": true
+  },
+  {
+   "path": "target",
+   "max_chars": 12
+  },
+  {
+   "path": "items",
+   "min": 2,
+   "max": 8,
+   "fields": {
+    "label": 12,
+    "value": 8
+   }
+  }
+ ],
+ "fragment": {
+  "type": "progress",
+  "caption": "各区域季度目标达成率",
+  "unit": "%",
+  "target": 100,
+  "items": [
+   {
+    "label": "华南",
+    "value": 113.9,
+    "note": "新人首年产能同比 +21%"
+   },
+   {
+    "label": "华东",
+    "value": 89.7,
+    "note": "有效人力环比 −6%"
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

@@ -1,0 +1,57 @@
+{
+ "id": "excel.checklist",
+ "format": "excel",
+ "name": "勾选清单",
+ "category": "data",
+ "summary": "分组的勾选清单，顶部进度自动更新",
+ "use_when": "理赔材料、投保材料等按组核对勾选",
+ "avoid_when": "要带必填/选填且不做进度统计 → 用材料清单（Word）",
+ "slots": [
+  {
+   "path": "groups",
+   "min": 1,
+   "max": 6,
+   "fields": {
+    "name": 12,
+    "items": 8
+   }
+  }
+ ],
+ "fragment": {
+  "type": "checklist",
+  "groups": [
+   {
+    "name": "所有险种都需要",
+    "items": [
+     {
+      "text": "理赔申请书",
+      "required": true,
+      "note": "需申请人签字",
+      "who": "申请人"
+     },
+     {
+      "text": "被保险人身份证明",
+      "required": true
+     }
+    ]
+   },
+   {
+    "name": "医疗险",
+    "items": [
+     {
+      "text": "医疗费用发票",
+      "required": true,
+      "note": "电子发票需打印并盖章",
+      "who": "医院"
+     }
+    ]
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

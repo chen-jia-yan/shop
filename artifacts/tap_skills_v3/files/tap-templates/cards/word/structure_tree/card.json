@@ -1,0 +1,67 @@
+{
+ "id": "word.structure_tree",
+ "format": "word",
+ "name": "结构树",
+ "category": "product",
+ "summary": "以根节点分层的责任 / 模块结构图",
+ "use_when": "保障责任构成、产品线层次、系统模块分层",
+ "avoid_when": "只有一层平铺 → 用要素表",
+ "slots": [
+  {
+   "path": "root",
+   "max_chars": 20
+  },
+  {
+   "path": "caption",
+   "max_chars": 30,
+   "optional": true
+  },
+  {
+   "path": "children",
+   "min": 2,
+   "max": 6,
+   "fields": {
+    "name": 12,
+    "note": 12,
+    "items": 3
+   }
+  }
+ ],
+ "fragment": {
+  "type": "structure",
+  "root": "富卫安康重大疾病保险",
+  "caption": "保障责任构成",
+  "children": [
+   {
+    "name": "重大疾病",
+    "note": "基本保额 100%",
+    "items": [
+     "120 种重疾",
+     "给付 1 次"
+    ]
+   },
+   {
+    "name": "中症",
+    "note": "基本保额 50%",
+    "items": [
+     "25 种中症",
+     "最多给付 2 次"
+    ]
+   },
+   {
+    "name": "轻症",
+    "note": "基本保额 30%",
+    "items": [
+     "50 种轻症",
+     "最多给付 3 次"
+    ]
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

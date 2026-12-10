@@ -1,0 +1,61 @@
+{
+ "id": "word.kpi_row",
+ "format": "word",
+ "name": "指标行",
+ "category": "stats",
+ "summary": "3-5 个核心指标横向排开，每个可带同比涨跌和单位",
+ "use_when": "开篇或章节首屏快速呈现整体表现",
+ "avoid_when": "要解读单个大数字 → 用大数字卡",
+ "slots": [
+  {
+   "path": "items",
+   "min": 2,
+   "max": 5,
+   "fields": {
+    "value": 7,
+    "unit": 4,
+    "label": 10,
+    "delta": 8
+   }
+  }
+ ],
+ "fragment": {
+  "type": "kpi",
+  "items": [
+   {
+    "value": "15.0",
+    "unit": "亿元",
+    "label": "新单保费",
+    "delta": "▲ 14%",
+    "delta_label": "同比",
+    "highlight": true
+   },
+   {
+    "value": "3.2",
+    "unit": "亿元",
+    "label": "新业务价值",
+    "delta": "▲ 9%",
+    "delta_label": "同比"
+   },
+   {
+    "value": "86.4%",
+    "label": "13 个月继续率",
+    "delta": "▼ 1.8pct",
+    "delta_label": "同比"
+   },
+   {
+    "value": "1.18",
+    "unit": "万人",
+    "label": "有效人力",
+    "delta": "▲ 3%",
+    "delta_label": "同比"
+   }
+  ]
+ },
+ "sample": true,
+ "status": "active",
+ "version": "1.0",
+ "updated": "2026-12-10",
+ "owner": "",
+ "confirmed_by": ""
+}

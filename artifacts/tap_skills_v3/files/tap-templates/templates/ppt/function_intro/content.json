@@ -1,0 +1,59 @@
+{
+  "meta": {
+    "title": "移动展业 App 3.0 功能介绍",
+    "short_title": "展业 App 3.0",
+    "subtitle": "从客户管理到电子投保，一部手机完成展业全流程",
+    "category": "功能介绍",
+    "deck_type": "training",
+    "presenter": "信息技术部 · 个险渠道部",
+    "date": "2026 年 12 月",
+    "confidentiality": "内部",
+    "agenda": true,
+    "duration_min": 15,
+    "sample": true,
+    "tags": ["功能介绍", "系统", "培训", "示例"]
+  },
+  "slides": [
+    {"type": "cover", "icon": "mobile"},
+    {"type": "section", "title": "整体架构", "subtitle": "四个模块覆盖展业全流程"},
+    {"type": "content", "title": "四个模块，覆盖**获客 → 投保 → 服务**全流程",
+     "data": {"levels": [
+       {"label": "客户经营", "items": ["客户档案", "需求分析", "拜访记录"], "highlight": true},
+       {"label": "方案与投保", "items": ["保障缺口测算", "计划书", "电子投保", "双录"]},
+       {"label": "保单服务", "items": ["续期提醒", "保全申请", "理赔报案"]},
+       {"label": "个人工作台", "items": ["业绩看板", "培训课程", "合规提示"]}]}},
+    {"type": "content", "title": "3.0 新增六项功能",
+     "layout": "icon_grid",
+     "data": {"items": [
+       {"title": "保障缺口测算", "desc": "录入家庭信息自动算缺口", "icon": "target", "tag": "新增"},
+       {"title": "一键计划书", "desc": "按测算结果生成，可分享", "icon": "document", "tag": "新增"},
+       {"title": "远程双录", "desc": "客户不到场也能完成", "icon": "mobile", "tag": "新增"},
+       {"title": "续期提醒", "desc": "交费日前 30 / 15 / 3 天提醒", "icon": "calendar"},
+       {"title": "理赔代报案", "desc": "拍照上传材料", "icon": "claim"},
+       {"title": "合规提示", "desc": "话术违规词实时提醒", "icon": "lock", "tag": "新增"}]}},
+    {"type": "section", "title": "怎么用", "subtitle": "电子投保五步完成"},
+    {"type": "content", "key": true, "title": "电子投保五步完成，平均 **12 分钟**",
+     "data": {"steps": [
+       {"title": "选择客户", "desc": "从客户档案带出信息", "icon": "user"},
+       {"title": "生成计划书", "desc": "选产品和保额", "icon": "document"},
+       {"title": "录入投保信息", "desc": "证件拍照自动识别", "icon": "id_card"},
+       {"title": "远程双录", "desc": "客户手机端确认", "icon": "mobile"},
+       {"title": "支付与签名", "desc": "电子签名，即时出单", "icon": "check"}], "highlight": [4]},
+     "takeaway": "纸质投保平均 2 天出单，电子投保**当天出单**"},
+    {"type": "content", "title": "与 2.0 相比：少录入、少跑腿",
+     "data": {"left": {"title": "2.0", "items": ["客户信息每次重新录入", "计划书需电脑端生成", "双录须客户到场", "投保后 2 天出单"]},
+              "right": {"title": "3.0", "items": ["客户档案自动带出", "手机一键生成计划书", "支持远程双录", "电子签名当天出单"]}}},
+    {"type": "content", "title": "上线安排：12 月试点，1 月全面推广",
+     "data": {"nodes": [
+       {"time": "12 月 1 日", "title": "华南试点", "desc": "200 名代理人"},
+       {"time": "12 月 20 日", "title": "问题修复", "desc": "收集试点反馈"},
+       {"time": "1 月 5 日", "title": "全面推广", "desc": "全部机构"},
+       {"time": "1 月 31 日", "title": "2.0 下线", "desc": "停止新单录入"}], "current": 0}},
+    {"type": "content", "title": "常见问题",
+     "data": {"items": [
+       {"q": "2.0 里的客户数据会迁移吗？", "a": "会，上线前一晚自动迁移，登录后可在客户档案中查看。"},
+       {"q": "远程双录对客户手机有要求吗？", "a": "需要能打开微信或浏览器视频，网络建议 4G 以上。"},
+       {"q": "遇到问题找谁？", "a": "App 内“帮助”提交工单，或联系所在机构的系统管理员。"}]}},
+    {"type": "end", "text": "谢谢", "sub": "示例样本：功能与数据为演示内容"}
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "excel.policy_ledger", "format": "excel", "name": "续期保单跟进台账",
+  "summary": "应交保单逐张跟进：宽限期满日、剩余天数、预警自动算；待跟进视图、回访看板、机构汇总",
+  "scenes": ["policy_service", "compliance"], "tags": ["保单", "续期", "继续率", "台账"],
+  "audience": "客服、代理人、渠道管理",
+  "use_when": "跟踪续期交费、回访、宽限期，提升继续率",
+  "avoid_when": "只要统计继续率数字 → 用“月度统计报表”",
+  "size": "数据 + 2 个视图 + 仪表盘 + 4 条提醒 + 参数",
+  "default_theme": "blue", "themes": "*",
+  "structure": ["使用说明", "续期保单", "字段说明", "视图·待跟进", "视图·回访看板", "仪表盘", "提醒规则", "参数"],
+  "cards": ["excel.policy_table", "excel.alert_rules", "excel.todo_view", "excel.status_board", "excel.kpi_dashboard"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "客户服务部", "confirmed_by": "", "notes": "保单号按文本存储；投保人姓名导出时脱敏"
+}

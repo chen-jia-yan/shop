@@ -1,0 +1,9 @@
+{"id": "ppt.trend_insight", "format": "ppt", "name": "趋势 + 解读", "category": "stats",
+ "summary": "左侧柱图或折线看趋势，右侧解读栏写 2-3 条关键发现",
+ "use_when": "讲一个指标随时间的变化及原因", "avoid_when": "要比较多个对象 → 用 chart_target",
+ "slots": [{"path": "title", "max_chars": 28}, {"path": "data.categories", "min": 3, "max": 8}, {"path": "insight.items", "min": 2, "max": 3}],
+ "variants": {"line": {"desc": "折线（5 期以上）", "patch": {"data": {"chart": "line"}}}, "bar": {"desc": "横向条形（分类名长、排名）", "patch": {"data": {"chart": "bar"}}}},
+ "fragment": {"type": "content", "title": "新单保费连续三个季度回升，Q3 创年内新高", "kicker": "单位：亿元",
+   "data": {"chart": "col", "categories": ["2025 Q3", "2025 Q4", "2026 Q1", "2026 Q2", "2026 Q3"], "series": [{"name": "新单保费", "values": [13.26, 11.8, 12.1, 13.4, 15.0]}], "highlight": "2026 Q3", "number_format": "0.0"},
+   "insight": {"title": "关键发现", "items": ["Q3 同比增长约 13%", "增量主要来自华南新人渠道", "四季度为传统淡季，需提前储备客户"]}, "source": "示例样本"},
+ "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

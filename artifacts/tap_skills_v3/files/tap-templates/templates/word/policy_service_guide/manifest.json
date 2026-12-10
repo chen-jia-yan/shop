@@ -1,0 +1,14 @@
+{
+  "id": "word.policy_service_guide", "format": "word", "name": "保单服务办理指南",
+  "summary": "常用保全服务一览、续期交费时间点、退保损失提示与流程、材料清单、常见问题",
+  "scenes": ["policy_service", "claims"], "tags": ["对客", "保全", "续期", "退保"],
+  "audience": "客户、客服人员",
+  "use_when": "客户想知道保单能办什么、怎么办、要多久",
+  "avoid_when": "内部作业规范 → 用“管理办法”模板",
+  "size": "4 章 · 约 5 页",
+  "default_theme": "soft", "themes": "*", "font_preset": "modern",
+  "structure": ["服务一览表", "续期交费：时间线、提示", "退保：对比卡片、流程、材料清单", "常见问题、联系方式"],
+  "cards": ["word.data_table", "word.sla_timeline", "word.compare_cards", "word.flow_process", "word.materials_checklist", "word.faq", "word.contact"],
+  "content": "content.json", "thumbs": "thumbs", "sample": true,
+  "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "运营部", "confirmed_by": "", "notes": "犹豫期、宽限期天数以合同为准"
+}

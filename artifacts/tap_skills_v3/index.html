@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TAP 知识库 Skill 重构交付 富卫主题</title>
+<style>
+:root{
+  --orange:#E87722; --orange-d:#B85A12; --orange-l:#FCE9D9; --orange-p:#FEF6EF;
+  --green:#183028; --green-m:#2F5747; --green-l:#E3ECE8; --yellow:#FED141;
+  --ink:#1F2329; --ink-s:#4A5058; --muted:#8B8E8F; --line:#E4E6E8; --bg:#FBFAF8; --card:#FFFFFF;
+  --mono:"SF Mono","Cascadia Mono",Consolas,"Menlo",monospace;
+  --sans:"PingFang SC","Microsoft YaHei","Hiragino Sans GB","Noto Sans CJK SC",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+body{padding-bottom:64px}
+a{color:var(--orange-d)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+
+/* ---------- hero ---------- */
+.hero{position:relative;overflow:hidden;background:var(--card);border-bottom:1px solid var(--line)}
+.hero::before{content:"";position:absolute;right:-120px;top:-160px;width:520px;height:520px;border-radius:50%;
+  background:radial-gradient(circle at 40% 40%,var(--orange-l),transparent 68%);opacity:.9}
+.hero::after{content:"";position:absolute;left:0;top:0;height:6px;width:100%;
+  background:linear-gradient(90deg,var(--orange) 0 62%,var(--yellow) 62% 74%,var(--green) 74% 100%)}
+.hero .wrap{position:relative;padding-top:46px;padding-bottom:30px}
+.eyebrow{font-size:12px;letter-spacing:.18em;color:var(--orange-d);font-weight:700}
+h1{font-size:40px;line-height:1.15;margin:12px 0 10px;letter-spacing:-.01em}
+h1 em{font-style:normal;color:var(--orange)}
+.sub{max-width:720px;color:var(--ink-s);font-size:15px;line-height:1.7;margin:0}
+.track{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:28px}
+.step{appearance:none;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:14px;
+  padding:14px 16px 16px;cursor:pointer;position:relative;transition:transform .2s,box-shadow .2s,border-color .2s;font-family:inherit;color:inherit}
+.step:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(232,119,34,.12)}
+.step.active{border-color:var(--orange);box-shadow:0 0 0 3px var(--orange-l)}
+.step .n{font-size:22px;color:var(--orange);font-weight:800}
+.step .t{font-weight:700;font-size:15px;margin:4px 0 8px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;border-radius:99px;padding:3px 9px}
+.badge.done{background:var(--green);color:#fff}
+.badge.next{background:var(--orange-l);color:var(--orange-d)}
+.badge.todo{background:#F1F2F3;color:var(--muted)}
+.step .bar{position:absolute;left:16px;right:16px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:#EEE}
+.step.s-done .bar{background:var(--green)} .step.s-next .bar{background:linear-gradient(90deg,var(--orange) 0 40%,#EEE 40%)}
+
+/* ---------- get files ---------- */
+.get{margin:26px 0 8px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr);gap:12px}
+.opt{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.opt h3{margin:0 0 4px;font-size:14px}
+.opt p{margin:0 0 12px;font-size:12.5px;color:var(--ink-s);line-height:1.6}
+.btn{appearance:none;border:0;border-radius:10px;padding:9px 14px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;
+  background:var(--orange);color:#fff;transition:background .15s,transform .1s}
+.btn:hover{background:var(--orange-d)} .btn:active{transform:scale(.98)}
+.btn.ghost{background:var(--orange-p);color:var(--orange-d);border:1px solid var(--orange-l)}
+.btn.ghost:hover{background:var(--orange-l)}
+.btn.dark{background:var(--green)} .btn.dark:hover{background:var(--green-m)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+code.k{font-family:var(--mono);font-size:12px;background:#F4F1EC;padding:1px 6px;border-radius:5px}
+
+/* ---------- skill panel ---------- */
+section.panel{margin-top:30px}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;border-bottom:2px solid var(--ink);padding-bottom:10px}
+.ph h2{margin:0;font-size:26px}
+.ph h2 span{color:var(--orange)}
+.ph .meta{font-size:12.5px;color:var(--muted)}
+.tagline{font-size:15px;line-height:1.7;color:var(--ink-s);margin:14px 0 18px;max-width:860px}
+.hl{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.hl div{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--orange);border-radius:10px;padding:12px 13px}
+.hl b{display:block;font-size:13.5px;margin-bottom:5px}
+.hl span{font-size:12px;line-height:1.6;color:var(--ink-s)}
+.pending{background:var(--card);border:1px dashed #D7D9DB;border-radius:14px;padding:34px;text-align:center;color:var(--muted)}
+
+/* ppt preview */
+.pp-bar{display:flex;align-items:center;justify-content:space-between;margin:22px 0 10px;font-size:12px;color:var(--muted)}
+.pp-bar .btn{padding:6px 12px;font-size:12px}
+.pp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.sl{position:relative;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#fff;border:1px solid var(--line);box-shadow:0 10px 26px rgba(24,48,40,.08);font-size:9px;container-type:inline-size}
+.sl em{position:absolute;left:0;right:0;bottom:0;font-style:normal;font-size:10.5px;padding:4px 8px;background:rgba(255,255,255,.92);color:var(--ink-s);border-top:1px solid var(--line)}
+.s-cover{background:#fff;color:#183028}
+.s-cover .o1{position:absolute;right:-12%;top:-30%;width:58%;aspect-ratio:1;border-radius:50%;background:#FEF3EA}
+.s-cover .o2{position:absolute;right:20%;bottom:-22%;width:18%;aspect-ratio:1;border-radius:50%;background:#FBE3CF}
+.s-cover .band{position:absolute;left:0;right:0;bottom:0;height:1.4cqw;background:#E87722}
+.bigic{position:absolute;right:9%;top:20%;width:24%;color:#E87722}
+.bigic svg,.pic svg{width:100%;height:100%;display:block}
+.s-cover .brand{position:absolute;left:5%;top:7%;font-weight:700;font-size:3.2cqw}.s-cover .brand b{color:#E87722}
+.s-cover .tag{position:absolute;left:5%;top:26%;background:#FEF3EA;color:#C2601A;font-weight:700;border-radius:99px;padding:.4cqw 1.6cqw;font-size:2.8cqw}
+.s-cover .ti{position:absolute;left:5%;top:36%;font-size:6.2cqw;font-weight:800;line-height:1.15}.s-cover .ti b{color:#E87722}
+.s-cover .bar{position:absolute;left:5%;top:66%;width:7%;height:.9cqw;background:#E87722}
+.s-cover .who{position:absolute;left:5%;top:71%;font-size:2.6cqw;color:#5B6166}
+.s-sec{background:#fff;color:#183028;border-top:1cqw solid #E87722}
+.s-sec .o1{position:absolute;right:-8%;top:-24%;width:46%;aspect-ratio:1;border-radius:50%;background:#FEF3EA}
+.s-sec .num{position:absolute;left:6%;top:12%;font:800 17cqw/1 Arial;color:#E87722}
+.s-sec .st{position:absolute;left:6.5%;top:47%;font-size:6cqw;font-weight:800}
+.s-sec .ss{position:absolute;left:6.5%;top:62%;font-size:2.8cqw;color:#5B6166}
+.s-sec .tm{position:absolute;left:6.5%;top:71%;font-size:2.3cqw;color:#8B8E8F}
+.s-sec .nav{position:absolute;right:5%;top:25%;border-left:1px solid #E1E3E5;padding-left:3%;font-size:2.5cqw;color:#8B8E8F}
+.s-sec .nav p{margin:0 0 1.6cqw}.s-sec .nav p.on{color:#E87722;font-weight:800;font-size:2.8cqw}
+.s-c .tk2{position:absolute;left:4.5%;right:4.5%;top:70%;background:#FEF3EA;border-left:.8cqw solid #E87722;color:#183028;border-radius:.6cqw;padding:1.4cqw 2cqw;font-weight:700;font-size:2.4cqw}
+.wf{position:absolute;left:6%;right:5%;top:28%;bottom:20%;display:flex;align-items:flex-end;gap:2%;border-bottom:1px solid #C9CDD1}
+.wf div{flex:1;position:relative}.wf small{position:absolute;left:0;right:0;bottom:-3.4cqw;text-align:center;font-size:1.9cqw;color:#5B6166}
+.wf b{position:absolute;left:0;right:0;top:-3cqw;text-align:center;font:700 2cqw Arial;color:#183028}
+.tl{position:absolute;right:5%;top:50%;left:6%;border-top:2px dashed #C8372D}.tl span{position:absolute;right:0;top:-3cqw;font-size:1.9cqw;color:#C8372D;font-weight:700}
+.themes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;margin-top:16px}
+.themes div{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;font-size:11.5px}
+.themes .sw{height:46px;position:relative}.themes .sw i{position:absolute;right:-14px;top:-14px;width:46px;height:46px;border-radius:50%}
+.themes .sw s{position:absolute;left:0;right:0;bottom:0;height:5px}
+.themes p{margin:0;padding:6px 8px;color:var(--ink-s)}.themes p b{display:block;color:var(--ink);font-size:12px}
+.s-c .eb{position:absolute;left:4.5%;top:5%;color:#183028;font-weight:700;font-size:2.3cqw}
+.s-c .h{position:absolute;left:4.5%;top:11%;right:4%;font-size:3.9cqw;font-weight:800;color:#183028;line-height:1.2}
+.s-c .pf{position:absolute;left:4.5%;right:4.5%;bottom:13%;height:2px;background:#E1E3E5}.s-c .pf i{display:block;height:2px;background:#183028}
+.chev{position:absolute;left:4.5%;right:4.5%;top:31%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1%}
+.chev div{display:flex;flex-direction:column;align-items:center;gap:1.6cqw}
+.chev .ib{width:8cqw}.pic{display:block;width:100%;aspect-ratio:1;border-radius:50%;padding:20%;box-sizing:border-box}
+.chev b{display:block;width:100%;background:#E3ECE8;color:#183028;font-size:2.2cqw;padding:1.8cqw 0;text-align:center;clip-path:polygon(0 0,88% 0,100% 50%,88% 100%,0 100%,10% 50%)}
+.chev b.on{background:#183028;color:#fff}
+.tk{position:absolute;left:4.5%;right:4.5%;top:70%;background:#183028;color:#fff;border-radius:1.2cqw;padding:1.4cqw 2cqw;font-weight:700;font-size:2.4cqw}
+.kp{position:absolute;left:4.5%;right:4.5%;top:30%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2%}
+.kp div{border:1px solid #E1E3E5;border-top:.8cqw solid #183028;border-radius:1cqw;padding:2.2cqw 1.8cqw;box-shadow:0 1cqw 2cqw rgba(0,0,0,.06)}
+.kp div.hero{background:#183028;color:#fff;border-top-color:#FED141}
+.kp small{display:block;font-size:2cqw;color:#8B8E8F}.kp .hero small{color:#C9D6D1}
+.kp b{display:block;font:800 5.4cqw/1.2 Arial;margin:1cqw 0}.kp b s{text-decoration:none;font-size:2cqw;margin-left:.6cqw}
+.kp i{font-style:normal;font-weight:700;font-size:2.1cqw}.kp i.u{color:#1E8C7E}.kp .hero i.u{color:#FED141}.kp i.d{color:#C8372D}
+.mx{position:absolute;left:8%;right:5%;top:27%;bottom:19%;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2%;border-left:2px solid #8B8E8F;border-bottom:2px solid #8B8E8F;padding:0 0 2% 2%}
+.mx div{background:#E3ECE8;border-radius:1cqw;padding:2cqw;font-weight:800;color:#183028;font-size:2.6cqw}
+.mx div:nth-child(2),.mx div:nth-child(3){background:#fff;border:1px solid #E1E3E5}
+.mx div.on{background:#183028;color:#fff;border:0}
+.mx small{display:block;font-weight:400;font-size:2cqw;margin-top:1cqw;opacity:.85}
+.cyc{position:absolute;left:4%;top:24%;width:58%;height:58%}
+.cl{position:absolute;right:5%;top:28%;display:flex;flex-direction:column;gap:2cqw;font-size:2.4cqw;font-weight:700;color:#183028}
+.cl span::before{content:"●";color:#E87722;margin-right:1cqw}
+.icons{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:14px;font-size:12px;color:var(--ink-s)}
+.icons span{display:flex;align-items:center;gap:6px}.icons .pic{width:34px}.icons code{font-family:var(--mono);font-size:11.5px}
+.icons .more{color:var(--muted)}
+.pp.play [class^="a"],.pp.play [class*=" a"]{animation:flt .55s cubic-bezier(.2,.7,.2,1) both}
+.pp.play .a1{animation-delay:.05s}.pp.play .a2{animation-delay:.3s}.pp.play .a3{animation-delay:.55s}.pp.play .a4{animation-delay:.8s}.pp.play .a5{animation-delay:1.05s}
+@keyframes flt{from{opacity:0;transform:translateY(6%)}to{opacity:1;transform:none}}
+.s-cover .bar.a3,.s-cover .ti.a3{animation-delay:.55s}
+
+/* excel preview */
+.xl{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;margin:22px 0 6px}
+.xs{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 10px 30px rgba(24,48,40,.06);min-width:0}
+.xs-h{font-size:12px;font-weight:700;color:var(--ink-s);display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.xs-h i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-bottom:10px}
+.tiles div{background:var(--green);color:#fff;padding:8px 10px;border-top:3px solid var(--yellow)}
+.tiles small{display:block;font-size:10.5px;color:#C9D6D1}
+.tiles b{display:block;font-family:Arial,sans-serif;font-size:20px;margin:2px 0}
+.tiles em{font-style:normal;font-size:10.5px;color:#9DB3AA}.tiles em.up2{color:#7FD1C2;font-weight:700}
+.xt{width:100%;border-collapse:collapse;font-size:11.5px}
+.xt th{background:var(--green);color:#fff;font-weight:700;padding:5px 8px;text-align:right}
+.xt th:first-child,.xt td:first-child{text-align:left}
+.xt td{padding:4px 8px;border-bottom:1px solid #EEE;text-align:right;font-family:Arial,var(--sans)}
+.xt tr:nth-child(odd) td{background:#F7F8F8}
+.xt td.f{color:var(--green-m)} .xt td.bad{background:#FBE7E5!important;color:#C8372D;font-weight:700}
+.xt tr.tot td{background:#FFF6D6!important;font-weight:700;border-top:2px solid var(--green)}
+.cap{font-size:11px;color:var(--muted);margin:8px 0 0}
+.gt{display:flex;flex-direction:column;gap:3px}
+.gr{display:grid;grid-template-columns:44px 112px minmax(0,1fr);align-items:center;gap:6px;font-size:11px}
+.gid{font-family:Arial;color:var(--muted)} .gn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gb{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:1px;height:16px}
+.gb i{background:#F4F5F6}.gb i.wk{background:#FFF6D6}
+.gb i.plan,.lg i.plan{background:var(--orange)}.gb i.done,.lg i.done{background:#1E8C7E}.gb i.late,.lg i.late{background:#C8372D}.lg i.wk{background:#FFF6D6;border:1px solid #EEE}
+.lg{display:flex;gap:12px;font-size:10.5px;color:var(--muted);margin-top:8px}.lg i{display:inline-block;width:10px;height:10px;margin-right:4px;vertical-align:-1px}
+.calc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;font-size:11.5px}
+.calc div{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #EEE;padding:3px 0}
+.calc span{color:var(--ink-s)} .calc b.in{background:#FFF6D6;border:1px solid #D69E2E;padding:2px 10px;font-family:Arial,var(--sans)}
+.calc .out{grid-column:1/-1;background:var(--orange-p);padding:8px 10px;border:0}
+.calc .out b{font-family:Arial;font-size:20px;color:var(--orange-d)}
+
+/* covers preview */
+.covers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:22px 0 6px}
+.cv{border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#fff;aspect-ratio:210/240;position:relative;
+  box-shadow:0 10px 30px rgba(24,48,40,.08);font-size:10px}
+.cv .lab{position:absolute;left:0;right:0;bottom:0;padding:8px 12px;background:rgba(255,255,255,.94);border-top:1px solid var(--line);font-size:12px}
+.cv .lab b{color:var(--ink)} .cv .lab span{color:var(--muted)}
+.c1 .band{background:var(--orange);color:#fff;padding:22px 18px 18px;height:52%}
+.c1 .band .br{font-weight:800;font-size:11px} .c1 .band .br i{font-style:normal;color:var(--yellow);margin-left:6px}
+.c1 .band .ca{color:var(--yellow);font-weight:700;margin-top:26px}
+.c1 .band .ti{font-size:17px;font-weight:800;margin-top:6px;line-height:1.25}
+.c1 .band .ln{width:34px;height:3px;background:var(--yellow);margin-top:10px}
+.info{padding:12px 18px}
+.info div{display:flex;border-bottom:1px solid #EEE;padding:4px 0}
+.info div span{width:58px;color:var(--muted)} .info div b{font-weight:700}
+.c2{background:var(--green);color:#fff;padding:22px 18px}
+.c2 .br{color:var(--yellow);font-weight:800;font-size:11px}
+.c2 .ca{color:var(--yellow);font-weight:700;margin-top:56px}
+.c2 .ti{font-size:18px;font-weight:800;margin-top:6px;line-height:1.25}
+.c2 .st{color:#C9D6D1;margin-top:4px}
+.c2 .ln{width:34px;height:3px;background:var(--yellow);margin-top:12px}
+.c2 .mi{margin-top:30px;color:#9DB3AA;line-height:1.9} .c2 .mi b{color:#fff;margin-left:6px}
+.c3{padding:0 18px}
+.c3 .top{height:5px;background:var(--orange);margin:0 -18px}
+.c3 .br{color:var(--orange);font-weight:800;font-size:11px;margin-top:12px}
+.c3 .ca{color:var(--muted);font-weight:700;margin-top:56px}
+.c3 .ti{font-size:17px;font-weight:800;margin-top:6px;line-height:1.25}
+.c3 .ln{width:34px;height:3px;background:var(--orange);margin-top:10px}
+.c3 .info{padding:24px 0 0}
+/* word v4：蓝色系封面 */
+.cv .br{font-weight:800;font-size:11px}
+.cv .ca{font-weight:700;font-size:10.5px}
+.cv .ti{font-size:17px;font-weight:800;margin-top:6px;line-height:1.25}
+.cv .ln{width:34px;height:3px;margin-top:10px}
+.w1{display:flex}
+.w1 .s1{width:4.3%;background:#5B8EC2}.w1 .s2{width:1.4%;background:#D0E1F1}
+.w1 .bd{flex:1;padding:22px 18px;color:#4A5B6C}
+.w1 .br{color:#4A5B6C}.w1 .br i{font-style:normal;color:#5B8EC2;margin-left:6px}
+.w1 .ca{color:#3F6E9B;margin-top:60px}.w1 .ca::before{content:"▍";color:#5B8EC2}
+.w1 .ti{color:#4A5B6C}.w1 .ln{background:#5B8EC2}
+.w1 .info{padding:30px 0 0;width:78%}.w1 .info div{border-color:#E6EAEE}
+.w2 .top{height:6px;background:#2B6BE0}
+.w2 .band{background:#EEF4FE;padding:18px 18px 18px;height:47%;color:#18304F}
+.w2 .br i{font-style:normal;color:#2B6BE0;margin-left:6px}
+.w2 .ca{color:#1B4FB0;margin-top:28px}.w2 .ca::before{content:"▍";color:#2B6BE0}
+.w2 .ln{background:#2B6BE0}
+.w2 .info div{border-color:#DFE5EC}
+.w3{background:#18304F;color:#fff;padding:22px 18px}
+.w3 .br i{font-style:normal;color:#7FD3E0;margin-left:6px}
+.w3 .ca{color:#B8CEF6;margin-top:56px}.w3 .ca::before{content:"▍";color:#7FD3E0}
+.w3 .st{color:#B8CEF6;margin-top:4px}.w3 .ln{background:#7FD3E0}
+.w3 .mi{margin-top:30px;color:#7FA6EE;line-height:1.9}.w3 .mi b{color:#fff;margin-left:6px}
+.wdb{--orange:#2B6BE0;--orange-p:#EEF4FE}
+.wd-h1{display:flex;align-items:center;gap:8px;background:#F0F5FC;border-left:4px solid #2B6BE0;padding:7px 10px;font-weight:800;color:#18304F;font-size:14px}
+.wd-h1 b{color:#2B6BE0;font-weight:800}
+.wd-h1s{border-bottom:1px solid #B9C8D8;padding:4px 0;font-weight:800;color:#4A5B6C;font-size:14px;margin-top:8px}.wd-h1s b{color:#5B8EC2}
+.wd-tb{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:8px}
+.wd-tb th{background:#F7F9FB;color:#4A5B6C;text-align:left;padding:5px 8px;border-top:2px solid #4A5B6C;border-bottom:1px solid #4A5B6C}
+.wd-tb td{padding:5px 8px}.wd-tb tr:last-child td{border-bottom:2px solid #4A5B6C}
+.wd-tb .n{text-align:right;font-family:Arial}.wd-tb .g{color:#1F9D6B}.wd-tb .r{color:#C8372D}
+.wd-pg div{display:grid;grid-template-columns:42px 1fr 46px;align-items:center;gap:8px;font-size:11.5px;margin-top:6px}
+.wd-pg i{display:block;height:9px;background:#EEF4FE;position:relative}.wd-pg i s{position:absolute;left:0;top:0;bottom:0;background:#2B6BE0}
+.wd-pg i u{position:absolute;top:-3px;bottom:-3px;width:2px;background:#1F2329}
+.wd-pg .bad s{background:#C8372D}.wd-pg b{text-align:right;font-family:Arial}.wd-pg .bad b{color:#C8372D}
+.wd-fonts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+.wd-fonts div{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.6}
+.wd-fonts h5{margin:0 0 2px;font-size:13px}
+.wd-themes{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;font-size:11.5px;color:var(--ink-s)}
+.wd-themes span{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:99px;padding:3px 9px;background:#fff}
+.wd-themes i{width:10px;height:10px;border-radius:50%}
+
+/* element strip */
+.els{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;margin-top:16px}
+.eb{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.eb h4{margin:0 0 10px;font-size:12px;color:var(--muted);letter-spacing:.06em;font-weight:700}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.kpis div{background:var(--orange-p);border-top:3px solid var(--orange);padding:8px 10px}
+.kpis b{font-family:Arial,sans-serif;font-size:19px;display:block}
+.kpis small{color:var(--ink-s);font-size:11px;display:block}
+.kpis i{font-style:normal;font-size:11px;font-weight:700}
+.up{color:#1E8C7E}.dn{color:#C8372D}
+.flow{display:flex;align-items:stretch;gap:4px;margin-top:12px}
+.flow div{flex:1;background:var(--orange-p);border-top:3px solid var(--orange);padding:7px 8px;font-size:11.5px}
+.flow div.on{background:var(--orange);color:#fff}
+.flow div b{display:block;font-family:Arial;font-size:13px;color:var(--orange)}
+.flow div.on b{color:#fff}
+.flow span{align-self:center;color:var(--orange);font-weight:800}
+.callouts div{border-left:4px solid;padding:7px 10px;font-size:12px;margin-bottom:6px;line-height:1.55}
+.cbar{display:flex;align-items:flex-end;gap:8px;height:92px;margin-top:6px;padding-top:6px}
+.cbar div{flex:1;background:#C9CDD1;position:relative;border-radius:2px 2px 0 0}
+.cbar div.on{background:var(--orange)}
+.cbar div em{position:absolute;top:-16px;left:0;right:0;text-align:center;font-style:normal;font-size:10.5px;color:var(--ink-s)}
+.cbar-l{display:flex;gap:8px;font-size:11px;color:var(--muted);margin-top:4px}.cbar-l span{flex:1;text-align:center}
+
+/* run / todo */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:16px}
+pre.cmd{margin:0;background:#1E2A26;color:#E8EFEC;border-radius:12px;padding:14px 16px;font-family:var(--mono);font-size:12px;line-height:1.75;overflow:auto}
+pre.cmd .c{color:#7FA898}
+.todo{background:var(--orange-p);border:1px solid var(--orange-l);border-radius:12px;padding:14px 16px}
+.todo h4{margin:0 0 8px;font-size:13px;color:var(--orange-d)}
+.todo li{font-size:12.5px;line-height:1.6;margin-bottom:4px;color:var(--ink-s)}
+.todo li code{font-family:var(--mono);font-size:11.5px;color:var(--ink)}
+.todo ul{margin:0;padding-left:18px}
+
+/* impact preview */
+.ip-cap{display:flex;justify-content:space-between;align-items:center;margin:22px 0 10px;font-size:12px;color:var(--muted)}
+.ip{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.pg{background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 12px 30px rgba(24,48,40,.09);aspect-ratio:1/1.414;padding:7% 7.5% 6%;font-size:10px;line-height:1.6;position:relative;overflow:hidden;container-type:inline-size}
+.pg .rh{position:absolute;left:7.5%;right:7.5%;top:3.2%;display:flex;justify-content:space-between;font-size:8px;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:3px}
+.pg .rh b{color:var(--orange)}
+.pg h5{margin:6px 0 6px;font-size:13px;color:var(--green);display:flex;align-items:center;gap:6px}
+.pg h5::before{content:"";width:4px;height:13px;background:var(--orange);border-radius:2px}
+.pg h6{margin:8px 0 5px;font-size:11px;color:var(--ink)}
+.pg p{margin:0 0 6px;color:var(--ink-s)}
+.pg .lead{font-size:10.5px;color:var(--ink);background:var(--orange-p);border-left:3px solid var(--orange);padding:6px 8px;border-radius:0 6px 6px 0}
+.pg-cover{background:linear-gradient(160deg,#183028 0%,#21423A 62%,#2F5747 100%);color:#fff;padding:10% 9%}
+.pg-cover .br{font-size:11px;font-weight:800;letter-spacing:.04em}.pg-cover .br i{font-style:normal;color:var(--orange);margin-left:5px}
+.pg-cover .ca{margin-top:42%;display:inline-block;font-size:9.5px;font-weight:700;color:#183028;background:var(--yellow);border-radius:3px;padding:2px 7px}
+.pg-cover .ti{font-size:19px;font-weight:800;line-height:1.35;margin:10px 0 8px}
+.pg-cover .st{font-size:11px;color:#C9D8D2}
+.pg-cover .ln{width:44px;height:4px;background:var(--orange);border-radius:2px;margin:14px 0 18px}
+.pg-cover .mi{position:absolute;left:9%;right:9%;bottom:8%;font-size:9px;color:#C9D8D2;display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;border-top:1px solid rgba(255,255,255,.18);padding-top:10px}
+.pg-cover .mi b{display:block;color:#fff;font-size:10px}
+.pg-cover .ring{position:absolute;right:-28%;top:12%;width:78%;aspect-ratio:1;border-radius:50%;border:14px solid rgba(232,119,34,.22)}
+.pg-cover .ring::after{content:"";position:absolute;inset:18%;border-radius:50%;border:2px solid rgba(254,209,65,.4)}
+.ik{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:8px 0}
+.ik div{border:1px solid var(--line);border-top:3px solid var(--green);border-radius:5px;padding:5px 6px}
+.ik div.on{border-top-color:var(--orange);background:var(--orange-p)}
+.ik b{font-size:15px;color:var(--ink);display:block;line-height:1.2}.ik b s{text-decoration:none;font-size:9px;color:var(--muted);margin-left:2px}
+.ik small{font-size:8.5px;color:var(--muted)}
+.co{border-left:3px solid var(--orange);background:var(--orange-p);border-radius:0 6px 6px 0;padding:6px 8px;margin:6px 0}
+.co.risk{border-color:#C8372D;background:#FBE7E5}.co b{display:block;font-size:10px;color:var(--orange-d);margin-bottom:2px}.co.risk b{color:#C8372D}
+.co li{margin-left:12px;padding:0}.co ul{margin:0;padding:0}
+.lvb{display:flex;align-items:flex-end;gap:10px;height:58px;margin:6px 4px 2px;border-bottom:1px solid var(--line)}
+.lvb div{flex:1;border-radius:3px 3px 0 0;position:relative;background:#D9DCDD}
+.lvb div em{position:absolute;top:-13px;left:0;right:0;text-align:center;font-style:normal;font-size:9px;color:var(--ink-s);font-weight:700}
+.lvl{display:flex;gap:10px;margin:0 4px;font-size:8.5px;color:var(--muted)}.lvl span{flex:1;text-align:center}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
+.cmp div{border-radius:6px;padding:6px 7px;background:#F5F6F6;border-top:2px solid var(--muted)}
+.cmp div.on{background:var(--orange-p);border-top:3px solid var(--orange)}
+.cmp small{display:block;font-size:8.5px;color:var(--muted);margin-bottom:2px}.cmp div.on small{color:var(--orange-d);font-weight:700}
+.cmp p{font-size:9.5px;color:var(--ink);margin:0}.cmp b{color:#C8372D}.cmp div.on b{color:var(--orange-d)}
+.rs{margin:4px 0 6px;padding:0;list-style:none}.rs li{font-size:9px;color:var(--ink-s);padding-left:10px;position:relative}
+.rs li::before{content:"";position:absolute;left:1px;top:6px;width:4px;height:4px;border-radius:50%;background:var(--orange)}
+.mt{width:100%;border-collapse:collapse;font-size:8.5px;margin:4px 0 6px}
+.mt th{background:var(--green);color:#fff;font-weight:700;padding:3px 4px;text-align:left}
+.mt td{padding:3px 4px;border-bottom:1px solid var(--line);color:var(--ink-s)}
+.mt .st{color:#C8372D;font-weight:700}.mt .rl{color:var(--orange-d);font-weight:700}
+.tg{display:inline-block;font-size:8px;font-weight:700;border-radius:3px;padding:0 5px;color:#fff;background:#C8372D;vertical-align:1px}
+.tg.p1{background:var(--orange)}.tg.p2{background:#D3A21A}.tg.p3{background:#9AA0A3}
+.ip2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px;margin-top:16px}
+.qd{display:grid;grid-template-columns:16px 1fr 1fr;grid-template-rows:1fr 1fr 14px;gap:5px;height:190px;font-size:9px}
+.qd .yl{grid-row:1/3;writing-mode:vertical-rl;text-align:center;color:var(--muted);font-weight:700}
+.qd .xl2{grid-column:2/4;text-align:center;color:var(--muted);font-weight:700}
+.qd .q{border-radius:6px;padding:6px 7px;border-top:3px solid}
+.qd .q b{display:block;font-size:10px;margin-bottom:2px}.qd .q span{display:block;color:var(--ink-s)}
+.tl{display:flex;justify-content:space-between;position:relative;margin:14px 6px 6px}
+.tl::before{content:"";position:absolute;left:4%;right:4%;top:6px;height:3px;background:linear-gradient(90deg,var(--green) 0 22%,#D9DCDD 22%)}
+.tl div{position:relative;text-align:center;font-size:8.5px;color:var(--ink-s);width:22%}
+.tl div i{display:block;width:15px;height:15px;border-radius:50%;margin:0 auto 4px;background:#fff;border:3px solid #C8CCCE}
+.tl div.now i{border-color:var(--orange)}.tl div.ok i{border-color:var(--green);background:var(--green)}.tl div.end i{border-color:#C8372D}
+.tl b{display:block;color:var(--ink);font-size:9px}
+.trk{background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 26px rgba(24,48,40,.07);overflow:hidden}
+.trk .tabs{display:flex;gap:2px;background:#F1F2F3;padding:6px 8px 0;font-size:10.5px}
+.trk .tabs span{padding:4px 10px;border-radius:6px 6px 0 0;color:var(--muted)}.trk .tabs span.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:inset 0 2px 0 var(--orange)}
+.trk table{width:100%;border-collapse:collapse;font-size:10.5px}
+.trk th{background:#F5F6F6;color:var(--ink-s);font-weight:700;padding:5px 7px;text-align:left;border-bottom:1px solid var(--line)}
+.trk td{padding:5px 7px;border-bottom:1px solid #F0F1F2;color:var(--ink)}
+.trk td.p0{background:#FBE7E5;color:#C8372D;font-weight:700;text-align:center}.trk td.p1{background:#FDF0DC;color:#9A6A00;font-weight:700;text-align:center}
+.trk td.lv{text-align:center;color:var(--ink-s)}
+.trk td.in{background:#FFFBEA}
+.trk .db{display:inline-block;height:8px;border-radius:2px;background:var(--orange-l);vertical-align:middle;margin-right:5px}
+.trk .gtt{padding:8px 10px 10px}
+.trk .gr2{display:grid;grid-template-columns:150px 70px 1fr;align-items:center;gap:8px;font-size:10.5px;padding:3px 0}
+.trk .gr2 .bars{display:grid;grid-template-columns:repeat(20,1fr);gap:1px;height:12px}
+.trk .gr2 .bars i{background:#F3F4F4}.trk .gr2 .bars i.p{background:var(--orange-l)}.trk .gr2 .bars i.l{background:#F3B9B3}.trk .gr2 .bars i.e{background:#C8372D}
+.trk .note{font-size:10.5px;color:var(--muted);padding:6px 10px;border-top:1px solid var(--line)}
+/* config preview */
+.cfg{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;margin-top:20px}
+.cfg .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.cfg h4{margin:0 0 10px;font-size:13.5px}
+.layers{display:flex;flex-direction:column;gap:6px}
+.layers div{display:flex;align-items:center;gap:10px;border-radius:8px;padding:8px 12px;font-size:12.5px;background:var(--orange-p);border:1px solid var(--orange-l)}
+.layers div b{min-width:22px;height:22px;border-radius:50%;background:var(--orange);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px}
+.layers div span{color:var(--ink-s);font-size:11.5px;margin-left:auto;text-align:right}
+.layers div:first-child{background:#F5F6F6;border-color:var(--line)}.layers div:first-child b{background:var(--muted)}
+.files6{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.files6 div{border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:12px}
+.files6 code{font-family:var(--mono);font-size:11.5px;color:var(--orange-d);display:block}
+.files6 span{color:var(--ink-s);font-size:11.5px}
+
+/* ---------- file browser ---------- */
+.fb{display:grid;grid-template-columns:280px minmax(0,1fr);gap:0;margin-top:22px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card);
+  height:clamp(460px,72vh,780px)}
+.tree{border-right:1px solid var(--line);overflow:auto;padding:10px 0;background:#FCFBF9}
+.tree .dir{font-size:11.5px;font-weight:700;color:var(--muted);padding:10px 16px 4px;letter-spacing:.04em}
+.tree button{display:flex;width:100%;align-items:center;gap:8px;border:0;background:none;text-align:left;padding:6px 16px 6px 22px;font-size:13px;
+  cursor:pointer;font-family:inherit;color:var(--ink);border-left:3px solid transparent}
+.tree button:hover{background:var(--orange-p)}
+.tree button.on{background:var(--orange-l);border-left-color:var(--orange);font-weight:700}
+.tree button .sz{margin-left:auto;font-size:11px;color:var(--muted);font-family:var(--mono)}
+.ext{font-family:var(--mono);font-size:10px;padding:1px 5px;border-radius:4px;background:#EEE;color:var(--ink-s)}
+.ext.py{background:#E3ECE8;color:var(--green)} .ext.md{background:var(--orange-l);color:var(--orange-d)} .ext.json{background:#FFF6D6;color:#8A6D00}
+.view{display:flex;flex-direction:column;min-width:0;min-height:0}
+.vh{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.vh .path{font-family:var(--mono);font-size:12.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vh .btn{padding:6px 11px;font-size:12px}
+.code{flex:1;overflow:auto;margin:0;padding:14px 0;font-family:var(--mono);font-size:12.3px;line-height:1.65;counter-reset:ln;background:#fff}
+.code .l{display:block;padding:0 18px 0 0;white-space:pre}
+.code .l::before{counter-increment:ln;content:counter(ln);display:inline-block;width:46px;text-align:right;padding-right:14px;color:#C3C6C9;user-select:none}
+.tk-c{color:#8B8E8F;font-style:italic}.tk-s{color:#1E8C7E}.tk-k{color:#B85A12;font-weight:600}.tk-h{color:#183028;font-weight:700}
+
+/* toast & modal */
+.toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%) translateY(20px);background:var(--green);color:#fff;padding:10px 16px;border-radius:10px;
+  font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:20}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.modal{position:fixed;inset:0;background:rgba(24,48,40,.45);display:none;align-items:center;justify-content:center;z-index:30;padding:24px}
+.modal.show{display:flex}
+.modal .box{background:#fff;border-radius:16px;width:min(860px,100%);max-height:86vh;display:flex;flex-direction:column;overflow:hidden}
+.modal .box header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.modal .box header b{flex:1}
+.modal textarea{flex:1;min-height:320px;border:0;padding:14px 18px;font-family:var(--mono);font-size:12px;resize:none;outline:none}
+.modal .box footer{padding:10px 18px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-s)}
+
+.rise{opacity:0;transform:translateY(10px);animation:rise .6s cubic-bezier(.2,.7,.2,1) forwards}
+@keyframes rise{to{opacity:1;transform:none}}
+@media (max-width:900px){.track,.get,.hl,.covers,.els,.two,.xl,.pp,.ip,.ip2,.cfg{grid-template-columns:minmax(0,1fr)}.fb{grid-template-columns:minmax(0,1fr);height:auto}.tree{max-height:260px}.code{max-height:520px}}
+@media print{.get,.fb,.toast,.modal{display:none!important}.step{break-inside:avoid}section.panel{break-before:auto}}
+.x4{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px}
+.x4 .xs{padding:0;overflow:hidden}
+.x4-bar{display:flex;align-items:center;gap:8px;padding:9px 14px;font-size:12px;font-weight:700;color:#18304F;border-bottom:1px solid #DFE5EC;background:#fff}
+.x4-bar i{width:9px;height:9px;border-radius:2px;background:#2B6BE0}
+.x4-bar span{margin-left:auto;font-weight:400;color:#7E93A8;font-size:10.5px}
+.x4-dash{background:#F3F6FA;padding:12px}
+.x4-head{background:linear-gradient(90deg,#18304F,#1B4FB0);color:#fff;border-radius:8px;padding:10px 14px;display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.x4-head b{font-size:14px}.x4-head small{color:#B8CEF6;font-size:10.5px}
+.x4-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.x4-k{background:#fff;border-radius:8px;padding:9px 11px 8px;position:relative;box-shadow:0 1px 2px rgba(24,48,79,.06)}
+.x4-k:before{content:"";position:absolute;left:0;right:0;top:0;height:3px;border-radius:8px 8px 0 0;background:linear-gradient(90deg,#2B6BE0,#1AA3B5)}
+.x4-k.al:before{background:linear-gradient(90deg,#C8372D,#E8833A)}
+.x4-k small{display:block;font-size:10px;color:#7E93A8}
+.x4-k b{display:block;font-family:Arial,sans-serif;font-size:19px;color:#18304F;margin:2px 0}
+.x4-k.al b{color:#C8372D}.x4-k em{font-style:normal;font-size:9.5px;color:#3C5F8E}
+.x4-k .rg{position:absolute;right:9px;top:12px;width:30px;height:30px;border-radius:50%}
+.x4-k .rg:after{content:"";position:absolute;inset:6px;border-radius:50%;background:#fff}
+.x4-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.x4-p{background:#fff;border-radius:8px;padding:9px 11px}
+.x4-p h5{margin:0 0 7px;font-size:11px;color:#18304F}
+.x4-ins div{display:flex;gap:7px;align-items:flex-start;font-size:10.5px;color:#273A4D;margin-bottom:6px;line-height:1.45}
+.x4-ins i{flex:none;width:15px;height:15px;border-radius:4px;color:#fff;font-style:normal;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;background:#2B6BE0}
+.x4-ins i.b{background:#C8372D}.x4-ins i.w{background:#9A6A00}
+.x4-tr{display:flex;align-items:flex-end;gap:12px;height:86px;padding:0 4px;border-bottom:1px solid #DFE5EC;position:relative}
+.x4-tr div{flex:1;display:flex;gap:3px;align-items:flex-end;height:100%}
+.x4-tr span{flex:1;background:#2B6BE0;border-radius:2px 2px 0 0}.x4-tr span.c{background:#7FA6EE}
+.x4-tr svg{position:absolute;inset:0}
+.x4-lb{display:flex;justify-content:space-around;font-size:9.5px;color:#7E93A8;margin-top:3px}
+.x4-tb{width:100%;border-collapse:collapse;font-size:10.5px}
+.x4-tb th{background:#F1F5FB;color:#18304F;text-align:left;padding:5px 6px;border-bottom:2px solid #2B6BE0;white-space:nowrap;font-weight:700}
+.x4-tb th.fx{background:#EEF3F1;border-bottom-color:#3C5F8E}.x4-tb th.ai{background:#EEEFFB;border-bottom-color:#5B5FC7}
+.x4-tb td{padding:4px 6px;border-bottom:1px solid #DFE5EC;border-right:1px solid #EEF2F6;white-space:nowrap;color:#273A4D}
+.x4-tb tr:nth-child(even) td{background:#FAFCFE}
+.x4-tb td.n{text-align:right;font-family:Arial,sans-serif}.x4-tb td.fx{color:#1F6E5A}.x4-tb td.ai{color:#5B5FC7}
+.x4-tb td.lk{color:#2563A6;text-decoration:underline}
+.x4-tb td.in{background:#FFFBEA!important}
+.x4-tb td.bad{background:#FBE7E5!important;color:#C8372D;font-weight:700}
+.x4-tb td.warn{background:#FFF4D6!important;color:#9A6A00;font-weight:700}
+.x4-tb td.info{background:#EEEFFB!important;color:#3E4291;font-weight:700}
+.x4-tb .tx{max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.x4-pill{display:inline-block;padding:0 7px;border-radius:9px;font-size:9.5px;line-height:16px}
+.x4-pill.g{background:#E2F3EF;color:#1F9D6B}.x4-pill.i{background:#EEEFFB;color:#3E4291}.x4-pill.z{background:#EEF0F1;color:#59636A}.x4-pill.w{background:#FFF4D6;color:#9A6A00}
+.x4-scroll{overflow-x:auto}
+.x4-note{font-size:10.5px;color:#7E93A8;padding:7px 14px 10px}
+.x4-tabs{display:flex;gap:2px;padding:0 10px;background:#F1F5FB;border-top:1px solid #DFE5EC}
+.x4-tabs span{font-size:10px;padding:5px 10px;color:#3C5F8E;border-top:2px solid transparent}
+.x4-tabs span.on{background:#fff;color:#18304F;font-weight:700;border-top-color:#2B6BE0}
+.x4-sw{display:flex;gap:8px;padding:8px 14px 12px;align-items:center;font-size:10.5px;color:#7E93A8}
+.x4-sw i{width:34px;height:14px;border-radius:3px;display:inline-block}
+@media(max-width:1000px){.x4{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow">TAP KNOWLEDGE BASE · SKILL 2.0 · FWD THEME</div>
+    <h1>知识库 Skill <em>重构交付</em></h1>
+    <p class="sub">四个 skill 已全部完成，并共用一套配置（品牌、字体、文字、口径都不写死在代码里）。所有文件都可以在页面里直接查看和复制；下载任一 skill 时会自动带上它依赖的共享配置；浏览器拦截下载时，用“复制打包文本”加还原脚本也能完整拿到。</p>
+    <div class="track" id="track"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="get">
+    <div class="opt rise" style="animation-delay:.05s">
+      <h3>方式一：下载压缩包</h3>
+      <p>保留完整目录结构。如果点了没反应，说明下载被拦截，请用方式二。</p>
+      <div class="btns"><button class="btn" id="dlSkill">下载当前 skill .zip</button><button class="btn ghost" id="dlAll">下载全部 .zip</button></div>
+    </div>
+    <div class="opt rise" style="animation-delay:.12s">
+      <h3>方式二：复制打包文本（不受下载限制）</h3>
+      <p>复制后粘贴保存为 <code class="k">bundle.txt</code>，再运行<br><code class="k">python tools/unpack_bundle.py bundle.txt 输出目录</code></p>
+      <div class="btns"><button class="btn dark" id="cpBundle">复制打包文本</button><button class="btn ghost" id="openUnpack">查看还原脚本</button></div>
+    </div>
+    <div class="opt rise" style="animation-delay:.19s">
+      <h3>方式三：逐个文件复制</h3>
+      <p>在下方文件列表里点开任意文件，右上角“复制”即可，适合只改某几个文件时使用。</p>
+      <div class="btns"><button class="btn ghost" id="jumpFiles">跳到文件列表 ↓</button></div>
+    </div>
+  </div>
+
+  <section class="panel" id="panel"></section>
+</main>
+
+<div class="toast" id="toast"></div>
+<div class="modal" id="modal"><div class="box">
+  <header><b id="mTitle">复制内容</b><button class="btn ghost" id="mSel">全选</button><button class="btn" id="mClose">关闭</button></header>
+  <textarea id="mText" spellcheck="false"></textarea>
+  <footer id="mFoot">浏览器不允许自动复制时：点“全选”，再按 Ctrl+C（Mac 为 ⌘+C）。</footer>
+</div></div>
+
+<script src="data.js"></script>
+<script src="skills.js"></script>
+<script>
+(function(){
+const FILES = (window.FILES||[]).slice();
+const SKILLS = window.SKILLS||[];
+const ORDER = ["SKILL.md","reference","scripts","examples","evaluations","config","sql","templates"];
+const $ = s => document.querySelector(s);
+let cur = (SKILLS.find(s=>s.status==="done"&&s.latest)||SKILLS.filter(s=>s.status==="done").slice(-1)[0]||SKILLS[0]).id;
+let curFile = null;
+
+function rank(p){ const seg=p.split("/")[1]||""; const i=ORDER.indexOf(seg); return i<0?99:i; }
+function filesOf(id){ return FILES.filter(f=>f.p.indexOf(id+"/")===0).sort((a,b)=>rank(a.p)-rank(b.p)||a.p.localeCompare(b.p)); }
+function bytes(s){ return new TextEncoder().encode(s).length; }
+function kb(n){ return n<1024? n+" B" : (n/1024).toFixed(1)+" KB"; }
+function esc(s){ return s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+
+function toast(t){ const el=$("#toast"); el.textContent=t; el.classList.add("show"); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove("show"),2200); }
+
+function renderTrack(){
+  $("#track").innerHTML = SKILLS.map(s=>{
+    const lab = {done:"✓ 已完成",next:"● 进行中",todo:"待做"}[s.status];
+    const n = filesOf(s.id).length;
+    return `<button class="step s-${s.status} ${s.id===cur?"active":""}" data-id="${s.id}">
+      <div class="n">${s.no}</div><div class="t">${s.name}</div>
+      <span class="badge ${s.status}">${lab}${n?" · "+n+" 个文件":""}</span><div class="bar"></div></button>`;
+  }).join("");
+  document.querySelectorAll(".step").forEach(b=>b.onclick=()=>{cur=b.dataset.id;curFile=null;renderTrack();renderPanel();});
+}
+
+function pptPreview(){
+  const shield='<svg viewBox="0 0 24 24"><path d="M12 1.5 20.5 4.8V11l-1.3 4.4L16 19.2 12 22.5 8 19.2 4.8 15.4 3.5 11V4.8Z" fill="currentColor"/><path d="M7.2 12.2 9.2 10.2 11 12 15.6 7.4 17.6 9.4 11 16Z" fill="var(--cut)"/></svg>';
+  const claim='<svg viewBox="0 0 24 24"><path d="M5 1.5h9.5L19 6v16.5H5Z" fill="currentColor"/><path d="M14.5 1.5V6H19Z" fill="var(--cut)"/><path d="M7.6 14 9.4 12.2 11 13.8 15 9.8 16.8 11.6 11 17.4Z" fill="var(--cut)"/></svg>';
+  const team='<svg viewBox="0 0 24 24"><circle cx="6.5" cy="8" r="3" fill="currentColor"/><path d="M1.1 19.5a5.4 5.4 0 0 1 10.8 0Z" fill="currentColor"/><circle cx="17.5" cy="8" r="3" fill="currentColor"/><path d="M12.1 19.5a5.4 5.4 0 0 1 10.8 0Z" fill="currentColor"/><circle cx="12" cy="9.5" r="3.9" fill="var(--cut)"/><circle cx="12" cy="9.5" r="3.3" fill="currentColor"/><path d="M4.4 22.5a7.6 7.6 0 0 1 15.2 0Z" fill="var(--cut)"/><path d="M5 22.5a7 7 0 0 1 14 0Z" fill="currentColor"/></svg>';
+  const clock='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="currentColor"/><circle cx="12" cy="12" r="8.3" fill="var(--cut)"/><rect x="11.1" y="5.5" width="1.8" height="7.4" fill="currentColor"/><rect x="11.1" y="11.1" width="5.6" height="1.8" fill="currentColor"/></svg>';
+  const ic=(svg,bg,fg,cut)=>`<i class="pic" style="background:${bg};color:${fg};--cut:${bg}">${svg}</i>`;
+  return `
+  <div class="pp-bar"><span>版式示意（HTML 模拟，实际以 PowerPoint 生成结果为准）</span><button class="btn ghost" id="replay">▶ 预览入场动画</button></div>
+  <div class="pp" id="pp">
+    <div class="sl s-cover"><div class="o1"></div><div class="o2"></div><i class="bigic" style="--cut:#FEF3EA">${shield}</i>
+      <div class="a1 brand">富卫人寿 <b>FWD</b></div><div class="a2 tag">产品培训</div><div class="a3 ti">富卫安康重疾<br><b>产品上市培训</b></div><div class="a3 bar"></div><div class="a4 who">产品部 · 培训部　|　2026 年 11 月</div><div class="band"></div>
+      <em>封面 · 白底留白，橙色只做强调</em></div>
+    <div class="sl s-sec"><div class="o1"></div><div class="a1 num">02</div><div class="a2 st">区域与渠道</div><div class="a2 ss">华南领跑，华东需要专项支持</div><div class="a3 tm">本部分 4 页 · 约 5 分钟</div>
+      <div class="nav a3"><p>01 经营概览</p><p class="on">02 区域与渠道</p><p>03 四季度举措</p></div><em>章节页 · 浅底 + 章节导航 + 时长</em></div>
+    <div class="sl s-c"><div class="eb">▍03  四季度举措</div><div class="h">继续率专项分四步推进，11 月底前完成逐单回访</div>
+      <div class="chev">${["名单筛选","逐单回访","分类处置","复盘考核"].map((s,i)=>`<div class="a${i+1}"><span class="ib">${ic([shield,claim,team,clock][i], i===1?"#E87722":"#FEF3EA", i===1?"#fff":"#E87722")}</span><b class="${i===1?"on":""}">0${i+1}  ${s}</b></div>`).join("")}</div>
+      <div class="tk2 a5">目标：13 个月继续率回升到 88%</div><div class="pf"><i style="width:68%"></i></div><em>箭头流程 + 自动图标 + 浅底结论条</em></div>
+    <div class="sl s-c"><div class="eb">▍01  经营概览</div><div class="h">三季度新单保费 15.0 亿元，超额完成季度目标</div>
+      <div class="kp">${[["新单保费","15.0","亿元","▲ 13%",1],["新业务价值","3.2","亿元","▲ 9%",0],["有效人力","1.18","万人","▲ 3%",0],["13 个月继续率","86.4%","","▼ 1.8pct",0]].map((k,i)=>`<div class="a${i+1} ${k[4]?"hero":""}"><small>${k[0]}</small><b>${k[1]}<s>${k[2]}</s></b><i class="${k[3][0]==="▲"?"u":"d"}">${k[3]}</i></div>`).join("")}</div>
+      <div class="pf"><i style="width:20%"></i></div><em>数据卡片 · 趋势自动着色</em></div>
+    <div class="sl s-c"><div class="eb">▍02  区域与渠道</div><div class="h">继续率下滑和产品结构失衡需要优先处置</div>
+      <div class="mx"><div class="a1">重点关注<small>预定利率上限调整</small></div><div class="a2 on">优先处置<small>继续率下滑 · 年金险占比过高</small></div><div class="a3">常规监控<small>系统切换延迟</small></div><div class="a4">持续跟踪<small>华东人力流失</small></div></div>
+      <div class="pf"><i style="width:56%"></i></div><em>四象限 · 高亮优先项</em></div>
+    <div class="sl s-c"><div class="eb">▍02  区域与渠道</div><div class="h">四个区域超额，华东拖累 0.3 亿元</div>
+      <div class="wf a1">${[["季度目标",14,0,1,"14.0","#183028"],["华南",.5,14,0,"+0.5","#E87722"],["华中",.4,14.5,0,"+0.4","#F2A65A"],["西南",.3,14.9,0,"+0.3","#F2A65A"],["华北",.1,15.2,0,"+0.1","#F2A65A"],["华东",.3,15.0,0,"−0.3","#C8372D"],["实际完成",15,0,1,"15.0","#183028"]].map(w=>{const lo=13,hi=15.6,sc=v=>(v-lo)/(hi-lo)*100;const b=w[3]?0:sc(w[2]),h=w[3]?sc(w[1]):w[1]/(hi-lo)*100;return `<div style="height:100%"><i style="position:absolute;left:12%;right:12%;bottom:${b.toFixed(1)}%;height:${h.toFixed(1)}%;background:${w[5]};border-radius:2px"></i><b style="bottom:auto;top:${(100-b-h-9).toFixed(1)}%">${w[4]}</b><small>${w[0]}</small></div>`}).join("")}</div>
+      <div class="pf"><i style="width:48%"></i></div><em>新增 · 瀑布图（增加用橙、减少用红）</em></div>
+  </div>
+  <div class="themes">${[["橙白活力","默认","#E87722","#FEF3EA","#fff"],["暖阳渐变","启动会 / 客户","linear-gradient(90deg,#E87722,#FED141)","#FFF1D6","#FFFBF5"],["淡雅米橙","宣导 / 长阅读","#D9A27A","#F4E6DA","#FBF8F4"],["简约商务","工作汇报","#E87722","#FDEEE2","#fff"],["信赖科技蓝","经营分析","#1F5FAE","#E3EDF9","#fff"],["康护青绿","健康 / 理赔","#1E8C7E","#DDF1EC","#fff"],["尊享深绿","年度总结","#FED141","#2A4A40","#183028"]].map(t=>`<div><span class="sw" style="display:block;background:${t[4]}"><i style="background:${t[3]}"></i><s style="background:${t[2]}"></s></span><p><b>${t[0]}</b>${t[1]}</p></div>`).join("")}</div>
+  <div class="icons">${[["shield",shield],["claim",claim],["team",team],["clock",clock]].map(x=>`<span>${ic(x[1],"#FCE9D9","#E87722")}<code>${x[0]}</code></span>`).join("")}<span class="more">+ 37 个：umbrella、medical、hospital、heart、user、chat、lock、warning、trend_up、target、coin、calendar、gear、layers……</span></div>`;
+}
+
+function excelPreview(){
+  const ring=(p,c)=>`<i class="rg" style="background:conic-gradient(${c} ${p*360}deg,#E7EEF8 0)"></i>`;
+  const rows=[
+    ["TS2026-1023","2026-10-27","线上","销售误导","称业务员承诺年收益 4.5%，实际领取金额与宣传不符…","个险渠道部","","处理中","i","2026-11-11","超时","bad","超时 未分派","称业务员承诺固定收益","销售误导",""],
+    ["TS2026-1102","2026-11-03","监管转办","理赔结论","门诊特殊病费用被告知不在保障范围，客户认为条款表述不清…","理赔部","王**","待客户回复","w","2026-11-18","超时","bad","超时 监管加急","认为条款表述不清","理赔结论",""],
+    ["TS2026-1105","2026-11-06","柜面","保全服务","申请保单贷款被告知需本人到柜面办理，客户行动不便…","客户服务部","","待处理","z","2026-11-21","临近","warn","临近时限 未分派","要求线上办理保单贷款","保全服务",""],
+    ["TS2026-1108","2026-11-08","线上","续期扣费","已申请变更扣款银行卡，但本期仍从旧卡扣款…","运营部","钱**","处理中","i","2026-11-23","正常","","类别待复核","变更扣款卡未生效","保全服务","info"],
+    ["TS2026-1011","2026-10-15","监管转办","理赔时效","重疾理赔申请提交 30 天未结案，客户向监管投诉…","理赔部","王**","已结案","g","2026-10-30","超时结案","bad","","重疾理赔超 30 天未结","理赔时效",""]];
+  const bars=[[4,3],[5,3],[7,1]], line=[15.7,10.0,22.0];
+  const pts=line.map((v,i)=>`${(i+0.5)/3*100},${86-v/25*80}`).join(" ");
+  return `
+  <div class="x4">
+    <div class="xs"><div class="x4-bar"><i></i>仪表盘 · 蓝色系<span>全部为公式，引用“数据”16 条原始记录</span></div>
+      <div class="x4-dash">
+        <div class="x4-head"><b>投诉处理驾驶舱</b><small>以打开当天计算 · 示例样本</small></div>
+        <div class="x4-kpis">
+          <div class="x4-k"><small>累计受理</small><b>16 件</b><em>本月 7 件</em></div>
+          <div class="x4-k"><small>结案率</small><b>44%</b><em>已结案 7 件</em>${ring(.44,"#2B6BE0")}</div>
+          <div class="x4-k al"><small>超时未结</small><b>3 件</b><em>另有临近时限 1 件</em>${ring(.33,"#C8372D")}</div>
+          <div class="x4-k"><small>平均处理天数</small><b>14.1 天</b><em>时限 15 天 · 按时结案 5 件</em></div>
+          <div class="x4-k al"><small>监管转办未结</small><b>2 件</b><em>监管转办累计 4 件</em></div>
+          <div class="x4-k"><small>未结案</small><b>9 件</b><em>待处理 4 · 处理中 4</em>${ring(.56,"#1AA3B5")}</div>
+        </div>
+        <div class="x4-row">
+          <div class="x4-p x4-ins"><h5>✦ 智能洞察</h5>
+            <div><i class="b">1</i>超时未结 3 件，其中理赔部 2 件、个险渠道部 1 件</div>
+            <div><i>2</i>理赔时效类投诉 5 件，占 31%，是最大来源</div>
+            <div><i class="w">3</i>未分派承办人 3 件，需部门内勤尽快分派</div>
+            <div><i>4</i>智能建议类别与人工登记不一致 2 件，请复核</div></div>
+          <div class="x4-p"><h5>受理与结案趋势</h5>
+            <div class="x4-tr">${bars.map(b=>`<div><span style="height:${b[0]/8*100}%"></span><span class="c" style="height:${b[1]/8*100}%"></span></div>`).join("")}
+              <svg viewBox="0 0 100 86" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#1AA3B5" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="x4-lb"><span>9 月</span><span>10 月</span><span>11 月</span></div>
+            <div class="x4-lb"><span>■ 受理</span><span style="color:#7FA6EE">■ 结案</span><span style="color:#1AA3B5">— 平均天数</span></div></div>
+        </div>
+      </div>
+      <div class="x4-sw">色系：<i style="background:#2B6BE0"></i>蓝色系（默认）<i style="background:#5B8EC2"></i>淡色系<i style="background:#E87722"></i>橙色系</div>
+    </div>
+    <div class="xs"><div class="x4-bar"><i></i>数据 · 原始工单原样保留<span>16 条 × 14 个原始字段</span></div>
+      <div class="x4-scroll"><table class="x4-tb">
+        <tr><th>工单号</th><th>受理日期</th><th>渠道</th><th>投诉类别</th><th>问题描述（原文）</th><th>承办部门</th><th>承办人</th><th>状态</th><th class="fx">处理时限</th><th class="fx">时效</th><th class="fx">提醒标记</th><th class="ai">智能摘要</th><th class="ai">建议类别</th></tr>
+        ${rows.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="${r[12].includes("监管")?"bad":""}">${r[2]}</td><td>${r[3]}</td><td class="tx">${r[4]}</td><td>${r[5]}</td><td class="${r[6]?"in":"in warn"}">${r[6]}</td><td class="in"><span class="x4-pill ${r[8]}">${r[7]}</span></td><td class="n fx ${r[10]==="临近"?"warn":""}">${r[9]}</td><td class="fx ${r[11]}">${r[10]}</td><td class="fx">${r[12]}</td><td class="ai">${r[13]}</td><td class="ai ${r[15]}">${r[14]}</td></tr>`).join("")}
+      </table></div>
+      <div class="x4-tabs"><span>使用说明</span><span class="on">数据</span><span>字段说明</span><span>视图·待办</span><span>视图·时效预警</span><span>视图·看板</span><span>仪表盘</span><span>提醒规则</span><span>参数</span></div>
+      <p class="x4-note">表头颜色区分字段：蓝线为原始字段，绿线为公式，紫色为智能列（不替代原文）；淡黄格可改。提醒规则直接在表里标记着色，可在“提醒规则”表逐条停用。</p>
+      <div class="x4-bar" style="border-top:1px solid #DFE5EC"><i style="background:#7FA6EE"></i>视图·待办<span>条件：状态 ≠ 已结案 · 按处理时限排序 · 9 条</span></div>
+      <table class="x4-tb"><tr><th>工单号</th><th>承办部门</th><th>状态</th><th class="fx">处理时限</th><th class="fx">时效</th></tr>
+        <tr><td class="lk">TS2026-1023</td><td>个险渠道部</td><td><span class="x4-pill i">处理中</span></td><td class="n">2026-11-11</td><td class="bad">超时</td></tr>
+        <tr><td class="lk">TS2026-1026</td><td>理赔部</td><td><span class="x4-pill i">处理中</span></td><td class="n">2026-11-14</td><td class="bad">超时</td></tr>
+        <tr><td class="lk">TS2026-1102</td><td>理赔部</td><td><span class="x4-pill w">待客户回复</span></td><td class="n">2026-11-18</td><td class="bad">超时</td></tr>
+        <tr><td class="lk">TS2026-1105</td><td>客户服务部</td><td><span class="x4-pill z">待处理</span></td><td class="n">2026-11-21</td><td class="warn">临近</td></tr></table>
+      <p class="x4-note">视图由 INDEX/MATCH 引用原始数据，新旧版本 Excel 都能用；点工单号跳回原始行。</p>
+    </div>
+  </div>`;
+}
+
+
+function wordPreview(){
+  return `
+  <div class="covers">
+    <div class="cv w1"><div class="s1"></div><div class="s2"></div><div class="bd"><div class="br">富卫人寿<i>FWD</i></div><div class="ca">产品资料</div><div class="ti">富卫安康重大疾病保险<br>产品说明书</div><div class="ln"></div>
+      <div class="info"><div><span>编制部门</span><b>产品部</b></div><div><span>适用对象</span><b>客户及销售人员</b></div><div><span>版本</span><b>V1.0</b></div></div></div>
+      <div class="lab"><b>淡雅蓝（默认）</b> <span>· 产品资料 / 客户方案 / 培训 / 理赔指引</span></div></div>
+    <div class="cv w2"><div class="top"></div><div class="band"><div class="br">富卫人寿<i>FWD</i></div><div class="ca">经营分析报告</div><div class="ti">2026 年第三季度<br>个险渠道经营分析</div><div class="ln"></div></div>
+      <div class="info"><div><span>编制部门</span><b>战略规划部</b></div><div><span>适用对象</span><b>公司管理层</b></div><div><span>密级</span><b>内部</b></div></div>
+      <div class="lab"><b>商务蓝</b> <span>· 经营分析 / 项目方案 / 制度 / 合规</span></div></div>
+    <div class="cv w3"><div class="br">富卫人寿<i>FWD</i></div><div class="ca">年度报告</div><div class="ti">2026 年度<br>经营情况报告</div><div class="st">董事会汇报材料</div><div class="ln"></div>
+      <div class="mi">编制部门<b>战略规划部</b><br>适用对象<b>董事会</b></div>
+      <div class="lab"><b>深蓝稳重</b> <span>· 年度报告 / 正式报告</span></div></div>
+  </div>
+  <div class="wd-themes"><span><i style="background:#5B8EC2"></i>淡雅蓝 soft · 默认</span><span><i style="background:#2B6BE0"></i>商务蓝 blue</span><span><i style="background:#18304F"></i>深蓝稳重 navy</span><span><i style="background:#E87722"></i>经典橙白 classic</span><span><i style="background:#183028"></i>尊享深绿 premium</span><span><i style="background:#FFFFFF;border:1px solid #E87722"></i>简约白 minimal</span><span style="border:0;background:none">橙色系保留为可选，<code>--style</code> 切换</span></div>
+  <div class="els wdb">
+    <div class="eb"><h4>一级标题 · 商务蓝为“左竖条 + 浅底纹”，淡雅蓝为细下划线</h4>
+      <div class="wd-h1"><b>二、</b>业务规模：三季度新单保费创年内新高</div>
+      <div class="wd-h1s"><b>二、</b>保障责任：确诊即按约定比例给付</div>
+      <h4 style="margin-top:14px">三线表 · 数字右对齐，“同比”列涨跌自动着色</h4>
+      <table class="wd-tb"><tr><th>产品线</th><th class="n">新单保费（亿元）</th><th class="n">同比</th></tr><tr><td><b>重疾险</b></td><td class="n">4.65</td><td class="n g">+2%</td></tr><tr><td><b>年金险</b></td><td class="n">4.20</td><td class="n g">+45%</td></tr><tr><td><b>其他</b></td><td class="n">0.90</td><td class="n r">-5%</td></tr></table>
+      <h4 style="margin-top:14px">数据卡片 · 流程图（颜色随风格）</h4>
+      <div class="kpis"><div><b>15.0<small style="display:inline">亿元</small></b><small>新单保费</small><i class="up">▲ 14%</i></div><div><b>3.2<small style="display:inline">亿元</small></b><small>新业务价值</small><i class="up">▲ 9%</i></div><div><b>86.4%</b><small>继续率</small><i class="dn">▼ 1.8pct</i></div><div><b>1.18<small style="display:inline">万</small></b><small>有效人力</small><i class="up">▲ 3%</i></div></div>
+      <div class="flow"><div><b>01</b>需求沟通</div><span>›</span><div class="on"><b>02</b>健康告知</div><span>›</span><div><b>03</b>核保</div><span>›</span><div><b>04</b>签收合同</div></div>
+    </div>
+    <div class="eb"><h4>新增 · 进度条（低于目标标红，目标处有刻度线）</h4>
+      <div class="wd-pg">${[["华南",113.9],["华中",110.3],["西南",103.8],["华东",89.7]].map(x=>`<div class="${x[1]<100?"bad":""}"><span>${x[0]}</span><i><s style="width:${(x[1]/130*100).toFixed(1)}%"></s><u style="left:${(100/130*100).toFixed(1)}%"></u></i><b>${x[1]}%</b></div>`).join("")}</div>
+      <h4 style="margin-top:14px">提示框 · 6 种语义</h4>
+      <div class="callouts"><div style="border-color:#2B6BE0;background:#EEF4FE"><b style="color:#2B6BE0">◆ 核心要点</b>　三季度新单保费同比增长 14%，增速连续三个季度提升。</div>
+      <div style="border-color:#C8372D;background:#FBE7E5"><b style="color:#C8372D">! 风险提示</b>　等待期内确诊不承担保险责任，具体以保险合同条款为准。</div></div>
+      <h4 style="margin-top:10px">两套字体方案 · 按文档类型自动选</h4>
+      <div class="wd-fonts"><div><h5 style="font-family:'Microsoft YaHei','PingFang SC',sans-serif">modern 微软雅黑</h5><span style="font-family:'Microsoft YaHei','PingFang SC',sans-serif">新单保费 15.0 亿元，同比增长 14%。</span><br><small style="color:var(--muted)">方案、报告、产品资料</small></div>
+      <div><h5 style="font-family:SimHei,'Heiti SC',sans-serif">formal 黑体 + 宋体</h5><span style="font-family:SimSun,'Songti SC',serif">第一条　为规范保单服务办理时限，制定本办法。</span><br><small style="color:var(--muted)">制度、通知、合规（首行缩进）</small></div></div>
+    </div>
+  </div>`;
+}
+
+function impactPreview(){
+  const rh='<div class="rh"><span><b>FWD</b> 富卫人寿</span><span>《示例重大疾病保险条款》变更影响分析</span></div>';
+  const tasks=[["更新核心系统等待期、犹豫期参数","信息技术部",2,9,"p"],["更新条款、说明书与投保须知","产品部",2,7,"p"],["更新免责条款提示书","产品部",2,7,"p"],["更新销售话术并组织专项培训","培训部",4,12,"p"],["复核知识库与智能问答答案","知识库运营",3,12,"p"],["评估报备与存量客户告知","合规部",0,4,"l"]];
+  return `
+  <div class="ip-cap"><span>报告与跟踪表示意（HTML 模拟，按 examples/ 示例样本绘制，实际以生成的 .docx / .xlsx 为准）</span></div>
+  <div class="ip">
+    <div class="pg pg-cover"><div class="ring"></div><div class="br">富卫人寿<i>FWD</i></div><div class="ca">变更影响分析</div>
+      <div class="ti">《示例重大疾病保险条款》<br>变更影响分析报告</div><div class="st">v2.3 → v3.0</div><div class="ln"></div>
+      <div class="mi"><div>编制部门<b>产品部</b></div><div>密级<b>内部</b></div><div>阅读对象<b>产品、合规、理赔、客服…</b></div><div>签批<b>分析 · 业务 · 合规 · 批准</b></div></div></div>
+    <div class="pg">${rh}<h5>一、结论摘要</h5>
+      <p class="lead">本次修订共识别 11 项变更，其中实质变更 10 项（重大 1 项、较大 4 项），涉及保险责任、责任免除、重要期间等方面；知识库中有 6 处内容含旧值需更新。</p>
+      <div class="ik"><div><b>10<s>项</s></b><small>实质变更</small></div><div class="on"><b>1 / 4</b><small>重大 / 较大</small></div><div><b>6<s>处</s></b><small>受影响内容</small></div><div><b>8<s>项</s></b><small>涉及对客</small></div></div>
+      <div class="co"><b>◆ 需要优先关注</b><ul><li>新增中症疾病保险金责任（50%，以 2 次为限）</li><li>C04 等待期由 90 天调整为 30 天（重大）</li><li>C07 删去责任免除第（六）项（较大）</li></ul></div>
+      <div class="co risk"><b>! 存在重大变更</b>本次有 1 项重大变更，建议提交管理层知悉并在生效日前完成全部处置。</div>
+      <h5>二、变更概览</h5>
+      <div class="lvb"><div style="height:22%;background:#C8372D"><em>1</em></div><div style="height:80%;background:var(--orange)"><em>4</em></div><div style="height:60%;background:#D3A21A"><em>3</em></div><div style="height:40%"><em>2</em></div></div>
+      <div class="lvl"><span>重大</span><span>较大</span><span>一般</span><span>轻微</span></div>
+    </div>
+    <div class="pg">${rh}<h5>三、重点变更逐条分析</h5>
+      <h6>C04　等待期由 90 天调整为 30 天 <span class="tg">重大</span></h6>
+      <div class="cmp"><div><small>修订前 · v2.3</small><p>自本合同生效之日起 <b>90</b> 天内为等待期。被保险人在等待期内…不承担保险责任…</p></div>
+        <div class="on"><small>修订后 · v3.0　新版</small><p>自本合同生效之日起 <b>30</b> 天内为等待期。被保险人在等待期内…不承担保险责任…</p></div></div>
+      <p><b>评级依据</b>：重要度 56、影响度 61、综合分 58，评为“重大”</p>
+      <ul class="rs"><li>变更类别：保险责任（权重 30）</li><li>关键数值变化：等待期 90天→30天（+20）</li><li>数值变动幅度超过 50%（+10）</li><li>知识库中 3 处内容含旧值（+36）</li><li>人工调整：直接扩大赔付责任，涉及定价与报备（自动评级为“较大”）</li></ul>
+      <table class="mt"><tr><th>内容</th><th>匹配</th><th>依据</th></tr>
+        <tr><td>常见问题（保障篇）</td><td class="st">疑似过时</td><td>等待期为 90 天…</td></tr>
+        <tr><td>产品说明书</td><td class="st">疑似过时</td><td>等待期 90 天…</td></tr>
+        <tr><td>销售话术</td><td class="st">疑似过时</td><td>等待期 90 天内确诊不赔</td></tr></table>
+      <p><b>建议处置</b>：更新核心系统期间参数并回归测试（信息技术部，生效前 10 天）…</p>
+    </div>
+  </div>
+  <div class="ip2">
+    <div class="pg" style="aspect-ratio:auto">${rh}<h5>四、影响范围 · 五、处置计划</h5>
+      <div class="qd"><div class="yl">重要度 ↑</div>
+        <div class="q" style="background:#FDF0DC;border-color:#D3A21A"><b style="color:#9A6A00">重要但影响面小</b><span>C07 删去免责第（六）项</span><span>C06 新增中症责任</span></div>
+        <div class="q" style="background:#FBE7E5;border-color:#C8372D"><b style="color:#C8372D">重要且影响面广 · 优先处置</b><span>C04 等待期 90→30 天</span><span>C05 轻症 20%→30%</span><span>C03 犹豫期 15→20 日</span></div>
+        <div class="q" style="background:#E3ECE8;border-color:#2F5747"><b style="color:#2F5747">一般且影响面小</b><span>C12 职责条款</span><span>C10 理赔材料表</span></div>
+        <div class="q" style="background:#FDF0DC;border-color:#D3A21A"><b style="color:#9A6A00">影响面广但不重要</b><span>C02 投保年龄 60→65 周岁</span><span>C09 核定时限 5→3 个工作日</span></div>
+        <div class="xl2">影响面 →</div></div>
+      <div class="tl"><div class="ok"><i></i><b>分析完成</b>今天</div><div class="now"><i></i><b>3 项到期</b>生效前 20 天</div><div><i></i><b>6 项到期</b>生效前 7 天</div><div class="end"><i></i><b>新版生效</b>生效日</div></div>
+    </div>
+    <div class="trk">
+      <div class="tabs"><span>说明</span><span class="on">变更清单</span><span>处置跟踪</span><span>受影响内容</span></div>
+      <table><tr><th>编号</th><th>类别</th><th>变更内容</th><th>级别</th><th>综合分</th><th>负责人</th><th>状态</th></tr>
+        <tr><td>C04</td><td>保险责任</td><td>等待期由 90 天调整为 30 天</td><td class="p0">重大</td><td><i class="db" style="width:46px"></i>58</td><td class="in"></td><td class="in">待处理 ▾</td></tr>
+        <tr><td>C07</td><td>责任免除</td><td>删去“遗传性疾病，先天性畸形…”</td><td class="p1">较大</td><td><i class="db" style="width:34px"></i>43</td><td class="in"></td><td class="in">待处理 ▾</td></tr>
+        <tr><td>C05</td><td>保险责任</td><td>轻症给付比例由 20% 调整为 30%</td><td class="p1">较大</td><td><i class="db" style="width:38px"></i>48</td><td class="in"></td><td class="in">处理中 ▾</td></tr>
+        <tr><td>C08</td><td>理赔</td><td>“应当”改为“可以”在 10 日内通知</td><td class="lv">一般</td><td><i class="db" style="width:25px"></i>32</td><td class="in"></td><td class="in">待处理 ▾</td></tr></table>
+      <div class="tabs" style="margin-top:4px"><span class="on">处置跟踪 · 甘特</span></div>
+      <div class="gtt">${tasks.map(t=>`<div class="gr2"><span>${t[0]}</span><span style="color:var(--muted)">${t[1]}</span><span class="bars">${Array.from({length:20},(_,i)=>`<i class="${i>=t[2]&&i<=t[3]?t[4]:""}${i===15?" e":""}"></i>`).join("")}</span></div>`).join("")}</div>
+      <div class="note">红线为生效日；浅红为已逾期事项；黄色格子由责任部门填写，状态下拉选择</div>
+    </div>
+  </div>`;
+}
+
+function configPreview(){
+  const files=[["brand.json","机构名称、品牌色、图表配色、字体候选链"],["themes.json","Word / Excel / PPT 各套风格的版式参数"],["labels.json","页面上出现的全部固定文字"],["compliance.json","禁用词、必备要素、占位符"],["rules.json","页面尺寸、字号、阈值、评分权重"],["impact.json","变更类别、评分点数、处置建议库"],["icons.json","图标关键词"],["tapconf.py","加载、合并、取色、选字体"]];
+  return `
+  <div class="cfg">
+    <div class="card"><h4>覆盖顺序（后面的覆盖前面的）</h4><div class="layers">
+      <div><b>0</b>tap-config/*.json 出厂默认<span>品牌部 / 合规部维护</span></div>
+      <div><b>1</b>环境变量 TAP_CONFIG<span>按部署环境切换</span></div>
+      <div><b>2</b>命令行 --config 文件或目录<span>如“团险口径.json”</span></div>
+      <div><b>3</b>内容 JSON 的 meta.config<span>只对这一份文档生效</span></div>
+      <div><b>4</b>快捷项 meta.brand / meta.fonts / --font-cn …<span>改机构名、换字体最快</span></div></div>
+      <p style="font-size:12px;color:var(--ink-s);margin:10px 0 0;line-height:1.7">字体是一条候选链：<code class="k">mode: first</code> 写入候选第一个（在对方电脑上由 Office 自动替换），<code class="k">mode: installed</code> 选本机已装的第一个；<code class="k">scale</code> 整体放大缩小字号。颜色写 <code class="k">@primary</code> 引用品牌色或直接写 <code class="k">#RRGGBB</code>。</p></div>
+    <div class="card"><h4>配置文件</h4><div class="files6">${files.map(f=>`<div><code>${f[0]}</code><span>${f[1]}</span></div>`).join("")}</div></div>
+  </div>`;
+}
+
+function renderPanel(){
+  const s = SKILLS.find(x=>x.id===cur);
+  const files = filesOf(s.id);
+  let h = `<div class="ph"><h2><span>${s.no}</span> ${s.name}</h2><div class="meta">${s.id}${files.length?" · "+files.length+" 个文件 · "+kb(files.reduce((a,f)=>a+bytes(f.c),0)):""}</div></div>`;
+  h += `<p class="tagline">${s.tagline||""}</p>`;
+  if(s.status!=="done"){
+    h += `<div class="pending">${s.status==="next"?"正在制作，完成后会更新到这一页。":"排在后面，按顺序制作。"}</div>`;
+    $("#panel").innerHTML = h; return;
+  }
+  h += `<div class="hl">${(s.highlights||[]).map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join("")}</div>`;
+  if(s.id==="kb-to-word") h += wordPreview();
+  if(s.id==="kb-to-excel") h += excelPreview();
+  if(s.id==="kb-to-ppt") h += pptPreview();
+  if(s.id==="change-impact") h += impactPreview();
+  if(s.id==="tap-config") h += configPreview();
+  h += `<div class="two"><pre class="cmd"><span class="c"># 在 skill 目录下运行</span>\n${(s.run||[]).map(esc).join("\n")}</pre>
+        <div class="todo"><h4>上线前需要你们补充</h4><ul>${(s.todo||[]).map(t=>`<li><code>${t[0]}</code>：${t[1]}</li>`).join("")}</ul></div></div>`;
+  h += `<div class="fb" id="files"><nav class="tree" id="tree"></nav><div class="view"><div class="vh"><span class="path" id="vpath"></span><button class="btn ghost" id="vcopy">复制</button><button class="btn ghost" id="vdl">下载</button></div><pre class="code" id="vcode"></pre></div></div>`;
+  $("#panel").innerHTML = h;
+  const rp = $("#replay"); if(rp) rp.onclick = ()=>{ const el=$("#pp"); el.classList.remove("play"); void el.offsetWidth; el.classList.add("play"); };
+  if(rp) setTimeout(()=>$("#pp").classList.add("play"),60);
+  renderTree(files);
+}
+
+function renderTree(files){
+  const groups = {};
+  files.forEach(f=>{ const parts=f.p.split("/"); const d=parts.length>2?parts.slice(1,-1).join("/"):"(根目录)"; (groups[d]=groups[d]||[]).push(f); });
+  const keys = Object.keys(groups).sort((a,b)=>(a==="(根目录)"?-1:b==="(根目录)"?1:ORDER.indexOf(a)-ORDER.indexOf(b)));
+  $("#tree").innerHTML = keys.map(k=>`<div class="dir">${k==="(根目录)"?"":k+"/"}</div>`+groups[k].map(f=>{
+    const name=f.p.split("/").pop(); const e=name.split(".").pop();
+    return `<button data-p="${f.p}" class="${f.p===curFile?"on":""}"><span class="ext ${e}">${e}</span>${name}<span class="sz">${kb(bytes(f.c))}</span></button>`;}).join("")).join("");
+  document.querySelectorAll("#tree button").forEach(b=>b.onclick=()=>openFile(b.dataset.p));
+  openFile(curFile && files.find(f=>f.p===curFile) ? curFile : files[0].p);
+}
+
+function hl(line, ext){
+  let s = esc(line);
+  if(ext==="md"){ if(/^#{1,6} /.test(line)) return `<span class="tk-h">${s}</span>`; return s.replace(/\*\*(.+?)\*\*/g,'<b>**$1**</b>'); }
+  if(ext==="py"||ext==="sh"){
+    const m = s.match(/^(\s*)(#.*)$/); if(m) return m[1]+`<span class="tk-c">${m[2]}</span>`;
+    s = s.replace(/(&quot;|"[^"]*"|'[^']*')/g,'<span class="tk-s">$1</span>');
+    return s.replace(/\b(def|class|import|from|return|if|elif|else|for|while|in|not|and|or|try|except|finally|with|as|None|True|False|raise|lambda|global|nonlocal|continue|break|pass)\b(?![^<]*<\/span>)/g,'<span class="tk-k">$1</span>');
+  }
+  if(ext==="json") return s.replace(/("(?:[^"\\]|\\.)*")(\s*:)/g,'<span class="tk-k">$1</span>$2');
+  return s;
+}
+
+function openFile(p){
+  curFile = p;
+  const f = FILES.find(x=>x.p===p); const ext=p.split(".").pop();
+  document.querySelectorAll("#tree button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));
+  $("#vpath").textContent = p;
+  $("#vcode").innerHTML = f.c.replace(/\n$/,"").split("\n").map(l=>`<span class="l">${hl(l,ext)||" "}</span>`).join("");
+  $("#vcode").scrollTop = 0;
+  $("#vcopy").onclick = ()=>copy(f.c, p);
+  $("#vdl").onclick = ()=>download(new Blob([f.c],{type:"text/plain;charset=utf-8"}), p.split("/").pop());
+}
+
+async function copy(text, title){
+  try{ await navigator.clipboard.writeText(text); toast("已复制："+title); }
+  catch(e){ showModal(title, text); }
+}
+function showModal(title, text, foot){
+  $("#mTitle").textContent = title; $("#mText").value = text;
+  if(foot) $("#mFoot").textContent = foot;
+  $("#modal").classList.add("show"); setTimeout(()=>{ $("#mText").focus(); $("#mText").select(); },30);
+}
+$("#mClose").onclick = ()=>$("#modal").classList.remove("show");
+$("#mSel").onclick = ()=>{ $("#mText").focus(); $("#mText").select(); try{document.execCommand("copy"); toast("已复制");}catch(e){} };
+
+function bundle(list){ return list.map(f=>"===== FILE: "+f.p+" =====\n"+f.c.replace(/\n$/,"")).join("\n")+"\n"; }
+const SHARED = ["tap-config","tools"];          // 每个 skill 都依赖的共享目录，下载时总是带上
+function withDeps(id){ const s=SKILLS.find(x=>x.id===id)||{}; const ids=[id].concat(s.deps||[],SHARED); return FILES.filter(f=>ids.some(d=>f.p.indexOf(d+"/")===0)); }
+function doneFiles(){ const ids=SKILLS.filter(s=>s.status==="done").map(s=>s.id).concat(SHARED); return FILES.filter(f=>ids.some(id=>f.p.indexOf(id+"/")===0)); }
+
+$("#cpBundle").onclick = ()=>{ const list=doneFiles(); const t=bundle(list);
+  navigator.clipboard.writeText(t).then(()=>toast("已复制 "+list.length+" 个文件的打包文本，保存为 bundle.txt"))
+   .catch(()=>showModal("打包文本（"+list.length+" 个文件）", t, "点“全选”后按 Ctrl+C 复制，粘贴保存为 bundle.txt（UTF-8 编码），再运行 python tools/unpack_bundle.py bundle.txt 输出目录")); };
+$("#openUnpack").onclick = ()=>{ const f=FILES.find(x=>x.p==="tools/unpack_bundle.py"); showModal("tools/unpack_bundle.py", f?f.c:"", "保存为 unpack_bundle.py，只用 Python 标准库。"); };
+$("#jumpFiles").onclick = ()=>{ const el=$("#files"); if(el) el.scrollIntoView({behavior:"smooth"}); else toast("当前 skill 还没有文件"); };
+$("#dlSkill").onclick = ()=>{ if(!filesOf(cur).length) return toast("当前 skill 还没有文件"); download(zip(withDeps(cur)), cur+".zip"); };
+$("#dlAll").onclick = ()=>download(zip(doneFiles()), "tap-kb-skills.zip");
+
+function download(blob, name){
+  try{ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},1500); toast("已开始下载 "+name+"（没反应请用方式二）"); }
+  catch(e){ toast("下载被拦截，请用“复制打包文本”"); }
+}
+
+/* ---- 最小 zip 实现（不压缩，UTF-8 文件名） ---- */
+const CRC = (()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(u8){ let c=0xFFFFFFFF; for(let i=0;i<u8.length;i++) c = CRC[(c^u8[i])&0xFF]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function zip(list){
+  const enc=new TextEncoder(), parts=[], central=[]; let off=0;
+  const d=new Date(), time=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1), date=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  list.forEach(f=>{
+    const name=enc.encode("tap-kb-skills/"+f.p), data=enc.encode(f.c), crc=crc32(data);
+    const lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true); lh.setUint16(8,0,true);
+    lh.setUint16(10,time,true); lh.setUint16(12,date,true); lh.setUint32(14,crc,true); lh.setUint32(18,data.length,true); lh.setUint32(22,data.length,true);
+    lh.setUint16(26,name.length,true); lh.setUint16(28,0,true);
+    parts.push(lh.buffer,name,data);
+    const ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true); ch.setUint16(10,0,true);
+    ch.setUint16(12,time,true); ch.setUint16(14,date,true); ch.setUint32(16,crc,true); ch.setUint32(20,data.length,true); ch.setUint32(24,data.length,true);
+    ch.setUint16(28,name.length,true); ch.setUint32(42,off,true);
+    central.push(ch.buffer,name);
+    off += 30+name.length+data.length;
+  });
+  const csize=central.reduce((a,b)=>a+(b.byteLength||b.length),0);
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true); end.setUint16(8,list.length,true); end.setUint16(10,list.length,true); end.setUint32(12,csize,true); end.setUint32(16,off,true);
+  return new Blob(parts.concat(central,[end.buffer]),{type:"application/zip"});
+}
+
+renderTrack(); renderPanel();
+})();
+</script>
+</body>
+</html>
