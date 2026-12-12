@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="64" y="60" width="6" height="40" fill="{{c.primary}}"/>
+  <text x="88" y="92" font-size="32" fill="{{c.ink}}">{{title}}</text>
+  <text x="88" y="128" font-size="17" fill="{{c.muted}}">{{subtitle}}</text>
+  <rect x="64" y="168" width="520" height="440" fill="{{c.primary_dark}}"/>
+  <circle cx="530" cy="220" r="90" fill="{{c.primary}}" opacity="0.5"/>
+  <text x="100" y="222" font-size="16" fill="{{c.tint}}">{{product.label}}</text>
+  <text x="100" y="266" font-size="28" fill="{{c.bg}}">{{product}}</text>
+  <text x="100" y="330" font-size="16" fill="{{c.tint}}">基本保险金额</text>
+  <text x="100" y="384" font-size="48" fill="{{c.bg}}">{{sum}}</text>
+  <line x1="100" y1="420" x2="548" y2="420" stroke="{{c.primary}}" stroke-width="1.5"/>
+  <text x="100" y="466" font-size="16" fill="{{c.tint}}">保单号</text><text x="240" y="466" font-size="18" fill="{{c.bg}}">{{policy_no}}</text>
+  <text x="100" y="506" font-size="16" fill="{{c.tint}}">生效日</text><text x="240" y="506" font-size="18" fill="{{c.bg}}">{{start}}</text>
+  <text x="100" y="546" font-size="16" fill="{{c.tint}}">保障期间</text><text x="240" y="546" font-size="18" fill="{{c.bg}}">{{term}}</text>
+  <g font-size="18">
+    <text x="632" y="200" font-size="16" fill="{{c.muted}}">投保人</text><text x="632" y="232" fill="{{c.ink}}">{{holder}}</text>
+    <text x="932" y="200" font-size="16" fill="{{c.muted}}">被保险人</text><text x="932" y="232" fill="{{c.ink}}">{{insured}}</text>
+    <line x1="632" y1="262" x2="1216" y2="262" stroke="{{c.line}}"/>
+    <text x="632" y="300" font-size="16" fill="{{c.muted}}">交费方式</text><text x="632" y="332" fill="{{c.ink}}">{{pay}}</text>
+    <text x="932" y="300" font-size="16" fill="{{c.muted}}">年交保费</text><text x="932" y="332" fill="{{c.ink}}">{{premium}}</text>
+    <line x1="632" y1="362" x2="1216" y2="362" stroke="{{c.line}}"/>
+    <text x="632" y="400" font-size="16" fill="{{c.muted}}">受益人</text><text x="632" y="432" fill="{{c.ink}}">{{beneficiary}}</text>
+    <text x="932" y="400" font-size="16" fill="{{c.muted}}">下次交费日</text><text x="932" y="432" fill="{{c.primary_dark}}">{{next_pay}}</text>
+  </g>
+  <rect x="632" y="476" width="584" height="132" fill="{{c.pale}}"/>
+  <text x="660" y="516" font-size="17" fill="{{c.primary_dark}}">提示</text>
+  <text x="660" y="550" font-size="16" fill="{{c.ink}}">{{tip1}}</text>
+  <text x="660" y="582" font-size="16" fill="{{c.ink}}">{{tip2}}</text>
+  <text x="64" y="660" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

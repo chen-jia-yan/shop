@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="64" y="60" width="6" height="40" fill="{{c.primary}}"/>
+  <text x="88" y="92" font-size="32" fill="{{c.ink}}">{{title}}</text>
+  <text x="88" y="128" font-size="17" fill="{{c.muted}}">{{subtitle}}</text>
+  <g>
+    <rect x="64" y="168" width="564" height="196" fill="{{c.primary_dark}}"/>
+    <text x="96" y="216" font-size="22" fill="{{c.bg}}">{{b1.name}}</text>
+    <text x="96" y="290" font-size="52" fill="{{c.bg}}">{{b1.pay}}</text>
+    <text x="96" y="336" font-size="16" fill="{{c.tint}}">{{b1.note}}</text>
+    <rect x="652" y="168" width="564" height="196" fill="{{c.tint}}"/>
+    <text x="684" y="216" font-size="22" fill="{{c.primary_dark}}">{{b2.name}}</text>
+    <text x="684" y="290" font-size="52" fill="{{c.primary_dark}}">{{b2.pay}}</text>
+    <text x="684" y="336" font-size="16" fill="{{c.ink_soft}}">{{b2.note}}</text>
+    <rect x="64" y="388" width="564" height="196" fill="{{c.pale}}"/>
+    <text x="96" y="436" font-size="22" fill="{{c.ink}}">{{b3.name}}</text>
+    <text x="96" y="510" font-size="52" fill="{{c.primary}}">{{b3.pay}}</text>
+    <text x="96" y="556" font-size="16" fill="{{c.ink_soft}}">{{b3.note}}</text>
+    <rect x="652" y="388" width="564" height="196" fill="{{c.pale}}"/>
+    <text x="684" y="436" font-size="22" fill="{{c.ink}}">{{b4.name}}</text>
+    <text x="684" y="510" font-size="52" fill="{{c.primary}}">{{b4.pay}}</text>
+    <text x="684" y="556" font-size="16" fill="{{c.ink_soft}}">{{b4.note}}</text>
+  </g>
+  <text x="64" y="628" font-size="16" fill="{{c.ink_soft}}">{{exclusion}}</text>
+  <text x="64" y="680" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

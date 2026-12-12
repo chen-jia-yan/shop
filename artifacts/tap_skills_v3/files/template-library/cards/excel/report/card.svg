@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="0" y="0" width="1280" height="96" fill="{{c.primary_dark}}"/>
+  <text x="40" y="48" font-size="24" fill="{{c.bg}}">{{title}}</text>
+  <text x="40" y="78" font-size="14" fill="{{c.tint}}">{{subtitle}}</text>
+  <g>
+    <rect x="40" y="120" width="285" height="110" fill="{{c.pale}}"/><rect x="40" y="120" width="285" height="4" fill="{{c.primary}}"/>
+    <text x="60" y="154" font-size="14" fill="{{c.ink_soft}}">{{k1.label}}</text><text x="60" y="196" font-size="32" fill="{{c.primary_dark}}">{{k1.value}}</text><text x="60" y="218" font-size="13" fill="{{c.pos}}">{{k1.delta}}</text>
+    <rect x="345" y="120" width="285" height="110" fill="{{c.pale}}"/><rect x="345" y="120" width="285" height="4" fill="{{c.primary}}"/>
+    <text x="365" y="154" font-size="14" fill="{{c.ink_soft}}">{{k2.label}}</text><text x="365" y="196" font-size="32" fill="{{c.primary_dark}}">{{k2.value}}</text><text x="365" y="218" font-size="13" fill="{{c.pos}}">{{k2.delta}}</text>
+    <rect x="650" y="120" width="285" height="110" fill="{{c.pale}}"/><rect x="650" y="120" width="285" height="4" fill="{{c.primary}}"/>
+    <text x="670" y="154" font-size="14" fill="{{c.ink_soft}}">{{k3.label}}</text><text x="670" y="196" font-size="32" fill="{{c.primary_dark}}">{{k3.value}}</text><text x="670" y="218" font-size="13" fill="{{c.pos}}">{{k3.delta}}</text>
+    <rect x="955" y="120" width="285" height="110" fill="{{c.pale}}"/><rect x="955" y="120" width="285" height="4" fill="{{c.neg}}"/>
+    <text x="975" y="154" font-size="14" fill="{{c.ink_soft}}">{{k4.label}}</text><text x="975" y="196" font-size="32" fill="{{c.primary_dark}}">{{k4.value}}</text><text x="975" y="218" font-size="13" fill="{{c.neg}}">{{k4.delta}}</text>
+  </g>
+  <rect x="40" y="250" width="600" height="300" fill="{{c.bg}}" stroke="{{c.line}}"/>
+  <text x="60" y="282" font-size="15" fill="{{c.ink}}">{{chart.title}}</text>
+  <g fill="{{c.primary}}">
+    <rect x="90" y="400" width="44" height="120" fill="{{c.tint}}"/><rect x="146" y="380" width="44" height="140" fill="{{c.tint}}"/>
+    <rect x="202" y="360" width="44" height="160" fill="{{c.tint}}"/><rect x="258" y="370" width="44" height="150" fill="{{c.tint}}"/>
+    <rect x="314" y="340" width="44" height="180"/><rect x="370" y="330" width="44" height="190"/>
+    <rect x="426" y="320" width="44" height="200"/><rect x="482" y="300" width="44" height="220"/><rect x="538" y="310" width="44" height="210"/>
+  </g>
+  <line x1="80" y1="520" x2="600" y2="520" stroke="{{c.line}}"/>
+  <text x="80" y="540" font-size="12" fill="{{c.muted}}">{{chart.note}}</text>
+  <rect x="660" y="250" width="580" height="300" fill="{{c.bg}}" stroke="{{c.line}}"/>
+  <rect x="660" y="250" width="580" height="36" fill="{{c.tint}}"/>
+  <g font-size="13">
+    <text x="676" y="274" fill="{{c.primary_dark}}">{{t.h1}}</text><text x="860" y="274" fill="{{c.primary_dark}}">{{t.h2}}</text><text x="980" y="274" fill="{{c.primary_dark}}">{{t.h3}}</text><text x="1110" y="274" fill="{{c.primary_dark}}">{{t.h4}}</text>
+    <text x="676" y="320" fill="{{c.ink}}">{{t1.a}}</text><text x="860" y="320" fill="{{c.ink}}">{{t1.b}}</text><text x="980" y="320" fill="{{c.ink}}">{{t1.c}}</text><text x="1110" y="320" fill="{{c.pos}}">{{t1.d}}</text>
+    <line x1="660" y1="336" x2="1240" y2="336" stroke="{{c.line}}"/>
+    <text x="676" y="366" fill="{{c.ink}}">{{t2.a}}</text><text x="860" y="366" fill="{{c.ink}}">{{t2.b}}</text><text x="980" y="366" fill="{{c.ink}}">{{t2.c}}</text><text x="1110" y="366" fill="{{c.pos}}">{{t2.d}}</text>
+    <line x1="660" y1="382" x2="1240" y2="382" stroke="{{c.line}}"/>
+    <text x="676" y="412" fill="{{c.ink}}">{{t3.a}}</text><text x="860" y="412" fill="{{c.ink}}">{{t3.b}}</text><text x="980" y="412" fill="{{c.ink}}">{{t3.c}}</text><text x="1110" y="412" fill="{{c.pos}}">{{t3.d}}</text>
+    <line x1="660" y1="428" x2="1240" y2="428" stroke="{{c.line}}"/>
+    <text x="676" y="458" fill="{{c.ink}}">{{t4.a}}</text><text x="860" y="458" fill="{{c.ink}}">{{t4.b}}</text><text x="980" y="458" fill="{{c.ink}}">{{t4.c}}</text><text x="1110" y="458" fill="{{c.neg}}">{{t4.d}}</text>
+    <line x1="660" y1="474" x2="1240" y2="474" stroke="{{c.line}}"/>
+    <text x="676" y="504" fill="{{c.ink}}">{{t5.a}}</text><text x="860" y="504" fill="{{c.ink}}">{{t5.b}}</text><text x="980" y="504" fill="{{c.ink}}">{{t5.c}}</text><text x="1110" y="504" fill="{{c.neg}}">{{t5.d}}</text>
+    <line x1="660" y1="520" x2="1240" y2="520" stroke="{{c.primary}}"/>
+  </g>
+  <rect x="40" y="572" width="1200" height="60" fill="{{c.pale}}"/>
+  <text x="60" y="608" font-size="15" fill="{{c.ink}}">{{insight}}</text>
+  <text x="40" y="670" font-size="12" fill="{{c.muted}}">{{source}}</text>
+</svg>

@@ -1,0 +1,14 @@
+{
+  "id": "ppt.clause_change", "name": "条款修订宣导", "skill": "ppt", "scene": "产品",
+  "tags": ["对比", "培训", "合规"], "audience": "销售 / 客服 / 理赔人员", "pages_hint": "5 页，约 8 分钟",
+  "description": "新旧对比讲变化，亮点讲卖点，时间轴讲切换计划，问答讲口径。可直接使用变更影响分析的结果。",
+  "default_palette": "fwd_orange", "authored_palette": "fwd_orange", "default_font": "modern",
+  "file": "", "file_status": "pending", "version": "1.0", "status": "active", "owner": "", "confirmed_by": "",
+  "pages": [
+    {"card": "ppt.cover", "values": {"title": "示例重疾险条款", "title2": "v3.0 修订宣导", "subtitle": "五处关键变化与对客口径", "dept": "产品部、培训部"}},
+    {"card": "ppt.before_after"},
+    {"card": "ppt.highlights"},
+    {"card": "ppt.timeline"},
+    {"card": "ppt.end"}
+  ]
+}

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="0" y="0" width="1280" height="96" fill="{{c.pale}}"/>
+  <text x="40" y="48" font-size="24" fill="{{c.ink}}">{{title}}</text>
+  <text x="40" y="78" font-size="14" fill="{{c.muted}}">{{subtitle}}</text>
+  <g font-size="14">
+    <rect x="860" y="30" width="110" height="44" fill="{{c.bg}}" stroke="{{c.line}}"/><text x="915" y="50" fill="{{c.muted}}" text-anchor="middle" font-size="12">事项总数</text><text x="915" y="68" fill="{{c.ink}}" text-anchor="middle">{{n.total}}</text>
+    <rect x="980" y="30" width="110" height="44" fill="{{c.bg}}" stroke="{{c.line}}"/><text x="1035" y="50" fill="{{c.muted}}" text-anchor="middle" font-size="12">已完成</text><text x="1035" y="68" fill="{{c.pos}}" text-anchor="middle">{{n.done}}</text>
+    <rect x="1100" y="30" width="140" height="44" fill="{{c.bg}}" stroke="{{c.neg}}"/><text x="1170" y="50" fill="{{c.muted}}" text-anchor="middle" font-size="12">逾期</text><text x="1170" y="68" fill="{{c.neg}}" text-anchor="middle">{{n.overdue}}</text>
+  </g>
+  <rect x="40" y="120" width="1200" height="40" fill="{{c.primary_dark}}"/>
+  <g font-size="14" fill="{{c.bg}}">
+    <text x="56" y="146">编号</text><text x="150" y="146">事项</text><text x="520" y="146">依据</text><text x="770" y="146">责任部门</text><text x="920" y="146">截止日期</text><text x="1060" y="146">状态</text><text x="1160" y="146">风险</text>
+  </g>
+  <g font-size="14" fill="{{c.ink}}">
+    <rect x="40" y="160" width="1200" height="44" fill="{{c.bg}}"/>
+    <text x="56" y="188">{{r1.id}}</text><text x="150" y="188">{{r1.item}}</text><text x="520" y="188" fill="{{c.ink_soft}}">{{r1.basis}}</text><text x="770" y="188">{{r1.owner}}</text><text x="920" y="188">{{r1.due}}</text>
+    <rect x="1050" y="172" width="80" height="24" fill="{{c.tint}}"/><text x="1090" y="189" text-anchor="middle" fill="{{c.pos}}">{{r1.status}}</text><text x="1160" y="188">{{r1.risk}}</text>
+    <rect x="40" y="204" width="1200" height="44" fill="{{c.pale}}"/>
+    <text x="56" y="232">{{r2.id}}</text><text x="150" y="232">{{r2.item}}</text><text x="520" y="232" fill="{{c.ink_soft}}">{{r2.basis}}</text><text x="770" y="232">{{r2.owner}}</text><text x="920" y="232">{{r2.due}}</text>
+    <rect x="1050" y="216" width="80" height="24" fill="{{c.tint}}"/><text x="1090" y="233" text-anchor="middle" fill="{{c.primary_dark}}">{{r2.status}}</text><text x="1160" y="232">{{r2.risk}}</text>
+    <rect x="40" y="248" width="1200" height="44" fill="{{c.bg}}"/>
+    <text x="56" y="276">{{r3.id}}</text><text x="150" y="276">{{r3.item}}</text><text x="520" y="276" fill="{{c.ink_soft}}">{{r3.basis}}</text><text x="770" y="276">{{r3.owner}}</text><text x="920" y="276" fill="{{c.neg}}">{{r3.due}}</text>
+    <rect x="1050" y="260" width="80" height="24" fill="{{c.bg}}" stroke="{{c.neg}}"/><text x="1090" y="277" text-anchor="middle" fill="{{c.neg}}">{{r3.status}}</text><text x="1160" y="276" fill="{{c.neg}}">{{r3.risk}}</text>
+    <rect x="40" y="292" width="1200" height="44" fill="{{c.pale}}"/>
+    <text x="56" y="320">{{r4.id}}</text><text x="150" y="320">{{r4.item}}</text><text x="520" y="320" fill="{{c.ink_soft}}">{{r4.basis}}</text><text x="770" y="320">{{r4.owner}}</text><text x="920" y="320">{{r4.due}}</text>
+    <rect x="1050" y="304" width="80" height="24" fill="{{c.tint}}"/><text x="1090" y="321" text-anchor="middle" fill="{{c.primary_dark}}">{{r4.status}}</text><text x="1160" y="320">{{r4.risk}}</text>
+    <rect x="40" y="336" width="1200" height="44" fill="{{c.bg}}"/>
+    <text x="56" y="364">{{r5.id}}</text><text x="150" y="364">{{r5.item}}</text><text x="520" y="364" fill="{{c.ink_soft}}">{{r5.basis}}</text><text x="770" y="364">{{r5.owner}}</text><text x="920" y="364">{{r5.due}}</text>
+    <rect x="1050" y="348" width="80" height="24" fill="{{c.tint}}"/><text x="1090" y="365" text-anchor="middle" fill="{{c.pos}}">{{r5.status}}</text><text x="1160" y="364">{{r5.risk}}</text>
+  </g>
+  <line x1="40" y1="380" x2="1240" y2="380" stroke="{{c.primary}}" stroke-width="1.5"/>
+  <rect x="40" y="410" width="1200" height="140" fill="{{c.bg}}" stroke="{{c.line}}"/>
+  <text x="60" y="442" font-size="15" fill="{{c.primary_dark}}">填写说明</text>
+  <text x="60" y="474" font-size="13" fill="{{c.ink_soft}}">{{help1}}</text>
+  <text x="60" y="502" font-size="13" fill="{{c.ink_soft}}">{{help2}}</text>
+  <text x="60" y="530" font-size="13" fill="{{c.ink_soft}}">{{help3}}</text>
+  <g font-size="13">
+    <rect x="40" y="590" width="120" height="30" fill="{{c.primary}}"/><text x="100" y="610" fill="{{c.bg}}" text-anchor="middle">{{tab1}}</text>
+    <rect x="164" y="590" width="120" height="30" fill="{{c.pale}}"/><text x="224" y="610" fill="{{c.ink_soft}}" text-anchor="middle">{{tab2}}</text>
+    <rect x="288" y="590" width="120" height="30" fill="{{c.pale}}"/><text x="348" y="610" fill="{{c.ink_soft}}" text-anchor="middle">{{tab3}}</text>
+  </g>
+  <text x="40" y="660" font-size="12" fill="{{c.muted}}">{{source}}</text>
+</svg>

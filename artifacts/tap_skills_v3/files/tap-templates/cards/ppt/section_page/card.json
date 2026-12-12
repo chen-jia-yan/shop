@@ -1,6 +1,0 @@
-{"id": "ppt.section_page", "format": "ppt", "name": "章节页", "category": "structure",
- "summary": "章节标题 + 一句副标题，右侧自动章节导航",
- "use_when": "每个大章节开头", "avoid_when": "全篇少于 6 页 → 不用章节页",
- "slots": [{"path": "title", "max_chars": 10}, {"path": "subtitle", "max_chars": 28, "optional": true}],
- "fragment": {"type": "section", "title": "经营概览", "subtitle": "规模、价值、人力、继续率四项核心指标"},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

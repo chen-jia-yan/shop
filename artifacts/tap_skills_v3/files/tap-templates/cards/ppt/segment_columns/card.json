@@ -1,9 +1,0 @@
-{"id": "ppt.segment_columns", "format": "ppt", "name": "分群分栏", "category": "compare",
- "summary": "2-3 列并排，每列一个客群 / 场景 / 选项及其要点",
- "use_when": "按客群讲不同的需求和话术", "avoid_when": "需要逐维度打分 → 用 radar_compare",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.columns", "min": 2, "max": 3}],
- "fragment": {"type": "content", "title": "三类客户，三种讲法", "layout": "columns",
-   "data": {"columns": [{"title": "年轻单身", "items": ["保费低、保额高", "先配重疾和医疗", "强调投保年龄越小越便宜"]},
-                        {"title": "家庭支柱", "highlight": true, "items": ["保额覆盖 3-5 年收入", "重疾 + 定期寿险", "讲清收入中断风险"]},
-                        {"title": "退休人群", "items": ["关注可投保年龄", "医疗险优先", "讲清健康告知要求"]}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

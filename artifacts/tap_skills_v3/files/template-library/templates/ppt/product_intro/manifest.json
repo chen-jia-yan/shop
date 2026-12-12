@@ -1,0 +1,15 @@
+{
+  "id": "ppt.product_intro", "name": "产品介绍", "skill": "ppt", "scene": "产品",
+  "tags": ["产品", "保单", "培训"], "audience": "销售人员 / 客户", "pages_hint": "6 页，约 10 分钟",
+  "description": "三大亮点开场，保障责任一览讲清保什么，方案对比讲怎么选，五步流程讲怎么买。",
+  "default_palette": "fwd_orange", "authored_palette": "fwd_orange", "default_font": "modern",
+  "file": "", "file_status": "pending", "version": "1.0", "status": "active", "owner": "", "confirmed_by": "",
+  "pages": [
+    {"card": "ppt.cover", "values": {"title": "示例重大疾病保险", "title2": "产品介绍", "subtitle": "保障更早、更全、更快", "dept": "产品部"}},
+    {"card": "ppt.highlights"},
+    {"card": "ppt.coverage"},
+    {"card": "ppt.compare_table"},
+    {"card": "ppt.process_steps", "values": {"title": "投保五步，线上 10 分钟完成", "subtitle": "示例流程", "s1.title": "需求分析", "s1.desc": "了解家庭责任", "s1.desc2": "", "s1.time": "顾问", "s2.title": "方案选择", "s2.desc": "确定保额与档次", "s2.desc2": "", "s2.time": "客户", "s3.title": "健康告知", "s3.desc": "如实告知", "s3.desc2": "", "s3.time": "客户", "s4.title": "核保", "s4.desc": "自动 / 人工核保", "s4.desc2": "", "s4.time": "核保部", "s5.title": "签约生效", "s5.desc": "电子签名交费", "s5.desc2": "", "s5.time": "次日生效", "tip.label": "犹豫期", "tip": "签收合同后 20 日内可无息退保（示例口径，以合同为准）"}},
+    {"card": "ppt.end"}
+  ]
+}

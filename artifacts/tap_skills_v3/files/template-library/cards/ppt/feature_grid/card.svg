@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="64" y="60" width="6" height="40" fill="{{c.primary}}"/>
+  <text x="88" y="92" font-size="32" fill="{{c.ink}}">{{title}}</text>
+  <text x="88" y="128" font-size="17" fill="{{c.muted}}">{{subtitle}}</text>
+  <g>
+    <rect x="64" y="168" width="364" height="190" fill="{{c.bg}}" stroke="{{c.line}}" stroke-width="1.5"/>
+    <rect x="64" y="168" width="5" height="190" fill="{{c.primary}}"/>
+    <text x="96" y="216" font-size="14" fill="{{c.primary}}">{{f1.tag}}</text>
+    <text x="96" y="256" font-size="22" fill="{{c.ink}}">{{f1.name}}</text>
+    <text x="96" y="300" font-size="16" fill="{{c.ink_soft}}">{{f1.desc}}</text>
+    <text x="96" y="328" font-size="16" fill="{{c.ink_soft}}">{{f1.desc2}}</text>
+    <rect x="458" y="168" width="364" height="190" fill="{{c.bg}}" stroke="{{c.line}}" stroke-width="1.5"/>
+    <rect x="458" y="168" width="5" height="190" fill="{{c.primary}}"/>
+    <text x="490" y="216" font-size="14" fill="{{c.primary}}">{{f2.tag}}</text>
+    <text x="490" y="256" font-size="22" fill="{{c.ink}}">{{f2.name}}</text>
+    <text x="490" y="300" font-size="16" fill="{{c.ink_soft}}">{{f2.desc}}</text>
+    <text x="490" y="328" font-size="16" fill="{{c.ink_soft}}">{{f2.desc2}}</text>
+    <rect x="852" y="168" width="364" height="190" fill="{{c.bg}}" stroke="{{c.line}}" stroke-width="1.5"/>
+    <rect x="852" y="168" width="5" height="190" fill="{{c.primary}}"/>
+    <text x="884" y="216" font-size="14" fill="{{c.primary}}">{{f3.tag}}</text>
+    <text x="884" y="256" font-size="22" fill="{{c.ink}}">{{f3.name}}</text>
+    <text x="884" y="300" font-size="16" fill="{{c.ink_soft}}">{{f3.desc}}</text>
+    <text x="884" y="328" font-size="16" fill="{{c.ink_soft}}">{{f3.desc2}}</text>
+    <rect x="64" y="382" width="364" height="190" fill="{{c.bg}}" stroke="{{c.line}}" stroke-width="1.5"/>
+    <rect x="64" y="382" width="5" height="190" fill="{{c.accent}}"/>
+    <text x="96" y="430" font-size="14" fill="{{c.accent}}">{{f4.tag}}</text>
+    <text x="96" y="470" font-size="22" fill="{{c.ink}}">{{f4.name}}</text>
+    <text x="96" y="514" font-size="16" fill="{{c.ink_soft}}">{{f4.desc}}</text>
+    <text x="96" y="542" font-size="16" fill="{{c.ink_soft}}">{{f4.desc2}}</text>
+    <rect x="458" y="382" width="364" height="190" fill="{{c.bg}}" stroke="{{c.line}}" stroke-width="1.5"/>
+    <rect x="458" y="382" width="5" height="190" fill="{{c.accent}}"/>
+    <text x="490" y="430" font-size="14" fill="{{c.accent}}">{{f5.tag}}</text>
+    <text x="490" y="470" font-size="22" fill="{{c.ink}}">{{f5.name}}</text>
+    <text x="490" y="514" font-size="16" fill="{{c.ink_soft}}">{{f5.desc}}</text>
+    <text x="490" y="542" font-size="16" fill="{{c.ink_soft}}">{{f5.desc2}}</text>
+    <rect x="852" y="382" width="364" height="190" fill="{{c.tint}}"/>
+    <text x="884" y="430" font-size="14" fill="{{c.primary_dark}}">{{f6.tag}}</text>
+    <text x="884" y="470" font-size="22" fill="{{c.primary_dark}}">{{f6.name}}</text>
+    <text x="884" y="514" font-size="16" fill="{{c.ink}}">{{f6.desc}}</text>
+    <text x="884" y="542" font-size="16" fill="{{c.ink}}">{{f6.desc2}}</text>
+  </g>
+  <text x="64" y="640" font-size="17" fill="{{c.ink}}">{{note}}</text>
+  <text x="64" y="680" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

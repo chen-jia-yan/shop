@@ -1,8 +1,0 @@
-{"id": "ppt.waterfall_bridge", "format": "ppt", "name": "目标到实际拆解（瀑布图）", "category": "analysis",
- "summary": "从起点（目标、去年）逐项加减到终点，看差异来自哪里",
- "use_when": "解释超额或缺口由哪些部分贡献", "avoid_when": "各项之间没有加减关系 → 用 chart_target",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.items", "min": 3, "max": 9}],
- "fragment": {"type": "content", "title": "超额 1.0 亿元主要来自**华南和华北**", "kicker": "新单保费：从季度目标到实际完成（亿元）",
-   "data": {"start": {"label": "季度目标", "value": 14.0}, "items": [{"label": "华南", "value": 0.5}, {"label": "华北", "value": 0.4}, {"label": "华中", "value": 0.3}, {"label": "西南", "value": 0.1}, {"label": "华东", "value": -0.3}], "end": {"label": "实际完成"}, "number_format": "0.0"},
-   "insight": {"title": "拆解", "items": ["四个区域超额合计 +1.3 亿元", "华东缺口 −0.3 亿元"]}, "source": "示例样本"},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

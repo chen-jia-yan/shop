@@ -1,7 +1,0 @@
-{"id": "ppt.system_layers", "format": "ppt", "name": "系统 / 服务分层", "category": "function",
- "summary": "2-5 层自上而下，每层若干功能标签，可高亮一层",
- "use_when": "系统架构、功能模块、服务体系", "avoid_when": "要讲先后顺序 → 用 process_steps",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.levels", "min": 2, "max": 5}],
- "fragment": {"type": "content", "title": "四个模块，覆盖**获客 → 投保 → 服务**全流程",
-   "data": {"levels": [{"label": "客户经营", "items": ["客户档案", "需求分析", "拜访记录"], "highlight": true}, {"label": "方案与投保", "items": ["缺口测算", "计划书", "电子投保", "双录"]}, {"label": "保单服务", "items": ["续期提醒", "保全申请", "理赔报案"]}, {"label": "个人工作台", "items": ["业绩看板", "培训课程", "合规提示"]}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

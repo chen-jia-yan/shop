@@ -1,7 +1,0 @@
-{"id": "ppt.key_points", "format": "ppt", "name": "要点", "category": "text",
- "summary": "2-8 条带标题和说明的要点，自动配图标，多于 4 条分两列",
- "use_when": "规则、注意事项、原则", "avoid_when": "每条都是独立功能或卖点 → 用 highlight_grid",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.points", "min": 2, "max": 8, "fields": {"title": 10, "desc": 30}}],
- "fragment": {"type": "content", "title": "销售时必须讲清的四件事", "layout": "bullets",
-   "data": {"points": [{"title": "不承诺收益", "desc": "保障型产品不讲收益", "icon": "lock"}, {"title": "讲清等待期", "desc": "等待期内确诊不承担责任", "icon": "clock"}, {"title": "如实告知", "desc": "健康状况须客户本人填写", "icon": "document"}, {"title": "犹豫期", "desc": "签收后可无损退保", "icon": "calendar"}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

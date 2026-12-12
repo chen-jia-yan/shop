@@ -1,0 +1,24 @@
+{
+  "id": "ppt.process_steps", "name": "五步流程", "skill": "ppt", "category": "流程", "version": "1.0", "status": "active",
+  "use_when": "投保、理赔、保全、审批等有先后顺序的流程，正好 5 步；每步有时限或负责方。",
+  "avoid_when": "多部门交接用服务旅程；有分支判断的流程用 Word 流程指引页；超过 5 步先合并。",
+  "slots": {
+    "title": {"max": 24}, "subtitle": {"max": 40},
+    "s1.title": {"max": 6}, "s1.desc": {"max": 10}, "s1.desc2": {"max": 10, "optional": true}, "s1.time": {"max": 7},
+    "s2.title": {"max": 6}, "s2.desc": {"max": 10}, "s2.desc2": {"max": 10, "optional": true}, "s2.time": {"max": 7},
+    "s3.title": {"max": 6}, "s3.desc": {"max": 10}, "s3.desc2": {"max": 10, "optional": true}, "s3.time": {"max": 7},
+    "s4.title": {"max": 6}, "s4.desc": {"max": 10}, "s4.desc2": {"max": 10, "optional": true}, "s4.time": {"max": 7},
+    "s5.title": {"max": 6}, "s5.desc": {"max": 10}, "s5.desc2": {"max": 10, "optional": true}, "s5.time": {"max": 7},
+    "tip.label": {"max": 8}, "tip": {"max": 56}, "source": {"max": 50}
+  },
+  "sample": {
+    "title": "理赔五步走，资料齐全 3 个工作日内核定", "subtitle": "适用于示例重大疾病保险，示例样本",
+    "s1.title": "报案", "s1.desc": "APP / 热线 / 柜面", "s1.desc2": "出险后尽快", "s1.time": "当日",
+    "s2.title": "提交材料", "s2.desc": "诊断证明、病理", "s2.desc2": "身份证明等", "s2.time": "客户",
+    "s3.title": "审核", "s3.desc": "材料完整性审核", "s3.desc2": "必要时调查", "s3.time": "理赔部",
+    "s4.title": "核定", "s4.desc": "作出赔付结论", "s4.desc2": "通知客户", "s4.time": "3 个工作日",
+    "s5.title": "给付", "s5.desc": "达成协议后", "s5.desc2": "转账至账户", "s5.time": "10 日内",
+    "tip.label": "温馨提示", "tip": "材料不全时会一次性告知需补充的内容；时效从材料齐全之日起算（示例口径，以条款为准）",
+    "source": "依据：示例条款 v3.0（虚构）"
+  }
+}

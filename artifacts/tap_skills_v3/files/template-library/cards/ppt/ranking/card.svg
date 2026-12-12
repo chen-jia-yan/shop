@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="64" y="60" width="6" height="40" fill="{{c.primary}}"/>
+  <text x="88" y="92" font-size="32" fill="{{c.ink}}">{{title}}</text>
+  <text x="88" y="128" font-size="17" fill="{{c.muted}}">{{subtitle}}</text>
+  <g font-size="20">
+    <text x="64" y="208" fill="{{c.ink}}">{{r1.name}}</text>
+    <rect x="240" y="186" width="{{r1.w}}" height="30" fill="{{c.primary}}"/>
+    <text x="252" y="208" font-size="17" fill="{{c.bg}}">{{r1.value}}</text>
+    <text x="64" y="278" fill="{{c.ink}}">{{r2.name}}</text>
+    <rect x="240" y="256" width="{{r2.w}}" height="30" fill="{{c.primary}}"/>
+    <text x="252" y="278" font-size="17" fill="{{c.bg}}">{{r2.value}}</text>
+    <text x="64" y="348" fill="{{c.ink}}">{{r3.name}}</text>
+    <rect x="240" y="326" width="{{r3.w}}" height="30" fill="{{c.primary}}" opacity="0.75"/>
+    <text x="252" y="348" font-size="17" fill="{{c.bg}}">{{r3.value}}</text>
+    <text x="64" y="418" fill="{{c.ink}}">{{r4.name}}</text>
+    <rect x="240" y="396" width="{{r4.w}}" height="30" fill="{{c.primary}}" opacity="0.6"/>
+    <text x="252" y="418" font-size="17" fill="{{c.bg}}">{{r4.value}}</text>
+    <text x="64" y="488" fill="{{c.ink}}">{{r5.name}}</text>
+    <rect x="240" y="466" width="{{r5.w}}" height="30" fill="{{c.neg}}" opacity="0.85"/>
+    <text x="252" y="488" font-size="17" fill="{{c.bg}}">{{r5.value}}</text>
+  </g>
+  <line x1="{{target.x}}" y1="170" x2="{{target.x}}" y2="512" stroke="{{c.ink_soft}}" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="{{target.x}}" y="164" font-size="14" fill="{{c.ink_soft}}" text-anchor="middle">{{target.label}}</text>
+  <rect x="900" y="176" width="316" height="330" fill="{{c.pale}}"/>
+  <text x="928" y="222" font-size="18" fill="{{c.primary_dark}}">解读</text>
+  <text x="928" y="266" font-size="17" fill="{{c.ink}}">{{insight1}}</text>
+  <text x="928" y="300" font-size="17" fill="{{c.ink}}">{{insight2}}</text>
+  <text x="928" y="350" font-size="17" fill="{{c.ink}}">{{insight3}}</text>
+  <text x="928" y="384" font-size="17" fill="{{c.ink}}">{{insight4}}</text>
+  <rect x="64" y="560" width="1152" height="72" fill="{{c.tint}}"/>
+  <text x="96" y="604" font-size="20" fill="{{c.ink}}">{{takeaway}}</text>
+  <text x="64" y="680" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

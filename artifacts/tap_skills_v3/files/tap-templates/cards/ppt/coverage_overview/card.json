@@ -1,7 +1,0 @@
-{"id": "ppt.coverage_overview", "format": "ppt", "name": "保障责任一览", "category": "policy",
- "summary": "一张保单保什么：核心责任主色卡片，可选责任虚线框，金额醒目",
- "use_when": "向客户或一线讲清楚一款产品 / 一张保单的保障", "avoid_when": "要逐条列给付条件 → 用 Word 保障责任表",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.items", "min": 3, "max": 6, "fields": {"title": 8, "desc": 18}}],
- "fragment": {"type": "content", "title": "轻中症赔付后，**重疾保额不减少**", "sample": true,
-   "data": {"items": [{"title": "重大疾病", "amount": "100%", "unit": "基本保额", "desc": "确诊即给付", "icon": "shield", "key": true}, {"title": "中症", "amount": "50%", "unit": "基本保额", "desc": "最多 2 次", "icon": "medical"}, {"title": "轻症", "amount": "30%", "unit": "基本保额", "desc": "最多 3 次", "icon": "heart"}, {"title": "特定疾病额外给付", "amount": "+50%", "unit": "基本保额", "desc": "可选", "icon": "star", "optional": true}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

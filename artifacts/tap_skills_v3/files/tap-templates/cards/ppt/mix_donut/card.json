@@ -1,8 +1,0 @@
-{"id": "ppt.mix_donut", "format": "ppt", "name": "构成占比 + 解读", "category": "stats",
- "summary": "环形图看构成，右侧写结构变化及影响",
- "use_when": "产品、渠道、客群的构成（≤6 项）", "avoid_when": "构成随时间变化 → 用 trend_insight 的堆叠柱",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.categories", "min": 2, "max": 6}, {"path": "insight.items", "min": 2, "max": 3}],
- "fragment": {"type": "content", "alert": true, "title": "年金险占比升至 28%，拉低整体价值率", "kicker": "新单保费产品构成",
-   "data": {"chart": "donut", "categories": ["重疾险", "年金险", "终身寿险", "医疗险", "其他"], "series": [{"name": "占比", "values": [31, 28, 20, 15, 6]}]},
-   "insight": {"title": "结构变化", "items": ["年金险占比较去年同期上升 6 个百分点", "年金险价值率约 8%，重疾险约 33%"]}, "source": "示例样本"},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

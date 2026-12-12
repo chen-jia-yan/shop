@@ -724,6 +724,7 @@ function renderPanel(){
   if(s.id==="kb-to-ppt") h += pptPreview();
   if(s.id==="change-impact") h += impactPreview();
   if(s.id==="tap-config") h += configPreview();
+  if(s.id==="template-library") h += `<div style="margin:18px 0"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><b>模板库预览（可换色系、换字体，点开卡片可改字）</b><a href="files/template-library/preview.html" target="_blank">新窗口打开</a></div><iframe src="files/template-library/preview.html" style="width:100%;height:780px;border:1px solid #E4E7EB;border-radius:10px;background:#F6F7F9"></iframe></div>`;
   h += `<div class="two"><pre class="cmd"><span class="c"># 在 skill 目录下运行</span>\n${(s.run||[]).map(esc).join("\n")}</pre>
         <div class="todo"><h4>上线前需要你们补充</h4><ul>${(s.todo||[]).map(t=>`<li><code>${t[0]}</code>：${t[1]}</li>`).join("")}</ul></div></div>`;
   h += `<div class="fb" id="files"><nav class="tree" id="tree"></nav><div class="view"><div class="vh"><span class="path" id="vpath"></span><button class="btn ghost" id="vcopy">复制</button><button class="btn ghost" id="vdl">下载</button></div><pre class="code" id="vcode"></pre></div></div>`;

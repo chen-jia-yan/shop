@@ -1,0 +1,15 @@
+{
+  "id": "ppt.business_intro", "name": "业务 / 平台介绍", "skill": "ppt", "scene": "业务介绍",
+  "tags": ["功能", "流程", "内部"], "audience": "合作部门 / 新员工", "pages_hint": "6 页，约 10 分钟",
+  "description": "用指标说明规模，功能清单讲能力，服务旅程讲用户体验，时间轴讲规划。",
+  "default_palette": "tech_blue", "authored_palette": "fwd_orange", "default_font": "modern",
+  "file": "", "file_status": "pending", "version": "1.0", "status": "active", "owner": "", "confirmed_by": "",
+  "pages": [
+    {"card": "ppt.cover", "values": {"title": "TAP 知识平台", "title2": "能力介绍", "subtitle": "让一线人员一问即答、一键成文", "dept": "数字化中心"}},
+    {"card": "ppt.kpi_cards", "values": {"title": "上线一年：日均问答 1.2 万次", "subtitle": "统计期间 2025-12 至 2026-11，示例样本", "k1.label": "日均问答", "k1.value": "1.2万", "k1.delta": "同比 +86%", "k1.note": "覆盖 5 个渠道", "k2.label": "答案采纳率", "k2.value": "91%", "k2.delta": "较上线初 +9 个百分点", "k2.note": "目标 95%", "k2.bar": "210", "k3.label": "知识条目", "k3.value": "3.6万", "k3.delta": "本年新增 1.1 万", "k3.note": "条款、流程、话术", "k3.bar": "160", "k4.label": "过时内容", "k4.value": "212", "k4.delta": "待更新", "k4.note": "条款修订后未同步", "takeaway": "问答量快速增长，下一步重点治理过时内容：上线变更影响分析"}},
+    {"card": "ppt.feature_grid"},
+    {"card": "ppt.journey"},
+    {"card": "ppt.timeline"},
+    {"card": "ppt.end"}
+  ]
+}

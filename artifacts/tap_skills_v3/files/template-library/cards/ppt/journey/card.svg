@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="64" y="60" width="6" height="40" fill="{{c.primary}}"/>
+  <text x="88" y="92" font-size="32" fill="{{c.ink}}">{{title}}</text>
+  <text x="88" y="128" font-size="17" fill="{{c.muted}}">{{subtitle}}</text>
+  <g text-anchor="middle">
+    <rect x="64" y="168" width="214" height="64" fill="{{c.primary}}"/><text x="171" y="208" font-size="20" fill="{{c.bg}}">{{j1.stage}}</text>
+    <rect x="298" y="168" width="214" height="64" fill="{{c.primary}}"/><text x="405" y="208" font-size="20" fill="{{c.bg}}">{{j2.stage}}</text>
+    <rect x="532" y="168" width="214" height="64" fill="{{c.neg}}"/><text x="639" y="208" font-size="20" fill="{{c.bg}}">{{j3.stage}}</text>
+    <rect x="766" y="168" width="214" height="64" fill="{{c.primary}}"/><text x="873" y="208" font-size="20" fill="{{c.bg}}">{{j4.stage}}</text>
+    <rect x="1000" y="168" width="216" height="64" fill="{{c.primary_dark}}"/><text x="1108" y="208" font-size="20" fill="{{c.bg}}">{{j5.stage}}</text>
+  </g>
+  <text x="64" y="272" font-size="14" fill="{{c.muted}}">客户感受</text>
+  <polyline points="171,300 405,320 639,392 873,330 1108,290" fill="none" stroke="{{c.primary}}" stroke-width="3"/>
+  <circle cx="171" cy="300" r="8" fill="{{c.primary}}"/><circle cx="405" cy="320" r="8" fill="{{c.primary}}"/>
+  <circle cx="639" cy="392" r="10" fill="{{c.neg}}"/><circle cx="873" cy="330" r="8" fill="{{c.primary}}"/><circle cx="1108" cy="290" r="8" fill="{{c.primary}}"/>
+  <g font-size="16" fill="{{c.ink}}">
+    <rect x="64" y="430" width="214" height="120" fill="{{c.pale}}"/><text x="84" y="466">{{j1.touch}}</text><text x="84" y="496" fill="{{c.ink_soft}}">{{j1.feel}}</text>
+    <rect x="298" y="430" width="214" height="120" fill="{{c.pale}}"/><text x="318" y="466">{{j2.touch}}</text><text x="318" y="496" fill="{{c.ink_soft}}">{{j2.feel}}</text>
+    <rect x="532" y="430" width="214" height="120" fill="{{c.tint}}" stroke="{{c.neg}}" stroke-width="2"/><text x="552" y="466">{{j3.touch}}</text><text x="552" y="496" fill="{{c.neg}}">{{j3.feel}}</text>
+    <rect x="766" y="430" width="214" height="120" fill="{{c.pale}}"/><text x="786" y="466">{{j4.touch}}</text><text x="786" y="496" fill="{{c.ink_soft}}">{{j4.feel}}</text>
+    <rect x="1000" y="430" width="216" height="120" fill="{{c.pale}}"/><text x="1020" y="466">{{j5.touch}}</text><text x="1020" y="496" fill="{{c.ink_soft}}">{{j5.feel}}</text>
+  </g>
+  <rect x="64" y="578" width="1152" height="64" fill="{{c.tint}}"/>
+  <text x="96" y="618" font-size="18" fill="{{c.neg}}">痛点</text>
+  <text x="156" y="618" font-size="18" fill="{{c.ink}}">{{pain}}</text>
+  <text x="64" y="686" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

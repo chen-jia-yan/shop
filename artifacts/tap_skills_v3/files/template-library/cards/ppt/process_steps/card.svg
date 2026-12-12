@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="64" y="60" width="6" height="40" fill="{{c.primary}}"/>
+  <text x="88" y="92" font-size="32" fill="{{c.ink}}">{{title}}</text>
+  <text x="88" y="128" font-size="17" fill="{{c.muted}}">{{subtitle}}</text>
+  <line x1="150" y1="262" x2="1130" y2="262" stroke="{{c.line}}" stroke-width="3"/>
+  <g text-anchor="middle">
+    <circle cx="150" cy="262" r="44" fill="{{c.primary}}"/><text x="150" y="272" font-size="28" fill="{{c.bg}}">1</text>
+    <text x="150" y="350" font-size="22" fill="{{c.ink}}">{{s1.title}}</text>
+    <text x="150" y="384" font-size="16" fill="{{c.ink_soft}}">{{s1.desc}}</text>
+    <text x="150" y="410" font-size="16" fill="{{c.ink_soft}}">{{s1.desc2}}</text>
+    <rect x="90" y="436" width="120" height="30" fill="{{c.tint}}"/><text x="150" y="457" font-size="15" fill="{{c.primary_dark}}">{{s1.time}}</text>
+    <circle cx="395" cy="262" r="44" fill="{{c.primary}}"/><text x="395" y="272" font-size="28" fill="{{c.bg}}">2</text>
+    <text x="395" y="350" font-size="22" fill="{{c.ink}}">{{s2.title}}</text>
+    <text x="395" y="384" font-size="16" fill="{{c.ink_soft}}">{{s2.desc}}</text>
+    <text x="395" y="410" font-size="16" fill="{{c.ink_soft}}">{{s2.desc2}}</text>
+    <rect x="335" y="436" width="120" height="30" fill="{{c.tint}}"/><text x="395" y="457" font-size="15" fill="{{c.primary_dark}}">{{s2.time}}</text>
+    <circle cx="640" cy="262" r="44" fill="{{c.primary}}"/><text x="640" y="272" font-size="28" fill="{{c.bg}}">3</text>
+    <text x="640" y="350" font-size="22" fill="{{c.ink}}">{{s3.title}}</text>
+    <text x="640" y="384" font-size="16" fill="{{c.ink_soft}}">{{s3.desc}}</text>
+    <text x="640" y="410" font-size="16" fill="{{c.ink_soft}}">{{s3.desc2}}</text>
+    <rect x="580" y="436" width="120" height="30" fill="{{c.tint}}"/><text x="640" y="457" font-size="15" fill="{{c.primary_dark}}">{{s3.time}}</text>
+    <circle cx="885" cy="262" r="44" fill="{{c.primary}}"/><text x="885" y="272" font-size="28" fill="{{c.bg}}">4</text>
+    <text x="885" y="350" font-size="22" fill="{{c.ink}}">{{s4.title}}</text>
+    <text x="885" y="384" font-size="16" fill="{{c.ink_soft}}">{{s4.desc}}</text>
+    <text x="885" y="410" font-size="16" fill="{{c.ink_soft}}">{{s4.desc2}}</text>
+    <rect x="825" y="436" width="120" height="30" fill="{{c.tint}}"/><text x="885" y="457" font-size="15" fill="{{c.primary_dark}}">{{s4.time}}</text>
+    <circle cx="1130" cy="262" r="44" fill="{{c.primary_dark}}"/><text x="1130" y="272" font-size="28" fill="{{c.bg}}">5</text>
+    <text x="1130" y="350" font-size="22" fill="{{c.ink}}">{{s5.title}}</text>
+    <text x="1130" y="384" font-size="16" fill="{{c.ink_soft}}">{{s5.desc}}</text>
+    <text x="1130" y="410" font-size="16" fill="{{c.ink_soft}}">{{s5.desc2}}</text>
+    <rect x="1070" y="436" width="120" height="30" fill="{{c.tint}}"/><text x="1130" y="457" font-size="15" fill="{{c.primary_dark}}">{{s5.time}}</text>
+  </g>
+  <rect x="64" y="540" width="1152" height="92" fill="{{c.pale}}"/>
+  <rect x="64" y="540" width="5" height="92" fill="{{c.primary}}"/>
+  <text x="96" y="580" font-size="18" fill="{{c.primary_dark}}">{{tip.label}}</text>
+  <text x="96" y="610" font-size="17" fill="{{c.ink}}">{{tip}}</text>
+  <text x="64" y="680" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

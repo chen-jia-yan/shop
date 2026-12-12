@@ -1,0 +1,22 @@
+{
+  "id": "ppt.policy_card", "name": "保单信息卡", "skill": "ppt", "category": "保单", "version": "1.0", "status": "active",
+  "use_when": "给客户讲解一张保单的核心信息，或在客户方案里展示“您现有的保障”。",
+  "avoid_when": "多张保单汇总用 Excel 台账。对外展示前保单号、姓名必须脱敏（如 王** / ****1234）。",
+  "slots": {
+    "title": {"max": 24}, "subtitle": {"max": 40},
+    "product.label": {"max": 8}, "product": {"max": 14}, "sum": {"max": 10},
+    "policy_no": {"max": 18, "hint": "脱敏"}, "start": {"max": 12}, "term": {"max": 12},
+    "holder": {"max": 10, "hint": "脱敏"}, "insured": {"max": 10, "hint": "脱敏"}, "pay": {"max": 12}, "premium": {"max": 12},
+    "beneficiary": {"max": 12}, "next_pay": {"max": 12},
+    "tip1": {"max": 30}, "tip2": {"max": 30, "optional": true}, "source": {"max": 50}
+  },
+  "sample": {
+    "title": "您的保单一览", "subtitle": "信息以保险合同为准，示例样本",
+    "product.label": "主险", "product": "示例重大疾病保险", "sum": "50 万元",
+    "policy_no": "P2026****1234", "start": "2026-03-15", "term": "保至 70 周岁",
+    "holder": "王**", "insured": "王**", "pay": "年交 · 20 年", "premium": "10,500 元",
+    "beneficiary": "法定", "next_pay": "2027-03-15",
+    "tip1": "交费宽限期 60 日，逾期可能影响保障", "tip2": "地址、电话变更请及时办理保全",
+    "source": "示例样本（虚构）"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "id": "ppt.feature_grid", "name": "功能清单", "skill": "ppt", "category": "功能", "version": "1.0", "status": "active",
+  "use_when": "介绍一个系统 / 平台 / 服务的 6 项功能或业务模块。前 3 项用主色（核心），后 2 项用点缀色（辅助），第 6 项浅底高亮（新上线或规划中）。",
+  "avoid_when": "功能少于 4 项用三大亮点；需要讲操作步骤用五步流程或 Word 操作手册。",
+  "slots": {
+    "title": {"max": 24}, "subtitle": {"max": 40},
+    "f1.tag": {"max": 8}, "f1.name": {"max": 12}, "f1.desc": {"max": 18}, "f1.desc2": {"max": 18, "optional": true},
+    "f2.tag": {"max": 8}, "f2.name": {"max": 12}, "f2.desc": {"max": 18}, "f2.desc2": {"max": 18, "optional": true},
+    "f3.tag": {"max": 8}, "f3.name": {"max": 12}, "f3.desc": {"max": 18}, "f3.desc2": {"max": 18, "optional": true},
+    "f4.tag": {"max": 8}, "f4.name": {"max": 12}, "f4.desc": {"max": 18}, "f4.desc2": {"max": 18, "optional": true},
+    "f5.tag": {"max": 8}, "f5.name": {"max": 12}, "f5.desc": {"max": 18}, "f5.desc2": {"max": 18, "optional": true},
+    "f6.tag": {"max": 8}, "f6.name": {"max": 12}, "f6.desc": {"max": 18}, "f6.desc2": {"max": 18, "optional": true},
+    "note": {"max": 56}, "source": {"max": 50}
+  },
+  "sample": {
+    "title": "TAP 知识平台六大能力", "subtitle": "面向一线销售、客服与理赔人员，示例样本",
+    "f1.tag": "核心", "f1.name": "智能问答", "f1.desc": "条款、流程、话术", "f1.desc2": "一问即答并附出处",
+    "f2.tag": "核心", "f2.name": "知识检索", "f2.desc": "关键词 + 语义检索", "f2.desc2": "支持按产品过滤",
+    "f3.tag": "核心", "f3.name": "文档生成", "f3.desc": "一键生成汇报、指引", "f3.desc2": "Word / Excel / PPT",
+    "f4.tag": "辅助", "f4.name": "变更影响分析", "f4.desc": "条款修订自动比对", "f4.desc2": "列出需更新的内容",
+    "f5.tag": "辅助", "f5.name": "合规检查", "f5.desc": "禁用词与必备要素", "f5.desc2": "对外材料自动检查",
+    "f6.tag": "规划中", "f6.name": "知识图谱", "f6.desc": "产品、条款、流程关联", "f6.desc2": "引用链追溯",
+    "note": "已上线 5 项，知识图谱计划于 2027 年一季度上线（示例口径）",
+    "source": "示例样本（虚构）"
+  }
+}

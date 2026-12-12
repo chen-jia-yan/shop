@@ -1,7 +1,0 @@
-{"id": "ppt.gauge_rate", "format": "ppt", "name": "单项达成率（环形仪表）", "category": "stats",
- "summary": "一个比例指标的环形仪表，带目标刻度",
- "use_when": "只想突出一个达成率、覆盖率", "avoid_when": "多项比较 → 用 progress_bars",
- "slots": [{"path": "title", "max_chars": 24}, {"path": "data.label", "max_chars": 10}],
- "fragment": {"type": "content", "title": "上市首月完成培训认证的代理人达 **82%**", "layout": "gauge",
-   "data": {"value": 0.82, "display": "82%", "label": "培训认证率", "sub": "目标 90%，月底前完成", "target": 0.9}, "source": "示例样本"},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

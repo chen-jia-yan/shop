@@ -1,0 +1,11 @@
+{
+  "id": "ppt.section", "name": "章节页", "skill": "ppt", "category": "通用", "version": "1.0", "status": "active",
+  "use_when": "超过 8 页的演示，在每个部分开头用一页过渡。",
+  "avoid_when": "少于 8 页的短汇报，章节页会让节奏变慢。",
+  "slots": {
+    "no": {"max": 2, "hint": "章节编号，如 01"},
+    "title": {"max": 12, "hint": "章节名"},
+    "subtitle": {"max": 30, "hint": "这一部分要回答的问题", "optional": true}
+  },
+  "sample": {"no": "01", "title": "经营概览", "subtitle": "规模、结构与质量三个维度看本季表现"}
+}

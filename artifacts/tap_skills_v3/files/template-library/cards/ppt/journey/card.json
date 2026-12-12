@@ -1,0 +1,24 @@
+{
+  "id": "ppt.journey", "name": "服务旅程", "skill": "ppt", "category": "流程", "version": "1.0", "status": "active",
+  "use_when": "从客户视角讲一段服务体验：5 个环节、每个环节的触点和感受，并指出最大痛点（默认第 3 环节标红）。",
+  "avoid_when": "只讲内部操作顺序用五步流程；没有客户反馈数据时不要编感受。",
+  "slots": {
+    "title": {"max": 24}, "subtitle": {"max": 40},
+    "j1.stage": {"max": 6}, "j1.touch": {"max": 11}, "j1.feel": {"max": 11},
+    "j2.stage": {"max": 6}, "j2.touch": {"max": 11}, "j2.feel": {"max": 11},
+    "j3.stage": {"max": 6}, "j3.touch": {"max": 11}, "j3.feel": {"max": 11},
+    "j4.stage": {"max": 6}, "j4.touch": {"max": 11}, "j4.feel": {"max": 11},
+    "j5.stage": {"max": 6}, "j5.touch": {"max": 11}, "j5.feel": {"max": 11},
+    "pain": {"max": 50}, "source": {"max": 50}
+  },
+  "sample": {
+    "title": "理赔旅程中“补材料”是体验最低点", "subtitle": "基于客户回访与投诉记录归纳，示例样本",
+    "j1.stage": "出险报案", "j1.touch": "APP 一键报案", "j1.feel": "操作简单",
+    "j2.stage": "提交材料", "j2.touch": "拍照上传", "j2.feel": "清单清楚",
+    "j3.stage": "补充材料", "j3.touch": "电话多次通知", "j3.feel": "反复跑医院",
+    "j4.stage": "审核核定", "j4.touch": "短信进度提醒", "j4.feel": "等待可预期",
+    "j5.stage": "赔款到账", "j5.touch": "到账通知", "j5.feel": "满意",
+    "pain": "补材料平均 2.3 次，建议报案时按病种推送一次性材料清单",
+    "source": "数据来源：示例样本（虚构）"
+  }
+}

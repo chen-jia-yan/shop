@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="0" y="0" width="440" height="720" fill="{{c.pale}}"/>
+  <rect x="64" y="200" width="56" height="6" fill="{{c.primary}}"/>
+  <text x="64" y="270" font-size="40" fill="{{c.ink}}">{{title}}</text>
+  <text x="64" y="320" font-size="40" fill="{{c.ink}}">{{title2}}</text>
+  <text x="64" y="380" font-size="18" fill="{{c.ink_soft}}">{{subtitle}}</text>
+  <g>
+    <text x="500" y="196" font-size="40" fill="{{c.primary}}">01</text>
+    <text x="580" y="184" font-size="22" fill="{{c.ink}}">{{a1.what}}</text>
+    <text x="580" y="214" font-size="16" fill="{{c.ink_soft}}">{{a1.who}}</text>
+    <line x1="500" y1="250" x2="1216" y2="250" stroke="{{c.line}}"/>
+    <text x="500" y="326" font-size="40" fill="{{c.primary}}">02</text>
+    <text x="580" y="314" font-size="22" fill="{{c.ink}}">{{a2.what}}</text>
+    <text x="580" y="344" font-size="16" fill="{{c.ink_soft}}">{{a2.who}}</text>
+    <line x1="500" y1="380" x2="1216" y2="380" stroke="{{c.line}}"/>
+    <text x="500" y="456" font-size="40" fill="{{c.primary}}">03</text>
+    <text x="580" y="444" font-size="22" fill="{{c.ink}}">{{a3.what}}</text>
+    <text x="580" y="474" font-size="16" fill="{{c.ink_soft}}">{{a3.who}}</text>
+    <line x1="500" y1="510" x2="1216" y2="510" stroke="{{c.line}}"/>
+  </g>
+  <rect x="500" y="548" width="716" height="72" fill="{{c.tint}}"/>
+  <text x="528" y="592" font-size="18" fill="{{c.primary_dark}}">{{ask}}</text>
+  <text x="64" y="680" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

@@ -1,0 +1,26 @@
+{
+  "id": "ppt.timeline", "name": "时间轴", "skill": "ppt", "category": "流程", "version": "1.0", "status": "active",
+  "use_when": "项目里程碑、上线计划、保单的交费 / 领取节点，5 个时间点。实心点 = 已完成，空心点 = 计划中；progress 表示当前进度。",
+  "avoid_when": "多条并行工作线用 Excel 甘特图；没有明确时间点时用五步流程。",
+  "slots": {
+    "title": {"max": 24}, "subtitle": {"max": 40},
+    "progress": {"type": "number", "hint": "已完成部分长度 0-1152；第 3 个节点约 576"},
+    "t1.when": {"max": 9}, "t1.what": {"max": 9}, "t1.desc": {"max": 12},
+    "t2.when": {"max": 9}, "t2.what": {"max": 9}, "t2.desc": {"max": 12},
+    "t3.when": {"max": 9}, "t3.what": {"max": 9}, "t3.desc": {"max": 12},
+    "t4.when": {"max": 9}, "t4.what": {"max": 9}, "t4.desc": {"max": 12},
+    "t5.when": {"max": 9}, "t5.what": {"max": 9}, "t5.desc": {"max": 12},
+    "note": {"max": 56}, "source": {"max": 50}
+  },
+  "sample": {
+    "title": "新条款上线：5 个节点，已完成 3 个", "subtitle": "示例重大疾病保险 v3.0 切换计划，示例样本",
+    "progress": "620",
+    "t1.when": "12 月 1 日", "t1.what": "条款报备", "t1.desc": "监管报备完成",
+    "t2.when": "12 月 20 日", "t2.what": "系统改造", "t2.desc": "参数配置与测试",
+    "t3.when": "1 月 10 日", "t3.what": "培训宣导", "t3.desc": "全渠道培训",
+    "t4.when": "2 月 20 日", "t4.what": "物料切换", "t4.desc": "FAQ、话术上线",
+    "t5.when": "3 月 1 日", "t5.what": "正式生效", "t5.desc": "新单按新条款",
+    "note": "风险：系统改造需在 2 月 20 日前完成回归测试，否则影响生效日切换",
+    "source": "示例样本（虚构）"
+  }
+}

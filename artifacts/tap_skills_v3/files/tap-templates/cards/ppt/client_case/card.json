@@ -1,9 +1,0 @@
-{"id": "ppt.client_case", "format": "ppt", "name": "客户案例推演", "category": "product",
- "summary": "左侧客户画像，右侧“缺口 → 方案 → 结果”推演，可加保障结构条",
- "use_when": "用一个典型客户讲清楚为什么需要、配多少", "avoid_when": "没有具体客户画像 → 用 coverage_overview",
- "slots": [{"path": "title", "max_chars": 30}, {"path": "data.profile.facts", "min": 2, "max": 5}, {"path": "data.steps", "min": 2, "max": 4}],
- "fragment": {"type": "content", "title": "以 35 岁家庭支柱为例：约 **4%** 的收入可补齐 150 万保障缺口", "sample": true,
-   "data": {"profile": {"name": "张先生 · 35 岁", "tags": ["家庭支柱", "有房贷"], "facts": [["年收入", "30 万元"], ["房贷余额", "30 万元"], ["现有保障", "团险 30 万元"]]},
-            "steps": [{"label": "① 风险缺口", "title": "收入中断 5 年", "value": "150", "unit": "万元", "desc": "家庭收入 + 房贷 − 团险"}, {"label": "② 方案", "title": "重疾 50 万 + 定寿 100 万", "value": "1.2", "unit": "万元 / 年"}, {"label": "③ 结果", "title": "缺口补齐", "value": "4%", "unit": "年收入", "result": true}],
-            "structure": {"items": [["团险", 30], ["重疾", 50], ["定期寿险", 100]], "note": "单位：万元"}}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

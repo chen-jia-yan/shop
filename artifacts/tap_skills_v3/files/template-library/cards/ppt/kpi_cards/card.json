@@ -1,0 +1,24 @@
+{
+  "id": "ppt.kpi_cards", "name": "指标卡组", "skill": "ppt", "category": "统计", "version": "1.0", "status": "active",
+  "use_when": "开篇讲整体表现；有 4 个核心指标，各有同比 / 达成情况和一句解读。第 4 张默认是预警指标（红色）。",
+  "avoid_when": "指标超过 4 个用 Excel 报表或表格页；只有 1 个核心数字用章节页或总结页突出。",
+  "slots": {
+    "title": {"max": 24, "hint": "结论式标题，带关键数字"},
+    "subtitle": {"max": 40, "hint": "统计口径与期间"},
+    "k1.label": {"max": 8}, "k1.value": {"max": 8}, "k1.delta": {"max": 14}, "k1.note": {"max": 18},
+    "k2.label": {"max": 8}, "k2.value": {"max": 8}, "k2.delta": {"max": 14}, "k2.note": {"max": 18}, "k2.bar": {"type": "number", "hint": "进度条长度 0-220，= 达成率 × 220"},
+    "k3.label": {"max": 8}, "k3.value": {"max": 8}, "k3.delta": {"max": 14}, "k3.note": {"max": 18}, "k3.bar": {"type": "number", "hint": "0-220"},
+    "k4.label": {"max": 8}, "k4.value": {"max": 8}, "k4.delta": {"max": 14}, "k4.note": {"max": 18},
+    "takeaway": {"max": 46, "hint": "一句话结论 + 下一步"},
+    "source": {"max": 50, "hint": "数据来源"}
+  },
+  "sample": {
+    "title": "三季度新单保费同比增长 12.4%，继续率承压", "subtitle": "统计口径：个险渠道，2026 年 7-9 月，单位：亿元",
+    "k1.label": "新单保费", "k1.value": "18.6", "k1.delta": "同比 +12.4%", "k1.note": "连续 3 个季度正增长",
+    "k2.label": "预算达成", "k2.value": "96%", "k2.delta": "较上季 +4 个百分点", "k2.note": "年度目标 76 亿", "k2.bar": "211",
+    "k3.label": "价值率", "k3.value": "31.2%", "k3.delta": "同比 +1.8 个百分点", "k3.note": "长期保障型占比提升", "k3.bar": "150",
+    "k4.label": "13 月继续率", "k4.value": "88.5%", "k4.delta": "同比 -2.1 个百分点", "k4.note": "低于预警线 90%",
+    "takeaway": "规模和价值双升，四季度重点修复继续率：开展续期专项回访",
+    "source": "数据来源：示例样本，经营分析系统（虚构）"
+  }
+}

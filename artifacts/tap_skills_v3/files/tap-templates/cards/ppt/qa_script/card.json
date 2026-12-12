@@ -1,7 +1,0 @@
-{"id": "ppt.qa_script", "format": "ppt", "name": "问答话术", "category": "text",
- "summary": "客户高频问题 + 规范回答 + 自动匹配的“避免说”",
- "use_when": "培训话术、合作方常见问题", "avoid_when": "问题超过 6 个 → 放 Word FAQ",
- "slots": [{"path": "data.items", "min": 1, "max": 6, "fields": {"q": 20, "a": 60}}],
- "fragment": {"type": "content", "title": "客户最常问的三个问题",
-   "data": {"items": [{"q": "这个保险能保本吗？", "a": "这是保障型产品，作用是在确诊时给付保险金，不以投资收益为目的。", "avoid": "auto"}, {"q": "等多久才能赔？", "a": "等待期后确诊即可申请，具体天数以合同约定为准。", "avoid": "auto"}, {"q": "轻症赔了，重疾还能赔吗？", "a": "可以，轻症和中症赔付不占用重疾保额。", "avoid": "auto"}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

@@ -89,7 +89,7 @@ window.SKILLS = [
       ["运行环境", "演示电脑需安装字体候选链中的任一字体（Windows 自带微软雅黑）"]
     ]
   },
-  { id: "change-impact", no: "④", name: "变更影响分析", status: "done", latest: true, deps: ["kb-to-word", "kb-to-excel"],
+  { id: "change-impact", no: "④", name: "变更影响分析", status: "done", deps: ["kb-to-word", "kb-to-excel"],
     tagline: "脚本负责比对、找候选、初筛和核对，模型按“方法”读原文作判断，人确认风险项。区分新契约与存量保单，给出替换 / 新旧并列 / 生效日切换 / 下线等处置和逐句修订建议稿；处置后还能核验是否改完、改对。文档提交审核时可自动出具预分析，判断越用越准靠沉淀判例，不靠补规则。",
     highlights: [
       ["方法而非规则", "配置里的类别、权重、下限只作初筛先验；模型按四个问题（改了谁的什么、对谁生效、不改会怎样、谁何时做）读原文判断，配置没写到的情况照样能判"],
@@ -116,6 +116,31 @@ window.SKILLS = [
       ["tap-config/impact.json → guardrails", "合规确认必须人工确认的情形和越权字段清单（只建议收紧）"],
       ["experience/cases.jsonl", "5 条示例判例为 pending，正式使用前清空，由业务 / 合规确认真实判例后入库"],
       ["reference/impact-search.md", "填写 MySQL 文档版本表、Retrieval / qa_advance 的接口参数"]
+    ]
+  },
+  { id: "template-library", no: "⑤", name: "模板库与卡片", status: "done", latest: true, deps: ["kb-to-ppt", "kb-to-word", "kb-to-excel"],
+    tagline: "成品模板和卡片都是文件：一个文件夹就是一张卡片或一套模板，随时增删，不改代码。卡片是可以直接显示的图片（SVG），换色系、换字体、改文字都是字符串替换；设计师在 PowerPoint 里把卡片“转换为形状”就成了可编辑模板，之后出文件只需填空，不再让 Python 每次从头排版。",
+    highlights: [
+      ["20 张卡片", "PPT 15 张（封面、章节、指标卡组、排名对比、五步流程、服务旅程、方案对比表、新旧对比、保单信息卡、保障责任一览、三大亮点、功能清单、时间轴、总结、结束页），Word 3 张（封面、流程指引、问答话术），Excel 2 张（台账、报表看板）"],
+      ["11 套成品模板", "经营汇报、客户保障方案、产品介绍、业务介绍、理赔服务、条款宣导（PPT）；理赔操作指引、功能操作手册、产品问答与话术（Word）；合规事项台账、经营月报（Excel）"],
+      ["7 套色系任意换", "卡片和模板只用 12 个颜色角色，不写死颜色；换色系就是整体替换，新增色系只需在 palettes.json 加一项"],
+      ["填空而不排版", "fill_office.py 只做文字填充、换色、PPT 选页调序、换 Logo、更新图表数据；排版全部由模板文件决定，新增模板不需要写代码"],
+      ["模型选卡有方法", "每张卡片写明什么时候用、什么时候不用，以及每个槽位的字数上限；模型先数要点再选卡，超字数就换卡，不硬塞"],
+      ["前端只读一个目录", "catalog.json 由脚本自动生成，TAP 前端只做展示；附 FastAPI 接口建议和本地预览页（可换色、可改字实时预览）"]
+    ],
+    run: [
+      "# 预览：打开 template-library/preview.html（本页下方已嵌入）",
+      "python template-library/scripts/library.py build             # 检查 + 生成 catalog.json",
+      "python template-library/scripts/render_card.py template ppt.business_review --palette teal -o out/ --png",
+      "python template-library/scripts/render_card.py card ppt.coverage --palette fwd_orange --keep-slots -o 底稿.svg   # 给设计师做 PPT 模板",
+      "python template-library/scripts/fill_office.py --template template-library/templates/ppt/business_review --selection selection.json -o 成品.pptx",
+      "python template-library/scripts/library.py copy ppt.kpi_cards ppt.kpi_cards_v2 && python template-library/scripts/library.py confirm ppt.kpi_cards_v2 --by 张三"
+    ],
+    todo: [
+      ["templates/*/template.pptx 等", "11 套模板目前只有卡片预览，Office 文件待设计师按 docs/authoring.md 制作（一张卡片约 10 分钟）；做好前由原渲染引擎出文件"],
+      ["templates/official/", "品牌部官方 .potx / .dotx 拿到后放这里登记"],
+      ["docs/tap-api.md", "TAP 前端 / 后端确认接口和字段名；是否在服务器装 LibreOffice（不装也能用）"],
+      ["scripts/*.py", "还没实际跑过：先跑 library.py build，再用一套做好的 template.pptx 试 fill_office.py"]
     ]
   },
   { id: "tap-config", no: "⚙", name: "共享配置", status: "done",

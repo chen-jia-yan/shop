@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="64" y="60" width="6" height="40" fill="{{c.primary}}"/>
+  <text x="88" y="92" font-size="32" fill="{{c.ink}}">{{title}}</text>
+  <text x="88" y="128" font-size="17" fill="{{c.muted}}">{{subtitle}}</text>
+  <rect x="64" y="168" width="560" height="400" fill="{{c.pale}}"/>
+  <rect x="64" y="168" width="560" height="60" fill="{{c.line}}"/>
+  <text x="92" y="207" font-size="22" fill="{{c.ink_soft}}">{{left.head}}</text>
+  <rect x="656" y="168" width="560" height="400" fill="{{c.tint}}"/>
+  <rect x="656" y="168" width="560" height="60" fill="{{c.primary}}"/>
+  <text x="684" y="207" font-size="22" fill="{{c.bg}}">{{right.head}}</text>
+  <circle cx="640" cy="368" r="26" fill="{{c.bg}}" stroke="{{c.primary}}" stroke-width="2"/>
+  <text x="640" y="376" font-size="22" fill="{{c.primary}}" text-anchor="middle">→</text>
+  <g font-size="18">
+    <text x="92" y="278" fill="{{c.ink_soft}}">{{l1}}</text><text x="92" y="338" fill="{{c.ink_soft}}">{{l2}}</text>
+    <text x="92" y="398" fill="{{c.ink_soft}}">{{l3}}</text><text x="92" y="458" fill="{{c.ink_soft}}">{{l4}}</text>
+    <text x="92" y="518" fill="{{c.ink_soft}}">{{l5}}</text>
+    <text x="700" y="278" fill="{{c.ink}}">{{n1}}</text><text x="700" y="338" fill="{{c.ink}}">{{n2}}</text>
+    <text x="700" y="398" fill="{{c.ink}}">{{n3}}</text><text x="700" y="458" fill="{{c.ink}}">{{n4}}</text>
+    <text x="700" y="518" fill="{{c.ink}}">{{n5}}</text>
+  </g>
+  <rect x="64" y="594" width="1152" height="56" fill="{{c.bg}}" stroke="{{c.line}}"/>
+  <text x="92" y="629" font-size="18" fill="{{c.ink}}">{{note}}</text>
+  <text x="64" y="688" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

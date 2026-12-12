@@ -26,6 +26,22 @@ description: >
 
 ---
 
+## ⓪ 先查模板库，再决定要不要从头写
+
+模板库在 `../template-library/`（说明见其中的 README.md）。**能用成品模板或卡片的，不要从头排版。**
+
+1. 读 `catalog.json`，按场景、读者、篇幅在 skill=ppt 的模板里挑 1-3 套推荐给用户，说明理由；用户也可以只挑单张卡片组合。
+2. 选卡片时看每张卡片 card.json 里的 `use_when` / `avoid_when`。**先数清内容有几个要点，再选槽位数量相当的卡片**，不要选比内容多的版式硬凑。
+3. 按卡片的 `slots` 生成内容。不超字数上限；超了就精简或换卡片，不硬塞。示例内容全部替换成真实内容，数字要有出处。
+4. 出文件：
+   - 模板有 Office 文件（manifest 的 `file_status` 为 ready）：写 selection.json，用 `template-library/scripts/fill_office.py` 填充。只填空，不排版。
+   - 还没有 Office 文件：按本 skill 下面的流程用原渲染引擎生成，结构、色系与模板保持一致（色系名称对应见 palettes.json）。
+   - 只要图片：`render_card.py --png`。
+5. 用户要改：换色系 / 字体 / Logo 只改 selection；删页、调顺序、换卡片只改对应部分，不重做整份。
+6. 模板库里确实没有合适的版式，才进入下面的完整流程。效果好的新页面，建议用户请设计确认后用 `library.py copy` 入库。
+
+---
+
 ## ① 读懂需求 → 需求卡片
 
 | 项 | 判断 | 影响 |

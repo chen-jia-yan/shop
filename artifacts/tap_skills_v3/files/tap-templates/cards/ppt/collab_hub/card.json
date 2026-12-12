@@ -1,7 +1,0 @@
-{"id": "ppt.collab_hub", "format": "ppt", "name": "协同关系（中心辐射）", "category": "function",
- "summary": "一个核心目标，周围 4-6 个协同方及各自职责",
- "use_when": "跨部门协同、以客户为中心的服务", "avoid_when": "有上下级关系 → 用 org_hierarchy",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.items", "min": 4, "max": 6}],
- "fragment": {"type": "content", "title": "五个部门围绕继续率协同",
-   "data": {"center": "13 个月继续率", "items": [{"title": "个险渠道", "desc": "代理人回访", "icon": "team"}, {"title": "客户服务", "desc": "电话回访", "icon": "phone"}, {"title": "运营", "desc": "续期提醒", "icon": "calendar"}, {"title": "信息技术", "desc": "名单与系统", "icon": "gear"}, {"title": "人力资源", "desc": "考核激励", "icon": "award"}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

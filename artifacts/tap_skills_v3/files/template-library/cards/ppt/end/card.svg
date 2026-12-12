@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.primary_dark}}"/>
+  <circle cx="1120" cy="120" r="240" fill="{{c.primary}}" opacity="0.45"/>
+  <circle cx="160" cy="640" r="120" fill="{{c.primary}}" opacity="0.25"/>
+  <text x="640" y="350" font-size="56" fill="{{c.bg}}" text-anchor="middle">{{title}}</text>
+  <text x="640" y="410" font-size="22" fill="{{c.tint}}" text-anchor="middle">{{subtitle}}</text>
+  <text x="640" y="640" font-size="16" fill="{{c.tint}}" text-anchor="middle">{{contact}}</text>
+</svg>

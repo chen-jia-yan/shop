@@ -1,8 +1,0 @@
-{"id": "ppt.action_summary", "format": "ppt", "name": "总结与行动", "category": "structure",
- "summary": "前 3 项行动为卡片（负责人、时限、状态），其余列成明细，右侧列待决策事项",
- "use_when": "汇报结尾，落到谁在什么时候做什么", "avoid_when": "培训类材料 → 用 key_points 收尾",
- "slots": [{"path": "title", "max_chars": 24}, {"path": "actions", "min": 1, "max": 8, "fields": {"action": 10}}, {"path": "decisions", "max": 3, "optional": true}],
- "fragment": {"type": "summary", "title": "四季度行动与需要决策的事项",
-   "actions": [{"action": "继续率专项", "desc": "11 月底前完成逐单回访", "owner": "客户服务部", "due": "11 月 30 日", "status": "进行中"}, {"action": "产品激励调整", "desc": "提高重疾险激励系数", "owner": "个险渠道部", "due": "12 月 1 日", "status": "待审批"}, {"action": "华东人力稳定", "desc": "网点重建与新人招募", "owner": "华东分公司", "due": "12 月 31 日", "status": "待启动"}],
-   "decisions": ["是否将继续率纳入四季度考核"]},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

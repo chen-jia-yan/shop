@@ -1,9 +1,0 @@
-{"id": "ppt.chart_target", "format": "ppt", "name": "达成对比（目标线 + 问题项）", "category": "stats",
- "summary": "柱图带红色目标虚线，自动把未达标的项换警示色并加标注框，右侧写原因",
- "use_when": "比较各机构、各产品是否达到目标", "avoid_when": "分类超过 8 个 → 用 detail_table 或 progress_bars",
- "slots": [{"path": "title", "max_chars": 28, "desc": "点明问题项"}, {"path": "data.categories", "min": 3, "max": 8}, {"path": "insight.items", "min": 2, "max": 3, "optional": true}],
- "fragment": {"type": "content", "alert": true, "title": "华东是唯一**未完成目标**的区域", "kicker": "各区域目标达成率（虚线为目标 100%）",
-   "data": {"chart": "col", "categories": ["华北", "华南", "华中", "西南", "华东"], "series": [{"name": "达成率", "values": [1.20, 1.139, 1.103, 1.038, 0.897]}],
-            "number_format": "0.0%", "target": 1.0, "alert": "auto", "callout": "auto"},
-   "insight": {"title": "原因", "items": ["四个区域超额完成，华北 120% 最高", "华东合作网点调整，有效人力环比 −6%"]}, "source": "示例样本"},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

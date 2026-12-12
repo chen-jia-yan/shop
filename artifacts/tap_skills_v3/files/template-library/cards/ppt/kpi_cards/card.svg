@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="64" y="60" width="6" height="40" fill="{{c.primary}}"/>
+  <text x="88" y="92" font-size="32" fill="{{c.ink}}">{{title}}</text>
+  <text x="88" y="128" font-size="17" fill="{{c.muted}}">{{subtitle}}</text>
+  <g>
+    <rect x="64" y="176" width="276" height="330" fill="{{c.pale}}"/>
+    <rect x="64" y="176" width="276" height="5" fill="{{c.primary}}"/>
+    <text x="92" y="226" font-size="18" fill="{{c.ink_soft}}">{{k1.label}}</text>
+    <text x="92" y="300" font-size="48" fill="{{c.primary_dark}}">{{k1.value}}</text>
+    <text x="92" y="340" font-size="17" fill="{{c.pos}}">{{k1.delta}}</text>
+    <polyline points="92,450 132,438 172,444 212,420 252,412 312,392" fill="none" stroke="{{c.primary}}" stroke-width="3"/>
+    <text x="92" y="486" font-size="14" fill="{{c.muted}}">{{k1.note}}</text>
+  </g>
+  <g>
+    <rect x="364" y="176" width="276" height="330" fill="{{c.pale}}"/>
+    <rect x="364" y="176" width="276" height="5" fill="{{c.primary}}"/>
+    <text x="392" y="226" font-size="18" fill="{{c.ink_soft}}">{{k2.label}}</text>
+    <text x="392" y="300" font-size="48" fill="{{c.primary_dark}}">{{k2.value}}</text>
+    <text x="392" y="340" font-size="17" fill="{{c.pos}}">{{k2.delta}}</text>
+    <rect x="392" y="420" width="220" height="12" fill="{{c.line}}"/>
+    <rect x="392" y="420" width="{{k2.bar}}" height="12" fill="{{c.primary}}"/>
+    <text x="392" y="486" font-size="14" fill="{{c.muted}}">{{k2.note}}</text>
+  </g>
+  <g>
+    <rect x="664" y="176" width="276" height="330" fill="{{c.pale}}"/>
+    <rect x="664" y="176" width="276" height="5" fill="{{c.primary}}"/>
+    <text x="692" y="226" font-size="18" fill="{{c.ink_soft}}">{{k3.label}}</text>
+    <text x="692" y="300" font-size="48" fill="{{c.primary_dark}}">{{k3.value}}</text>
+    <text x="692" y="340" font-size="17" fill="{{c.pos}}">{{k3.delta}}</text>
+    <rect x="692" y="420" width="220" height="12" fill="{{c.line}}"/>
+    <rect x="692" y="420" width="{{k3.bar}}" height="12" fill="{{c.accent}}"/>
+    <text x="692" y="486" font-size="14" fill="{{c.muted}}">{{k3.note}}</text>
+  </g>
+  <g>
+    <rect x="964" y="176" width="252" height="330" fill="{{c.pale}}"/>
+    <rect x="964" y="176" width="252" height="5" fill="{{c.neg}}"/>
+    <text x="992" y="226" font-size="18" fill="{{c.ink_soft}}">{{k4.label}}</text>
+    <text x="992" y="300" font-size="48" fill="{{c.primary_dark}}">{{k4.value}}</text>
+    <text x="992" y="340" font-size="17" fill="{{c.neg}}">{{k4.delta}}</text>
+    <polyline points="992,400 1052,412 1112,430 1188,444" fill="none" stroke="{{c.neg}}" stroke-width="3"/>
+    <text x="992" y="486" font-size="14" fill="{{c.muted}}">{{k4.note}}</text>
+  </g>
+  <rect x="64" y="544" width="1152" height="88" fill="{{c.tint}}"/>
+  <text x="96" y="597" font-size="20" fill="{{c.primary_dark}}">结论</text>
+  <text x="168" y="597" font-size="20" fill="{{c.ink}}">{{takeaway}}</text>
+  <text x="64" y="680" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

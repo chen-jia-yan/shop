@@ -1,7 +1,0 @@
-{"id": "ppt.highlight_grid", "format": "ppt", "name": "亮点卡片", "category": "product",
- "summary": "3-8 个并列的亮点、功能、服务，每个配图标，可加角标",
- "use_when": "产品卖点、新增功能、服务支持清单", "avoid_when": "要点之间有先后 → 用 process_steps",
- "slots": [{"path": "title", "max_chars": 24}, {"path": "data.items", "min": 3, "max": 8, "fields": {"title": 8, "desc": 18, "tag": 4}}],
- "fragment": {"type": "content", "title": "六个亮点，每个对应客户的一个顾虑", "layout": "icon_grid",
-   "data": {"items": [{"title": "三级保障", "desc": "重疾、中症、轻症分级给付", "icon": "layers"}, {"title": "保额不减少", "desc": "轻中症赔付不占重疾保额", "icon": "shield", "tag": "核心"}, {"title": "投保门槛低", "desc": "出生 28 天至 55 周岁", "icon": "user"}, {"title": "就医绿通", "desc": "专家门诊预约", "icon": "hospital"}, {"title": "交费灵活", "desc": "10 / 20 / 30 年可选", "icon": "calendar"}, {"title": "线上理赔", "desc": "拍照上传材料", "icon": "mobile"}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

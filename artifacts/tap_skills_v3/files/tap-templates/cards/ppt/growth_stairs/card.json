@@ -1,7 +1,0 @@
-{"id": "ppt.growth_stairs", "format": "ppt", "name": "发展阶梯", "category": "process",
- "summary": "3-5 级逐级升级，最后一级高亮",
- "use_when": "版本升级、职级发展、服务等级", "avoid_when": "没有递进关系 → 用 highlight_grid",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.items", "min": 3, "max": 5}],
- "fragment": {"type": "content", "title": "三个版本逐级加保障", "layout": "stairs",
-   "data": {"items": [{"title": "基础版", "desc": "重疾 30 万"}, {"title": "尊享版", "desc": "+ 轻中症、就医绿通"}, {"title": "臻享版", "desc": "+ 海外就医、保额 100 万"}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

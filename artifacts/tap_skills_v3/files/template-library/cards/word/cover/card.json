@@ -1,0 +1,10 @@
+{
+  "id": "word.cover", "name": "文档封面", "skill": "word", "category": "通用", "version": "1.0", "status": "active",
+  "use_when": "指引、手册、方案书、制度的封面。doc_type 写文档类别（如“理赔服务指引”）。",
+  "avoid_when": "2 页以内的通知、简报不需要封面。",
+  "slots": {
+    "brand": {"max": 14}, "doc_type": {"max": 12}, "title": {"max": 12}, "title2": {"max": 12, "optional": true},
+    "subtitle": {"max": 28}, "dept": {"max": 16}, "version": {"max": 10}, "date": {"max": 14}, "tag": {"max": 20, "optional": true}
+  },
+  "sample": {"brand": "FWD 富卫", "doc_type": "理赔服务指引", "title": "示例重大疾病保险", "title2": "理赔操作指引", "subtitle": "适用于理赔受理、审核与客户服务人员", "dept": "理赔部", "version": "v3.0", "date": "2026 年 3 月 1 日", "tag": "示例样本 · 内部资料"}
+}

@@ -1,0 +1,20 @@
+{
+  "id": "ppt.highlights", "name": "三大亮点", "skill": "ppt", "category": "产品", "version": "1.0", "status": "active",
+  "use_when": "产品卖点、业务优势、项目成果，正好 3 条，每条有一个能记住的数字或短语（big）。",
+  "avoid_when": "卖点需要合规审核的对外材料：避免“最”“第一”等绝对化用语，数字要有出处；超过 3 条用功能清单。",
+  "slots": {
+    "title": {"max": 24}, "subtitle": {"max": 40},
+    "h1.big": {"max": 8}, "h1.title": {"max": 12}, "h1.desc": {"max": 18}, "h1.desc2": {"max": 18, "optional": true},
+    "h2.big": {"max": 8}, "h2.title": {"max": 12}, "h2.desc": {"max": 18}, "h2.desc2": {"max": 18, "optional": true},
+    "h3.big": {"max": 8}, "h3.title": {"max": 12}, "h3.desc": {"max": 18}, "h3.desc2": {"max": 18, "optional": true},
+    "audience": {"max": 50}, "source": {"max": 50}
+  },
+  "sample": {
+    "title": "新版重疾险三大升级", "subtitle": "示例重大疾病保险 v3.0，示例样本",
+    "h1.big": "30 天", "h1.title": "等待期更短", "h1.desc": "由 90 天缩短为 30 天", "h1.desc2": "更早获得保障",
+    "h2.big": "+中症", "h2.title": "保障更全", "h2.desc": "新增中症 50% 保额", "h2.desc2": "累计 2 次",
+    "h3.big": "3 日", "h3.title": "理赔更快", "h3.desc": "资料齐全 3 个工作日", "h3.desc2": "内作出核定",
+    "audience": "25-50 岁、有房贷或子女教育责任的家庭经济支柱",
+    "source": "以保险合同为准，示例样本（虚构）"
+  }
+}

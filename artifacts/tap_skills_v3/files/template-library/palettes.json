@@ -1,0 +1,31 @@
+{
+  "_说明": "模板库色系。卡片和模板文件里只用这 12 个颜色角色；换色系 = 按角色把颜色整体替换。新增色系直接在这里加一项，不用改代码。默认色系：PPT 为 fwd_orange，Word 为 soft_blue，Excel 为 tech_blue（见各模板 manifest 的 default_palette）。",
+  "roles": {
+    "primary": "主色：标题条、强调数字、主按钮",
+    "primary_dark": "主色深：封面底、重点文字",
+    "tint": "主色浅：卡片底纹、高亮列",
+    "pale": "主色极浅：大面积底色",
+    "accent": "点缀色：第二系列、标签",
+    "ink": "正文",
+    "ink_soft": "次要正文",
+    "muted": "注释、坐标",
+    "line": "分隔线、边框",
+    "bg": "页面底色",
+    "pos": "上升 / 达标",
+    "neg": "下降 / 预警"
+  },
+  "palettes": {
+    "fwd_orange": {"name": "经典橙白", "primary": "#E87722", "primary_dark": "#B85A12", "tint": "#FCE9D9", "pale": "#FEF6EF", "accent": "#183028", "ink": "#1F2329", "ink_soft": "#4A5058", "muted": "#8B8E8F", "line": "#E4E6E8", "bg": "#FFFFFF", "pos": "#1E8C7E", "neg": "#C8372D"},
+    "soft_blue": {"name": "淡雅蓝", "primary": "#5B8EC2", "primary_dark": "#3F6E9B", "tint": "#D0E1F1", "pale": "#F4F8FC", "accent": "#8CC2B6", "ink": "#1F2329", "ink_soft": "#4A5B6C", "muted": "#7E93A8", "line": "#E6EAEE", "bg": "#FFFFFF", "pos": "#1E8C7E", "neg": "#C8372D"},
+    "tech_blue": {"name": "信赖科技蓝", "primary": "#2B6BE0", "primary_dark": "#1B4FB0", "tint": "#DCE7FB", "pale": "#EEF4FE", "accent": "#1AA3B5", "ink": "#1F2329", "ink_soft": "#4A5058", "muted": "#8B8E8F", "line": "#DFE5EC", "bg": "#FFFFFF", "pos": "#1E8C7E", "neg": "#C8372D"},
+    "navy": {"name": "深蓝稳重", "primary": "#3C5F8E", "primary_dark": "#18304F", "tint": "#D9E3F0", "pale": "#F1F5FA", "accent": "#1AA3B5", "ink": "#1F2329", "ink_soft": "#4A5B6C", "muted": "#7E93A8", "line": "#DFE5EC", "bg": "#FFFFFF", "pos": "#1E8C7E", "neg": "#C8372D"},
+    "teal": {"name": "康护青绿", "primary": "#1E8C7E", "primary_dark": "#146B60", "tint": "#D6EFEA", "pale": "#F0F8F6", "accent": "#E87722", "ink": "#1F2329", "ink_soft": "#4A5058", "muted": "#8B8E8F", "line": "#DDE9E6", "bg": "#FFFFFF", "pos": "#1E8C7E", "neg": "#C8372D"},
+    "premium_green": {"name": "尊享深绿", "primary": "#2F5747", "primary_dark": "#183028", "tint": "#E3ECE8", "pale": "#F4F7F5", "accent": "#C9A55A", "ink": "#1F2329", "ink_soft": "#4A5058", "muted": "#8B8E8F", "line": "#DDE4E0", "bg": "#FFFFFF", "pos": "#1E8C7E", "neg": "#C8372D"},
+    "warm_sand": {"name": "淡雅米橙", "primary": "#C97B4E", "primary_dark": "#9C5A35", "tint": "#F3E5DA", "pale": "#FBF9F6", "accent": "#6F7C85", "ink": "#3B3F45", "ink_soft": "#5A5F66", "muted": "#8B8E8F", "line": "#ECE6DE", "bg": "#FFFFFF", "pos": "#1E8C7E", "neg": "#C8372D"}
+  },
+  "fonts": {
+    "modern": {"name": "现代（雅黑）", "family": "Microsoft YaHei, PingFang SC, Noto Sans SC, sans-serif"},
+    "formal": {"name": "正式（宋体标题）", "family": "SimSun, Songti SC, Noto Serif SC, serif"},
+    "brand": {"name": "品牌字体", "family": "FWD Sans, Microsoft YaHei, PingFang SC, sans-serif"}
+  }
+}

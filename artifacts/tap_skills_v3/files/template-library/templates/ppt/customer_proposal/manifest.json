@@ -1,0 +1,15 @@
+{
+  "id": "ppt.customer_proposal", "name": "客户保障方案", "skill": "ppt", "scene": "客户方案",
+  "tags": ["保单", "对比", "对外"], "audience": "客户（对外）", "pages_hint": "6 页，约 10 分钟",
+  "description": "从客户现有保障出发，三档方案对比给出推荐，讲清保障责任和交费节点。对外材料，渲染时自动做合规检查。",
+  "default_palette": "soft_blue", "authored_palette": "fwd_orange", "default_font": "modern",
+  "file": "", "file_status": "pending", "version": "1.0", "status": "active", "owner": "", "confirmed_by": "",
+  "pages": [
+    {"card": "ppt.cover", "values": {"title": "王先生家庭", "title2": "保障规划方案", "subtitle": "基于现有保障的补充建议", "dept": "您的专属顾问：李**", "tag": "示例样本 · 仅供参考"}},
+    {"card": "ppt.policy_card", "values": {"title": "您现有的保障"}},
+    {"card": "ppt.compare_table"},
+    {"card": "ppt.coverage"},
+    {"card": "ppt.timeline", "values": {"title": "交费与保障节点", "subtitle": "以全面版、年交 20 年为例，示例样本", "progress": "0", "t1.when": "第 1 年", "t1.what": "投保生效", "t1.desc": "等待期 30 天", "t2.when": "第 1-20 年", "t2.what": "按年交费", "t2.desc": "宽限期 60 日", "t3.when": "确诊后", "t3.what": "保费豁免", "t3.desc": "免交后续保费", "t4.when": "第 20 年", "t4.what": "交费期满", "t4.desc": "保障继续", "t5.when": "70 周岁", "t5.what": "保障期满", "t5.desc": "合同终止", "note": "以上节点为示例，以保险合同约定为准"}},
+    {"card": "ppt.end", "values": {"title": "感谢您的信任", "subtitle": "如有疑问，欢迎随时联系", "contact": "本材料不构成保险合同，具体以合同条款为准"}}
+  ]
+}

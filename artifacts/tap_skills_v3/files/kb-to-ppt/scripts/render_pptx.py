@@ -139,17 +139,13 @@ def validate(data):
     return errs
 
 
-def render(data, out, theme=None, animate=True, brief=False, thumb=None):
+def render(data, out, theme=None, animate=True, brief=False):
     from pptx import Presentation
     import animations
     import ppt_base
     from layouts import SLIDES
     from ppt_theme import default_theme, get_theme
     from smart import check_deck, choose_layout, expand, timing
-
-    import png_thumb
-    if thumb:
-        png_thumb.enable(True)
 
     meta = dict(data["meta"])
     if brief:
@@ -172,12 +168,9 @@ def render(data, out, theme=None, animate=True, brief=False, thumb=None):
         ctx.page = i
         if s.get("type") == "section":
             ctx._cur = s
-        cv = png_thumb.new_page() if thumb else None
         slide = prs.slides.add_slide(blank)
         seq = animations.Seq(slide)
         SLIDES[s["type"]](slide, t, ctx, seq, s)
-        if thumb and cv is not None:
-            cv.save(os.path.join(thumb, "p%02d.png" % i))
         if s.get("notes"):
             slide.notes_slide.notes_text_frame.text = s["notes"]
         tr = s.get("transition") or meta.get("transition") or ("push" if s["type"] == "section" else "fade")
@@ -190,7 +183,8 @@ def render(data, out, theme=None, animate=True, brief=False, thumb=None):
     cp.subject = meta.get("subtitle", "")
     cp.author = meta.get("department") or CONF.org.get("author_default") or CONF.org_name(meta)
     cp.keywords = ",".join(meta.get("tags", []))
-    cp.comments = "由 TAP kb-to-ppt 生成：%s %d 页 %d 分钟" % (name, len(slides), math.ceil(sum(minutes)))
+    cp.comments = json.dumps({"theme": name, "layouts": layouts, "steps": steps,
+                              "minutes": [round(m, 1) for m in minutes], "brief": brief}, ensure_ascii=False)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     prs.save(out)
     return t, slides, layouts, steps, warns, minutes
@@ -203,7 +197,6 @@ def main():
     ap.add_argument("--theme", help="风格名，见 tap-config/themes.json 的 themes.ppt.styles")
     ap.add_argument("--brief", action="store_true", help="生成精简版（管理层版）")
     ap.add_argument("--no-animation", action="store_true")
-    ap.add_argument("--thumb", help="输出 PNG 缩略图目录（每页一张 pNN.png）", default=None)
     add_cli_args(ap)
     a = ap.parse_args()
     with open(a.content, encoding="utf-8") as f:
@@ -220,7 +213,7 @@ def main():
         for e in errs:
             print("  - " + e)
         sys.exit(2)
-    t, slides, layouts, steps, warns, minutes = render(data, a.output, a.theme, not a.no_animation, a.brief, a.thumb)
+    t, slides, layouts, steps, warns, minutes = render(data, a.output, a.theme, not a.no_animation, a.brief)
     todo, confirm = CONF.count_placeholders(json.dumps(data, ensure_ascii=False))
     fonts = CONF.fonts
     lines = ["# " + CONF.label("report.build_title", name=os.path.basename(a.output)), "",

@@ -1,8 +1,0 @@
-{"id": "ppt.before_after", "format": "ppt", "name": "现状与方案对比", "category": "compare",
- "summary": "左灰右主色：现状 / 旧版 / 传统做法 vs 方案 / 新版 / 改进后",
- "use_when": "讲改进、升级、新旧版本差异", "avoid_when": "三个以上对象 → 用 radar_compare 或 segment_columns",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.left.items", "min": 3, "max": 5}, {"path": "data.right.items", "min": 3, "max": 5}],
- "fragment": {"type": "content", "title": "从“客户问进度”变成“主动告知进度”",
-   "data": {"left": {"title": "现在", "items": ["只显示“审核中”", "补件逐项通知，平均 2.1 次", "调查不提前告知"]},
-            "right": {"title": "改进后", "items": ["分 4 个节点推送进度", "按险种一次性告知全部材料", "调查前电话说明原因和时长"]}}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

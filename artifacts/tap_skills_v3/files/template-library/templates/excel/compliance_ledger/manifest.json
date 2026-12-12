@@ -1,0 +1,8 @@
+{
+  "id": "excel.compliance_ledger", "name": "合规事项台账", "skill": "excel", "scene": "合规台账",
+  "tags": ["合规", "跟踪", "台账"], "audience": "合规部 / 各责任部门", "pages_hint": "台账、统计、填写说明 3 个工作表",
+  "description": "逐条跟踪合规事项：状态下拉、逾期标红、顶部自动统计。整改台账、审计问题台账可直接复用。",
+  "default_palette": "tech_blue", "authored_palette": "tech_blue", "default_font": "modern",
+  "file": "", "file_status": "pending", "version": "1.0", "status": "active", "owner": "", "confirmed_by": "",
+  "pages": [{"card": "excel.ledger"}]
+}

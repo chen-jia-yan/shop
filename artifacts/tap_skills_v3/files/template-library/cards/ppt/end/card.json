@@ -1,0 +1,9 @@
+{
+  "id": "ppt.end", "name": "结束页", "skill": "ppt", "category": "通用", "version": "1.0", "status": "active",
+  "use_when": "最后一页。对外材料在 subtitle 或 contact 里放联系方式和风险提示的出处。",
+  "avoid_when": "",
+  "slots": {
+    "title": {"max": 10}, "subtitle": {"max": 30, "optional": true}, "contact": {"max": 50, "optional": true}
+  },
+  "sample": {"title": "谢谢", "subtitle": "欢迎提问与交流", "contact": "个险经营管理部 · 示例样本"}
+}

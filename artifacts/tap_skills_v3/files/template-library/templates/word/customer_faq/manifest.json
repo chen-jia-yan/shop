@@ -1,0 +1,11 @@
+{
+  "id": "word.customer_faq", "name": "产品问答与话术", "skill": "word", "scene": "客户方案",
+  "tags": ["产品", "话术", "对外口径"], "audience": "客服 / 销售人员", "pages_hint": "封面 + 问答页",
+  "description": "按主题分组的客户常见问题、标准答复和推荐 / 避免说法。对外口径需合规审核。",
+  "default_palette": "soft_blue", "authored_palette": "soft_blue", "default_font": "modern",
+  "file": "", "file_status": "pending", "version": "1.0", "status": "active", "owner": "", "confirmed_by": "",
+  "pages": [
+    {"card": "word.cover", "values": {"doc_type": "客服问答手册", "title": "示例重大疾病保险", "title2": "客户问答与话术", "subtitle": "适用于客服热线与销售人员", "dept": "客户服务部"}},
+    {"card": "word.faq"}
+  ]
+}

@@ -1,7 +1,0 @@
-{"id": "ppt.org_hierarchy", "format": "ppt", "name": "组织 / 分类拆解", "category": "function",
- "summary": "一个根节点下 2-5 个分支，每个分支若干要点",
- "use_when": "组织架构、产品分类、问题拆解", "avoid_when": "分支超过 5 个 → 拆页",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.children", "min": 2, "max": 5}],
- "fragment": {"type": "content", "title": "理赔服务由三个团队分工负责",
-   "data": {"root": "理赔服务", "children": [{"name": "受理组", "items": ["报案登记", "材料初审"]}, {"name": "审核组", "items": ["案件核定", "调查协调"]}, {"name": "客户沟通组", "items": ["进度告知", "投诉处理"]}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

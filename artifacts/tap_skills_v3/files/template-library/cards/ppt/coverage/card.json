@@ -1,0 +1,22 @@
+{
+  "id": "ppt.coverage", "name": "保障责任一览", "skill": "ppt", "category": "保单", "version": "1.0", "status": "active",
+  "use_when": "产品介绍或客户方案中讲清“保什么、赔多少”：4 项责任，第 1 项为核心责任（深色突出）。必须写责任免除提示。",
+  "avoid_when": "责任超过 4 项时，把次要责任合并到 b4，或改用 Word 产品说明。",
+  "slots": {
+    "title": {"max": 24}, "subtitle": {"max": 40},
+    "b1.name": {"max": 12}, "b1.pay": {"max": 8}, "b1.note": {"max": 28},
+    "b2.name": {"max": 12}, "b2.pay": {"max": 8}, "b2.note": {"max": 28},
+    "b3.name": {"max": 12}, "b3.pay": {"max": 8}, "b3.note": {"max": 28},
+    "b4.name": {"max": 12}, "b4.pay": {"max": 8}, "b4.note": {"max": 28},
+    "exclusion": {"max": 60, "hint": "责任免除 / 等待期提示，不能省略"}, "source": {"max": 50}
+  },
+  "sample": {
+    "title": "一份保单，覆盖重、中、轻症与豁免", "subtitle": "示例重大疾病保险 v3.0，示例样本",
+    "b1.name": "重大疾病保险金", "b1.pay": "100%", "b1.note": "按基本保险金额给付，给付后合同终止",
+    "b2.name": "中症疾病保险金", "b2.pay": "50%", "b2.note": "累计以 2 次为限",
+    "b3.name": "轻症疾病保险金", "b3.pay": "30%", "b3.note": "累计以 3 次为限",
+    "b4.name": "保险费豁免", "b4.pay": "豁免", "b4.note": "确诊轻 / 中 / 重症后免交后续保费",
+    "exclusion": "等待期 30 天；责任免除情形详见条款第五条。以上为示例说明，以保险合同为准",
+    "source": "示例样本（虚构）"
+  }
+}

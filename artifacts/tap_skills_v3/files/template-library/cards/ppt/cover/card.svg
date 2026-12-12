@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="0" y="0" width="1280" height="720" fill="{{c.pale}}"/>
+  <rect x="800" y="0" width="480" height="720" fill="{{c.primary_dark}}"/>
+  <circle cx="1040" cy="360" r="210" fill="none" stroke="{{c.primary}}" stroke-width="2" opacity="0.7"/>
+  <circle cx="1040" cy="360" r="140" fill="{{c.primary}}" opacity="0.85"/>
+  <circle cx="1160" cy="560" r="60" fill="{{c.tint}}" opacity="0.35"/>
+  <rect x="96" y="120" width="56" height="6" fill="{{c.primary}}"/>
+  <text x="96" y="104" font-size="18" fill="{{c.primary}}" letter-spacing="3">{{brand}}</text>
+  <text x="96" y="250" font-size="50" fill="{{c.ink}}">{{title}}</text>
+  <text x="96" y="318" font-size="50" fill="{{c.ink}}">{{title2}}</text>
+  <text x="96" y="384" font-size="24" fill="{{c.ink_soft}}">{{subtitle}}</text>
+  <line x1="96" y1="560" x2="700" y2="560" stroke="{{c.line}}" stroke-width="1.5"/>
+  <text x="96" y="600" font-size="18" fill="{{c.ink_soft}}">{{dept}}</text>
+  <text x="96" y="632" font-size="16" fill="{{c.muted}}">{{date}}</text>
+  <text x="700" y="632" font-size="14" fill="{{c.muted}}" text-anchor="end">{{tag}}</text>
+</svg>

@@ -1,0 +1,15 @@
+{
+  "id": "ppt.claims_service", "name": "理赔服务汇报", "skill": "ppt", "scene": "理赔指引",
+  "tags": ["流程", "对比", "服务"], "audience": "管理层 / 理赔团队", "pages_hint": "6 页，约 10 分钟",
+  "description": "旅程找痛点，流程讲标准，新旧对比讲改进，总结落到行动。",
+  "default_palette": "teal", "authored_palette": "fwd_orange", "default_font": "modern",
+  "file": "", "file_status": "pending", "version": "1.0", "status": "active", "owner": "", "confirmed_by": "",
+  "pages": [
+    {"card": "ppt.cover", "values": {"title": "理赔服务", "title2": "体验提升方案", "subtitle": "从“补材料”入手，缩短理赔周期", "dept": "理赔部"}},
+    {"card": "ppt.journey"},
+    {"card": "ppt.process_steps"},
+    {"card": "ppt.before_after", "values": {"title": "优化前后：补材料由 2.3 次降至 1 次", "subtitle": "试点机构数据，示例样本", "left.head": "优化前", "right.head": "优化后", "l1": "电话逐项通知补材料", "l2": "平均补材料 2.3 次", "l3": "核定平均 4.6 个工作日", "l4": "进度靠客户来电询问", "l5": "", "n1": "报案即推送一次性清单", "n2": "补材料 1 次以内", "n3": "核定平均 2.8 个工作日", "n4": "关键节点短信主动通知", "n5": "", "note": "计划 2027 年一季度在全部机构推广"}},
+    {"card": "ppt.summary"},
+    {"card": "ppt.end"}
+  ]
+}

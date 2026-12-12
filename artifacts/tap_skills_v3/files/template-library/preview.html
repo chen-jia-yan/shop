@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>模板库预览</title>
+<script src="../../data.js"></script>
+<style>
+  :root { --ink:#1F2329; --soft:#5A6270; --muted:#8B919A; --line:#E4E7EB; --bg:#F6F7F9; --card:#FFFFFF; --acc:#E87722; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif; font-size:14px; }
+  header { position:sticky; top:0; z-index:5; background:rgba(255,255,255,.96); border-bottom:1px solid var(--line); padding:14px 28px; display:flex; gap:24px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; font-weight:600; margin:0 12px 0 0; letter-spacing:.5px; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { border:0; background:#fff; padding:7px 14px; font:inherit; color:var(--soft); cursor:pointer; }
+  .seg button.on { background:var(--ink); color:#fff; }
+  .group { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+  .sw { width:22px; height:22px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 1px var(--line); cursor:pointer; position:relative; }
+  .sw.on { box-shadow:0 0 0 2px var(--ink); }
+  select { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
+  main { padding:24px 28px 80px; max-width:1480px; margin:0 auto; }
+  .note { color:var(--soft); background:#fff; border:1px solid var(--line); border-left:3px solid var(--acc); padding:10px 14px; border-radius:6px; margin-bottom:20px; line-height:1.7; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:16px; padding:5px 12px; cursor:pointer; color:var(--soft); font-size:13px; }
+  .chip.on { border-color:var(--ink); color:var(--ink); background:#fff; font-weight:600; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:20px; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; cursor:pointer; transition:transform .15s, box-shadow .15s; }
+  .item:hover { transform:translateY(-2px); box-shadow:0 8px 24px rgba(20,30,50,.08); }
+  .thumb { background:#EEF0F3; padding:12px; display:flex; justify-content:center; }
+  .thumb svg { width:100%; height:auto; display:block; box-shadow:0 1px 4px rgba(0,0,0,.08); background:#fff; }
+  .thumb.portrait svg { width:58%; }
+  .meta { padding:12px 14px 14px; }
+  .meta b { font-size:15px; font-weight:600; }
+  .meta .tags { margin-top:6px; display:flex; gap:6px; flex-wrap:wrap; }
+  .tag { font-size:11px; color:var(--soft); background:var(--bg); border-radius:4px; padding:2px 7px; }
+  .tag.k { color:#fff; background:var(--ink); }
+  .meta p { margin:8px 0 0; color:var(--soft); line-height:1.6; font-size:12.5px; }
+  .pend { color:#9A6A00; background:#FFF4D6; }
+  /* 详情 */
+  .detail { display:none; }
+  .detail.show { display:block; }
+  .back { border:0; background:none; color:var(--soft); cursor:pointer; font:inherit; padding:0; margin-bottom:12px; }
+  .dh { display:flex; justify-content:space-between; align-items:flex-end; gap:20px; margin-bottom:16px; flex-wrap:wrap; }
+  .dh h2 { margin:0; font-size:22px; font-weight:600; }
+  .dh p { margin:6px 0 0; color:var(--soft); }
+  .pages { display:grid; grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); gap:18px; }
+  .pages.portrait { grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); }
+  .page { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .page svg { width:100%; height:auto; display:block; }
+  .page .cap { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin-top:8px; }
+  .editor { display:grid; grid-template-columns:minmax(0, 1fr) 340px; gap:20px; }
+  .editor .page { align-self:start; position:sticky; top:84px; }
+  .form { background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px; max-height:calc(100vh - 110px); overflow:auto; }
+  .form h3 { margin:0 0 4px; font-size:14px; }
+  .form .hint { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.6; }
+  .form label { display:block; font-size:12px; color:var(--soft); margin:10px 0 4px; }
+  .form label span { float:right; color:var(--muted); }
+  .form label span.over { color:#C8372D; }
+  .form input { width:100%; font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; }
+  .ok { display:inline-block; margin-top:4px; font-size:12px; padding:2px 8px; border-radius:4px; background:#E2F3F0; color:#1E8C7E; }
+  .ok.bad { background:#FBE7E5; color:#C8372D; }
+  @media (max-width: 900px) { .editor { grid-template-columns:1fr; } .pages { grid-template-columns:1fr; } }
+  @media print { header, .filters, .note, .back, .form { display:none; } .page { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>模板库预览</h1>
+  <div class="seg" id="tabs"><button data-t="tpl" class="on">成品模板</button><button data-t="card">卡片库</button></div>
+  <div class="group">色系 <span id="sws" style="display:flex;gap:6px"></span></div>
+  <div class="group">字体 <select id="font"></select></div>
+  <div class="group">类型 <select id="skill"><option value="">全部</option><option value="ppt">PPT</option><option value="word">Word</option><option value="excel">Excel</option></select></div>
+</header>
+<main>
+  <div class="note" id="note">所有缩略图都直接由模板库里的卡片图片生成，示例内容均为虚构样本。切换色系、字体会整体生效；点开卡片可以改文字，实时看到效果。正式出文件时，同样的选择会交给填充脚本，生成 PPT / Word / Excel。</div>
+  <div id="list">
+    <div class="filters" id="filters"></div>
+    <div class="grid" id="grid"></div>
+  </div>
+  <div class="detail" id="detail"></div>
+</main>
+<script>
+(function () {
+  const F = {};
+  (window.FILES || []).forEach(f => { if (f.p.indexOf("template-library/") === 0) F[f.p.slice(17)] = f.c; });
+  const J = p => JSON.parse(F[p]);
+  const P = J("palettes.json");
+  const cards = {}, tpls = [];
+  Object.keys(F).forEach(p => {
+    if (/^cards\/[^/]+\/[^/]+\/card\.json$/.test(p)) { const c = J(p); c.svg = F[p.replace("card.json", "card.svg")]; cards[c.id] = c; }
+    if (/^templates\/[^/]+\/[^/]+\/manifest\.json$/.test(p)) tpls.push(J(p));
+  });
+  const order = ["经营汇报", "客户方案", "产品", "业务介绍", "理赔指引", "功能", "合规台账", "报表"];
+  tpls.sort((a, b) => (order.indexOf(a.scene) - order.indexOf(b.scene)) || a.skill.localeCompare(b.skill));
+  const st = { tab: "tpl", pal: null, font: "modern", skill: "", scene: "", cat: "", view: null, edits: {} };
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const portrait = id => id.indexOf("word.") === 0;
+  function render(card, values, palId) {
+    const pal = P.palettes[palId], font = P.fonts[st.font].family;
+    const v = Object.assign({}, card.sample, values || {});
+    return card.svg.replace(/\{\{([A-Za-z0-9_.]+)\}\}/g, (m, k) => k === "font" ? esc(font) : k.indexOf("c.") === 0 ? (pal[k.slice(2)] || "#000") : esc(v[k] == null ? "" : v[k]));
+  }
+  // 头部控件
+  const sws = document.getElementById("sws");
+  Object.entries(P.palettes).forEach(([id, p]) => {
+    const s = document.createElement("span"); s.className = "sw"; s.title = p.name; s.dataset.id = id;
+    s.style.background = "linear-gradient(135deg," + p.primary + " 50%," + p.tint + " 50%)";
+    s.onclick = () => { st.pal = st.pal === id ? null : id; draw(); }; sws.appendChild(s);
+  });
+  const fs = document.getElementById("font");
+  Object.entries(P.fonts).forEach(([id, f]) => fs.add(new Option(f.name, id)));
+  fs.onchange = () => { st.font = fs.value; draw(); };
+  document.getElementById("skill").onchange = e => { st.skill = e.target.value; st.view = null; draw(); };
+  document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { st.tab = b.dataset.t; st.view = null; st.scene = st.cat = ""; draw(); });
+  const palOf = t => st.pal || (t && t.default_palette) || "fwd_orange";
+
+  function filters(keys, cur, set) {
+    const el = document.getElementById("filters"); el.innerHTML = "";
+    ["", ...keys].forEach(k => { const c = document.createElement("span"); c.className = "chip" + (k === cur ? " on" : ""); c.textContent = k || "全部"; c.onclick = () => { set(k); draw(); }; el.appendChild(c); });
+  }
+  function draw() {
+    document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === st.tab));
+    document.querySelectorAll(".sw").forEach(s => s.classList.toggle("on", s.dataset.id === st.pal));
+    const list = document.getElementById("list"), det = document.getElementById("detail"), grid = document.getElementById("grid");
+    if (st.view) { list.style.display = "none"; det.classList.add("show"); drawDetail(det); window.scrollTo(0, 0); return; }
+    list.style.display = ""; det.classList.remove("show"); grid.innerHTML = "";
+    if (st.tab === "tpl") {
+      const ts = tpls.filter(t => t.status === "active" && (!st.skill || t.skill === st.skill));
+      filters([...new Set(ts.map(t => t.scene))], st.scene, k => st.scene = k);
+      ts.filter(t => !st.scene || t.scene === st.scene).forEach(t => {
+        const first = t.pages[0], c = cards[first.card];
+        grid.insertAdjacentHTML("beforeend", '<div class="item" data-id="' + t.id + '"><div class="thumb' + (portrait(c.id) ? " portrait" : "") + '">' + render(c, first.values, palOf(t)) + '</div><div class="meta"><b>' + esc(t.name) + '</b><div class="tags"><span class="tag k">' + t.skill.toUpperCase() + '</span><span class="tag">' + esc(t.scene) + '</span><span class="tag">' + t.pages.length + ' 页卡片</span>' + (t.file ? "" : '<span class="tag pend">Office 文件待制作</span>') + '</div><p>' + esc(t.description) + '</p></div></div>');
+      });
+      grid.querySelectorAll(".item").forEach(i => i.onclick = () => { st.view = { kind: "tpl", id: i.dataset.id }; draw(); });
+    } else {
+      const cs = Object.values(cards).filter(c => c.status === "active" && (!st.skill || c.skill === st.skill));
+      filters([...new Set(cs.map(c => c.category))], st.cat, k => st.cat = k);
+      cs.filter(c => !st.cat || c.category === st.cat).forEach(c => {
+        grid.insertAdjacentHTML("beforeend", '<div class="item" data-id="' + c.id + '"><div class="thumb' + (portrait(c.id) ? " portrait" : "") + '">' + render(c, st.edits[c.id], palOf()) + '</div><div class="meta"><b>' + esc(c.name) + '</b><div class="tags"><span class="tag k">' + c.skill.toUpperCase() + '</span><span class="tag">' + esc(c.category) + '</span><span class="tag">' + c.id + '</span></div><p>' + esc(c.use_when) + '</p></div></div>');
+      });
+      grid.querySelectorAll(".item").forEach(i => i.onclick = () => { st.view = { kind: "card", id: i.dataset.id }; draw(); });
+    }
+  }
+  function drawDetail(det) {
+    const back = '<button class="back">← 返回列表</button>';
+    if (st.view.kind === "tpl") {
+      const t = tpls.find(x => x.id === st.view.id), pid = palOf(t);
+      let h = back + '<div class="dh"><div><h2>' + esc(t.name) + '</h2><p>' + esc(t.description) + '</p><p>读者：' + esc(t.audience) + ' · ' + esc(t.pages_hint) + ' · 当前色系：' + P.palettes[pid].name + '</p></div></div><div class="pages' + (t.skill === "word" ? " portrait" : "") + '">';
+      t.pages.forEach((pg, i) => { const c = cards[pg.card]; h += '<div class="page">' + render(c, pg.values, pid) + '<div class="cap"><span>第 ' + (i + 1) + ' 页 · ' + esc(c.name) + '</span><span>' + c.id + '</span></div></div>'; });
+      det.innerHTML = h + "</div>";
+    } else {
+      const c = cards[st.view.id], ed = st.edits[c.id] || (st.edits[c.id] = {});
+      let form = '<div class="form"><h3>改内容</h3><div class="hint">' + esc(c.use_when) + (c.avoid_when ? "<br>不适用：" + esc(c.avoid_when) : "") + '</div><span class="ok" id="okc"></span>';
+      Object.entries(c.slots).forEach(([k, s]) => {
+        const v = ed[k] != null ? ed[k] : (c.sample[k] || "");
+        form += '<label>' + esc(s.hint || k) + ' <span data-k="' + k + '"></span></label><input data-k="' + k + '" value="' + esc(v) + '">';
+      });
+      det.innerHTML = back + '<div class="dh"><div><h2>' + esc(c.name) + '</h2><p>' + c.id + ' · ' + esc(c.category) + ' · 版本 ' + c.version + '</p></div></div><div class="editor"><div class="page" id="live"></div>' + form + '</div></div>';
+      const live = () => {
+        document.getElementById("live").innerHTML = render(c, ed, palOf());
+        let over = 0;
+        Object.entries(c.slots).forEach(([k, s]) => {
+          const v = ed[k] != null ? ed[k] : (c.sample[k] || ""), sp = det.querySelector('label span[data-k="' + k + '"]');
+          if (s.max) { sp.textContent = v.length + " / " + s.max; sp.classList.toggle("over", v.length > s.max); if (v.length > s.max) over++; } else sp.textContent = s.type === "number" ? "数值" : "";
+        });
+        const ok = document.getElementById("okc"); ok.className = "ok" + (over ? " bad" : ""); ok.textContent = over ? over + " 处超出字数上限：缩短文字或换一张卡片" : "字数都在上限内";
+      };
+      det.querySelectorAll("input").forEach(i => i.oninput = () => { ed[i.dataset.k] = i.value; live(); });
+      live();
+    }
+    det.querySelector(".back").onclick = () => { st.view = null; draw(); };
+  }
+  draw();
+})();
+</script>
+</body>
+</html>

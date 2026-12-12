@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="{{font}}">
+  <rect width="1280" height="720" fill="{{c.bg}}"/>
+  <rect x="64" y="60" width="6" height="40" fill="{{c.primary}}"/>
+  <text x="88" y="92" font-size="32" fill="{{c.ink}}">{{title}}</text>
+  <text x="88" y="128" font-size="17" fill="{{c.muted}}">{{subtitle}}</text>
+  <rect x="868" y="160" width="348" height="440" fill="{{c.tint}}"/>
+  <rect x="1046" y="146" width="110" height="28" fill="{{c.primary}}"/>
+  <text x="1101" y="166" font-size="14" fill="{{c.bg}}" text-anchor="middle">推荐</text>
+  <g font-size="20" text-anchor="middle">
+    <text x="520" y="214" fill="{{c.ink}}">{{p1}}</text>
+    <text x="802" y="214" fill="{{c.ink}}">{{p2}}</text>
+    <text x="1042" y="214" fill="{{c.primary_dark}}">{{p3}}</text>
+  </g>
+  <line x1="64" y1="240" x2="1216" y2="240" stroke="{{c.primary}}" stroke-width="2"/>
+  <g font-size="18">
+    <text x="88" y="290" fill="{{c.ink_soft}}">{{r1}}</text>
+    <text x="520" y="290" fill="{{c.ink}}" text-anchor="middle">{{r1.a}}</text><text x="802" y="290" fill="{{c.ink}}" text-anchor="middle">{{r1.b}}</text><text x="1042" y="290" fill="{{c.primary_dark}}" text-anchor="middle">{{r1.c}}</text>
+    <line x1="64" y1="316" x2="1216" y2="316" stroke="{{c.line}}"/>
+    <text x="88" y="362" fill="{{c.ink_soft}}">{{r2}}</text>
+    <text x="520" y="362" fill="{{c.ink}}" text-anchor="middle">{{r2.a}}</text><text x="802" y="362" fill="{{c.ink}}" text-anchor="middle">{{r2.b}}</text><text x="1042" y="362" fill="{{c.primary_dark}}" text-anchor="middle">{{r2.c}}</text>
+    <line x1="64" y1="388" x2="1216" y2="388" stroke="{{c.line}}"/>
+    <text x="88" y="434" fill="{{c.ink_soft}}">{{r3}}</text>
+    <text x="520" y="434" fill="{{c.ink}}" text-anchor="middle">{{r3.a}}</text><text x="802" y="434" fill="{{c.ink}}" text-anchor="middle">{{r3.b}}</text><text x="1042" y="434" fill="{{c.primary_dark}}" text-anchor="middle">{{r3.c}}</text>
+    <line x1="64" y1="460" x2="1216" y2="460" stroke="{{c.line}}"/>
+    <text x="88" y="506" fill="{{c.ink_soft}}">{{r4}}</text>
+    <text x="520" y="506" fill="{{c.ink}}" text-anchor="middle">{{r4.a}}</text><text x="802" y="506" fill="{{c.ink}}" text-anchor="middle">{{r4.b}}</text><text x="1042" y="506" fill="{{c.primary_dark}}" text-anchor="middle">{{r4.c}}</text>
+    <line x1="64" y1="532" x2="1216" y2="532" stroke="{{c.line}}"/>
+    <text x="88" y="576" fill="{{c.ink_soft}}">{{r5}}</text>
+    <text x="520" y="576" fill="{{c.ink}}" text-anchor="middle">{{r5.a}}</text><text x="802" y="576" fill="{{c.ink}}" text-anchor="middle">{{r5.b}}</text><text x="1042" y="576" fill="{{c.primary_dark}}" text-anchor="middle">{{r5.c}}</text>
+  </g>
+  <text x="64" y="640" font-size="18" fill="{{c.ink}}">{{takeaway}}</text>
+  <text x="64" y="680" font-size="13" fill="{{c.muted}}">{{source}}</text>
+</svg>

@@ -1,0 +1,20 @@
+{
+  "id": "ppt.summary", "name": "总结与下一步", "skill": "ppt", "category": "通用", "version": "1.0", "status": "active",
+  "use_when": "倒数第二页：一句总结 + 3 项下一步行动（写清负责方和时限）+ 需要听众决策或支持的事项（ask）。",
+  "avoid_when": "纯培训课件没有行动项时，改用三大亮点做“要点回顾”。",
+  "slots": {
+    "title": {"max": 10}, "title2": {"max": 10, "optional": true}, "subtitle": {"max": 28},
+    "a1.what": {"max": 26}, "a1.who": {"max": 26},
+    "a2.what": {"max": 26}, "a2.who": {"max": 26},
+    "a3.what": {"max": 26}, "a3.who": {"max": 26},
+    "ask": {"max": 36, "hint": "需要的决策或支持"}, "source": {"max": 50}
+  },
+  "sample": {
+    "title": "四季度", "title2": "三件事", "subtitle": "稳规模、修继续率、提时效",
+    "a1.what": "续期专项回访，13 月继续率回到 90%", "a1.who": "客户服务部 · 12 月 31 日前",
+    "a2.what": "东北、西南机构培训资源倾斜", "a2.who": "培训部 · 11 月启动",
+    "a3.what": "理赔补材料一次性告知上线", "a3.who": "理赔部、信息技术部 · 12 月 15 日",
+    "ask": "需审批：续期回访专项费用 120 万元",
+    "source": "示例样本（虚构）"
+  }
+}

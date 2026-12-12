@@ -16,11 +16,6 @@ from pptx.util import Emu, Pt
 
 from ppt_theme import BRAND, CONF, FONTS, R
 
-try:
-    import png_thumb
-except ImportError:
-    png_thumb = None
-
 DASH = {"dash": MSO_LINE_DASH_STYLE.DASH, "dot": MSO_LINE_DASH_STYLE.ROUND_DOT, "long": MSO_LINE_DASH_STYLE.LONG_DASH}
 
 _SLIDE = R("slide")
@@ -165,7 +160,6 @@ def text(slide, x, y, w, h, paras, size=14, color=None, bold=False, align="left"
         s = d.get("size", size * d.get("scale", 1.0))
         _runs(par, d.get("text", ""), s, d.get("color", color or BRAND["ink"]), d.get("bold", bold),
               d.get("accent", accent), d.get("numbers", numbers), d.get("en", en))
-    _png_text(x, y, w, h, paras, size, color or BRAND["ink"], bold, align, anchor)
     return tb
 
 
@@ -210,7 +204,6 @@ def shape(slide, kind, x, y, w, h, fill=None, line=None, line_w=0.75, radius=Non
     if shadow:
         add_shadow(sp)
     sp.text_frame.text = ""
-    _png_shape(kind, x, y, w, h, fill, line, line_w, radius, alpha)
     return sp
 
 
@@ -253,7 +246,6 @@ def line(slide, x1, y1, x2, y2, color=None, width=1.0, dash=None):
     ln.line.width = Pt(width)
     if dash:
         ln.line.dash_style = DASH.get(dash, dash)
-    _png_line(x1, y1, x2, y2, color or BRAND["line"], width)
     return ln
 
 
@@ -314,8 +306,6 @@ def shape_text(sp, s, size=14, color=None, bold=False, align="center", anchor="m
     par = tf.paragraphs[0]
     par.alignment = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}[align]
     _runs(par, s, size, color or BRAND["white"], bold, accent, numbers)
-    _png_text(sp.left / 914400.0, sp.top / 914400.0, sp.width / 914400.0, sp.height / 914400.0,
-              [s], size, color or BRAND["white"], bold, align, anchor)
     return sp
 
 
@@ -340,7 +330,6 @@ def poly(slide, pts, fill=None, line=None, line_w=0.75, alpha=None, shadow=False
     sp.shadow.inherit = False
     if shadow:
         add_shadow(sp)
-    _png_poly(pts, fill, line, line_w)
     return sp
 
 
@@ -361,72 +350,5 @@ def background(slide, spec):
         fill = slide.background.fill
         fill.solid()
         fill.fore_color.rgb = rgb(spec[1])
-        _png_bg(spec[1])
     else:
         shape(slide, "rect", 0, 0, W, H, gradient=(spec[1], spec[2], 315))
-
-
-# ---------------- PNG 缩略图双写（由 render_pptx 的 --thumb 控制） ----------------
-_PNG_KIND = {
-    "rect": "rect", "round": "round", "round_top": "round", "oval": "oval",
-    "chevron": "chevron", "pentagon": "poly", "triangle": "poly", "trapezoid": "poly",
-    "arc": "oval", "diamond": "poly", "right_arrow": "poly", "donut": "oval",
-    "hexagon": "poly", "circ_arrow": "oval",
-}
-
-
-def _py():
-    return png_thumb.cur() if png_thumb else None
-
-
-def _png_bg(color):
-    cv = _py()
-    if cv is not None:
-        cv.rect(0, 0, W, H, fill=color)
-
-
-def _png_shape(kind, x, y, w, h, fill, line, line_w, radius, alpha):
-    cv = _py()
-    if cv is None:
-        return
-    k = _PNG_KIND.get(kind)
-    if fill and alpha is not None:
-        # 半透明：混合到底色（纯白）
-        fill = mix("#FFFFFF", fill, 1 - alpha)
-    if k == "rect":
-        cv.rect(x, y, w, h, fill=fill, line=line, line_w=line_w)
-    elif k == "round":
-        cv.rect(x, y, w, h, fill=fill, line=line, line_w=line_w, radius=radius if radius is not None else 0.12)
-    elif k == "oval":
-        cv.oval(x, y, w, h, fill=fill, line=line, line_w=line_w)
-    elif k == "chevron":
-        pts = [(x, y), (x + w * 0.78, y), (x + w, y + h / 2), (x + w * 0.78, y + h), (x, y + h), (x + w * 0.22, y + h / 2)]
-        cv.poly(pts, fill=fill, line=line, line_w=line_w)
-    else:
-        # 其余多边形形状：退化为填充矩形（缩略图够用）
-        cv.rect(x, y, w, h, fill=fill)
-
-
-def _png_line(x1, y1, x2, y2, color, width):
-    cv = _py()
-    if cv is not None:
-        cv.line(x1, y1, x2, y2, color, width)
-
-
-def _png_poly(pts, fill, line, line_w):
-    cv = _py()
-    if cv is not None and (fill or line):
-        cv.poly([(a[0], a[1]) for a in pts], fill=fill, line=line, line_w=line_w)
-
-
-def _png_text(x, y, w, h, paras, size, color, bold, align, anchor):
-    cv = _py()
-    if cv is None:
-        return
-    # 只画第一段第一行，缩略图看版式结构即可
-    if not paras:
-        return
-    p = paras[0]
-    s = p if isinstance(p, str) else p.get("text", "")
-    s = _plain(s)
-    cv.text(x, y, w, h, s, size, color, bold, align, anchor)

@@ -1,0 +1,15 @@
+{
+  "id": "ppt.cover", "name": "封面", "skill": "ppt", "category": "通用", "version": "1.0", "status": "active",
+  "use_when": "每份演示的第一页。标题超过 14 个字时拆成 title + title2 两行。",
+  "avoid_when": "",
+  "slots": {
+    "brand": {"max": 16, "hint": "品牌或机构名"},
+    "title": {"max": 14, "hint": "主标题第一行"},
+    "title2": {"max": 14, "hint": "主标题第二行，可留空", "optional": true},
+    "subtitle": {"max": 30, "hint": "副标题：范围、期间或一句结论"},
+    "dept": {"max": 20, "hint": "汇报部门 / 汇报人"},
+    "date": {"max": 16, "hint": "日期"},
+    "tag": {"max": 16, "hint": "密级或“示例样本”", "optional": true}
+  },
+  "sample": {"brand": "FWD 富卫", "title": "2026 年第三季度", "title2": "个险经营分析汇报", "subtitle": "规模稳增、结构优化，四季度聚焦续期与理赔时效", "dept": "个险经营管理部", "date": "2026 年 10 月", "tag": "示例样本 · 内部资料"}
+}

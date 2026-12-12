@@ -1,7 +1,0 @@
-{"id": "ppt.needs_pyramid", "format": "ppt", "name": "需求层次（金字塔）", "category": "product",
- "summary": "3-5 层，从塔尖到塔基，讲配置顺序或优先级",
- "use_when": "保障配置顺序、产品分层、优先级", "avoid_when": "各层是系统模块 → 用 system_layers",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.levels", "min": 3, "max": 5}],
- "fragment": {"type": "content", "title": "按“保障 → 储蓄 → 传承”分层配置",
-   "data": {"levels": [{"label": "传承", "title": "终身寿险", "desc": "资产定向传承"}, {"label": "储蓄", "title": "年金险", "desc": "教育金、养老金"}, {"label": "保障", "title": "重疾、医疗、意外", "desc": "先保障、再储蓄"}]}},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

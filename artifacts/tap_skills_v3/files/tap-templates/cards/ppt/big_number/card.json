@@ -1,6 +1,0 @@
-{"id": "ppt.big_number", "format": "ppt", "name": "大数字", "category": "stats",
- "summary": "一个特别重要的数字占满半页，右侧 2-3 条说明",
- "use_when": "整份材料最想让人记住的一个数", "avoid_when": "有多个同等重要的数字 → 用 kpi_cards",
- "slots": [{"path": "title", "max_chars": 24}, {"path": "value", "max_chars": 6}, {"path": "label", "max_chars": 16}, {"path": "points", "min": 2, "max": 3}],
- "fragment": {"type": "big_number", "title": "理赔获赔率", "value": "98.6", "unit": "%", "label": "2026 年 1-11 月", "points": ["共结案 3.4 万件", "平均结案 2.1 天", "小额理赔最快当天到账"]},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

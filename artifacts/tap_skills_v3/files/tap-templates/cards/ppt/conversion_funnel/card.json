@@ -1,7 +1,0 @@
-{"id": "ppt.conversion_funnel", "format": "ppt", "name": "转化漏斗", "category": "process",
- "summary": "3-6 层逐级转化，每层数值和说明",
- "use_when": "获客、面谈、成交的逐级转化", "avoid_when": "各层之间不是递减关系 → 用 progress_bars",
- "slots": [{"path": "title", "max_chars": 28}, {"path": "data.levels", "min": 3, "max": 6}],
- "fragment": {"type": "content", "title": "面谈到成交转化率 **18%**，提交计划书环节流失最多",
-   "data": {"levels": [{"label": "需求面谈", "value": "1,000 人"}, {"label": "完成缺口测算", "value": "620 人", "desc": "62%"}, {"label": "提交计划书", "value": "310 人", "desc": "流失一半"}, {"label": "成交", "value": "180 人", "desc": "18%"}]}, "source": "示例样本"},
- "sample": true, "status": "active", "version": "1.0", "updated": "2026-12-10", "owner": "", "confirmed_by": ""}

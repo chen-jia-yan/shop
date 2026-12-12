@@ -1,0 +1,29 @@
+{
+  "id": "ppt.ranking", "name": "排名对比", "skill": "ppt", "category": "统计", "version": "1.0", "status": "active",
+  "use_when": "分机构、分产品、分渠道的排名或达成对比，5 项以内，带目标线。最后一项默认标红（垫底或未达标）。",
+  "avoid_when": "超过 5 项用 Excel 报表；要看随时间的变化用时间轴或原生图表页。",
+  "slots": {
+    "title": {"max": 24}, "subtitle": {"max": 40},
+    "r1.name": {"max": 7}, "r1.value": {"max": 8}, "r1.w": {"type": "number", "hint": "条形长度 0-600，按数值等比换算"},
+    "r2.name": {"max": 7}, "r2.value": {"max": 8}, "r2.w": {"type": "number"},
+    "r3.name": {"max": 7}, "r3.value": {"max": 8}, "r3.w": {"type": "number"},
+    "r4.name": {"max": 7}, "r4.value": {"max": 8}, "r4.w": {"type": "number"},
+    "r5.name": {"max": 7}, "r5.value": {"max": 8}, "r5.w": {"type": "number"},
+    "target.x": {"type": "number", "hint": "目标线位置 = 240 + 目标值对应的条形长度"}, "target.label": {"max": 10},
+    "insight1": {"max": 16}, "insight2": {"max": 16}, "insight3": {"max": 16}, "insight4": {"max": 16},
+    "takeaway": {"max": 46}, "source": {"max": 50}
+  },
+  "sample": {
+    "title": "5 家分公司中 3 家达成预算，华南领跑", "subtitle": "三季度新单保费预算达成率，示例样本",
+    "r1.name": "华南", "r1.value": "112%", "r1.w": "560",
+    "r2.name": "华东", "r2.value": "105%", "r2.w": "525",
+    "r3.name": "华北", "r3.value": "101%", "r3.w": "505",
+    "r4.name": "西南", "r4.value": "93%", "r4.w": "465",
+    "r5.name": "东北", "r5.value": "78%", "r5.w": "390",
+    "target.x": "740", "target.label": "目标 100%",
+    "insight1": "华南：银保协同带动", "insight2": "大单占比 38%",
+    "insight3": "东北：人力下滑 11%", "insight4": "需专项支持",
+    "takeaway": "四季度向东北、西南倾斜培训资源，目标全部机构达成 95% 以上",
+    "source": "数据来源：示例样本（虚构）"
+  }
+}

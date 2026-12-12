@@ -1,0 +1,8 @@
+{
+  "id": "word.claims_guide", "name": "理赔操作指引", "skill": "word", "scene": "理赔指引",
+  "tags": ["流程", "内部", "制度"], "audience": "理赔受理与审核人员", "pages_hint": "封面 + 正文，正文按章节增减",
+  "description": "封面、流程指引页（步骤 + 材料表 + 注意事项）、问答页。新旧保单口径分开写。",
+  "default_palette": "soft_blue", "authored_palette": "soft_blue", "default_font": "formal",
+  "file": "", "file_status": "pending", "version": "1.0", "status": "active", "owner": "", "confirmed_by": "",
+  "pages": [{"card": "word.cover"}, {"card": "word.steps"}, {"card": "word.faq"}]
+}
