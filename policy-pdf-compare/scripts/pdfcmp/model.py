@@ -1,17 +1,25 @@
 # 读 PDF：页面分类、带坐标的词、阅读顺序、页眉页脚分离、标题识别
-import hashlib, time
+import os, hashlib, time, pickle, pathlib
 from collections import Counter, defaultdict
-from common import fitz, key, mask, PAGE_NO
+from common import fitz, key, mask, PAGE_NO, VERSION
 
 EDGE = 0.15      # 摸底：页脚在页面 85%~90% 高度，所以上下 15% 以内才可能是页眉页脚
 REP_MIN = 0.2    # 同样的字（数字当 #）至少出现在 20% 的文字页上
 ROW_TOL = 4      # 顶边相差 4pt 以内的块算同一行（表格同一行的格子）
 
+# 提取结果缓存：同一份 PDF（按文件内容算指纹）第二次对比时不用再读。只存在本机用户目录。
+CACHE = pathlib.Path(os.environ.get("PDFCMP_CACHE") or (pathlib.Path.home() / ".pdfcmp" / "cache"))
+CACHE_DAYS, CACHE_MAX = 30, 2 * 1024 ** 3
 
-def _kind(pg):
+
+def _kind(pg, words):
     r = pg.rect
     area = (r.width * r.height) or 1
-    n = len(pg.get_text("text").strip())
+    # 文字有多少：先用已经取出的词估算（词之间至少隔一个空白，所以估算值不会比实际多）；
+    # 估算不到 30 个字符时才再取一次整页文字，结果和原来逐页取整页文字完全一样
+    n = sum(len(w[4]) for w in words) + max(0, len(words) - 1)
+    if n < 30:
+        n = len(pg.get_text("text").strip())
     cov = 0.0
     for im in pg.get_image_info():
         b = fitz.Rect(im["bbox"])
@@ -38,9 +46,9 @@ def _img_hash(d, pg):
     return h.hexdigest()
 
 
-def _raw_lines(pg):
+def _raw_lines(words):
     G = defaultdict(list)
-    for w in pg.get_text("words"):
+    for w in words:
         if w[4].strip():
             G[(w[5], w[6])].append(w)
     out = []
@@ -54,7 +62,11 @@ def _raw_lines(pg):
 def _styles(pg):
     """每个文字片段的 (中心点, 字号, 是否加粗)，用来认标题。"""
     out = []
-    for b in pg.get_text("dict")["blocks"]:
+    fl = getattr(fitz, "TEXTFLAGS_DICT", None)
+    if fl is not None:          # 不带图片数据（默认会把整页图片也解出来，扫描页很慢）；文字部分完全一样
+        fl &= ~getattr(fitz, "TEXT_PRESERVE_IMAGES", 4)
+    td = pg.get_text("dict", flags=fl) if fl is not None else pg.get_text("dict")
+    for b in td["blocks"]:
         for l in b.get("lines", []):
             for s in l["spans"]:
                 if s["text"].strip():
@@ -135,23 +147,67 @@ def _twocol_order(blocks, w):
     return out + L + R
 
 
+def _cache_file(path):
+    h = hashlib.sha1(pathlib.Path(path).read_bytes())
+    h.update(("|" + VERSION + "|" + str(getattr(fitz, "VersionBind", ""))).encode())
+    return CACHE / (h.hexdigest() + ".pkl")
+
+
 def _read(path):
     d = fitz.open(str(path))
+    cf = None
+    try:
+        cf = _cache_file(path)
+        if cf.exists():
+            o = pickle.loads(cf.read_bytes())
+            if len(o["P"]) == len(d):
+                return dict(path=str(path), pdf=d, P=o["P"], raw=o["raw"], sty=o["sty"], T=Counter(), cached=1)
+    except Exception:
+        pass
     P, raw, sty = [], [], []
     T = Counter()      # 各步用时，diag 里看慢在哪
     for pg in d:
         t0 = time.time()
-        kind, cov = _kind(pg)
+        words = pg.get_text("words")             # 每页只取一次词
+        kind, cov = _kind(pg, words)
         r = pg.rect
         P.append(dict(kind=kind, w=r.width, h=r.height, rot=pg.rotation, cov=round(cov, 2), twocol=False,
-                      img=_img_hash(d, pg) if kind in ("scan", "mixed") else None))
+                      img=None))          # 扫描页不对比（用户要求），不再算图片指纹
         T["kind_img"] += time.time() - t0; t0 = time.time()
         txt = kind in ("text", "mixed")
-        raw.append(_raw_lines(pg) if txt else [])
+        raw.append(_raw_lines(words) if txt else [])
         T["words"] += time.time() - t0; t0 = time.time()
         sty.append(_styles(pg) if txt else [])
         T["styles"] += time.time() - t0
-    return dict(path=str(path), pdf=d, P=P, raw=raw, sty=sty, T=T)
+    if cf is not None:
+        try:
+            cf.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cf.with_suffix(".tmp%d" % os.getpid())
+            tmp.write_bytes(pickle.dumps(dict(P=P, raw=raw, sty=sty), protocol=4))
+            tmp.replace(cf)
+        except Exception:
+            pass
+    return dict(path=str(path), pdf=d, P=P, raw=raw, sty=sty, T=T, cached=0)
+
+
+def clean_cache():
+    """缓存超过 30 天的删掉；总量超过 2 GB 时从最旧的开始删。"""
+    try:
+        fs = [(f.stat().st_mtime, f.stat().st_size, f) for f in CACHE.glob("*.pkl")]
+    except Exception:
+        return
+    now, total = time.time(), sum(s for _, s, _ in fs)
+    for mt, s, f in sorted(fs, key=lambda x: x[0]):
+        if now - mt > CACHE_DAYS * 86400 or total > CACHE_MAX:
+            try:
+                f.unlink(); total -= s
+            except Exception:
+                pass
+
+
+def wsig(doc):
+    """正文词的指纹：截图时重新读 PDF，用它确认和对比时读到的完全一样（坐标、下标都对得上）。"""
+    return hashlib.sha1("\x1f".join(w[6] for w in doc["W"]).encode("utf-8")).hexdigest()[:16] + ":" + str(len(doc["W"]))
 
 
 def _hk(l):
@@ -275,7 +331,7 @@ def _build(R, M_cls, n_sigs):
                                   key="".join(W[jj][6] for jj in range(w0, len(W))),
                                   hd=_heading(l, sty[i], body_size)))
     return dict(path=R["path"], pdf=d, P=P, W=W, L=L, M=M, rep=n_sigs, body_size=body_size,
-                t={k: round(v, 1) for k, v in T.items()})
+                t={k: round(v, 1) for k, v in T.items()}, cached=R.get("cached", 0))
 
 
 def load_pair(po, pn):

@@ -509,6 +509,15 @@ def _gray(pg):
 
 
 def _scans(do, dn):
+    """扫描页不对比、不报差异（用户要求：扫描页不用管）。只统计页数，diag 里能看到。
+    图片上叠了文字层的页（mixed）照样按文字参与正文对比。"""
+    so = sum(p["kind"] == "scan" for p in do["P"])
+    sn = sum(p["kind"] == "scan" for p in dn["P"])
+    return dict(items=[], stat=dict(skipped_old=so, skipped_new=sn), old=so, new=sn)
+
+
+def _scans_pixels(do, dn):
+    """（不再使用，留作参考）扫描页按图片指纹对齐，不同再比像素。"""
     """扫描页：按图片指纹对齐（插页、删页也能对上），图片相同就不用看；不同再比像素，并记下差异区域。"""
     so = [i for i, p in enumerate(do["P"]) if p["kind"] in ("scan", "mixed")]
     sn = [i for i, p in enumerate(dn["P"]) if p["kind"] in ("scan", "mixed")]
@@ -589,16 +598,8 @@ def _page_blocks(do, dn, hunks):
                 o2n[p] = (q, v)
     n2o = {q: x[0] for q, x in n2o.items()}
     o2n = {p: x[0] for p, x in o2n.items()}
-    pool = defaultdict(list)                     # 扫描页：图片相同就是同一页
-    for p, P in enumerate(do["P"]):
-        if P["kind"] == "scan" and p not in o2n:
-            pool[P["img"]].append(p)
-    for q, P in enumerate(dn["P"]):
-        if P["kind"] == "scan" and q not in n2o and pool.get(P["img"]):
-            p = pool[P["img"]].pop(0)
-            n2o[q], o2n[p] = p, q
-    co = [p for p, P in enumerate(do["P"]) if P["kind"] == "scan" or nwo[p]]
-    cn = [q for q, P in enumerate(dn["P"]) if P["kind"] == "scan" or nwn[q]]
+    co = [p for p in range(len(do["P"])) if nwo[p]]     # 只看有正文的页：扫描页不参与整页增删判断
+    cn = [q for q in range(len(dn["P"])) if nwn[q]]
 
     def runs(content, mapped):
         out, cur = [], []

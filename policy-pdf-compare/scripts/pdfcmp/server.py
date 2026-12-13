@@ -1,5 +1,5 @@
 # 可交互的审核页：只在本机 127.0.0.1 上开一个服务，全程只有一个。
-# 页面里逐条确认“交付 / 不交付”，最后点按钮生成 交付文档.docx / .xlsx。
+# 页面里逐条确认“交付 / 不交付”，最后点按钮生成 交付文档.docx。
 import sys, json, time, pathlib, subprocess, webbrowser, urllib.request
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from common import read_json, write_json, log, VERSION
@@ -93,6 +93,13 @@ class H(BaseHTTPRequestHandler):
                     hm[i] = v
                 else:
                     hm.pop(i, None)
+            add = [i for i, v in dec.items() if v == "include"]
+            if add:                       # 用户加回来的条目：当场截图，刷新后就能看到
+                try:
+                    import shots
+                    shots.ensure(st, out, ids=add)
+                except Exception as e:
+                    log("加回交付时截图失败：" + type(e).__name__)
             st["confirmed"] = False
             write_json(out / ".pdfcmp" / "state.json", st)
             return self._json(dict(ok=True))
@@ -108,9 +115,8 @@ _last = [time.time()]
 
 def serve():
     """后台运行审核服务（由 open 在后台启动，不开终端窗口）。已有一个在跑就不再开。"""
-    if sys.stdout is None or sys.stderr is None:      # pythonw 下没有控制台：输出写日志
-        LOG.parent.mkdir(parents=True, exist_ok=True)
-        sys.stdout = sys.stderr = open(LOG, "a", encoding="utf-8")
+    import bg
+    bg.quiet_stdio(LOG)
     import threading
     p = running()
     if p and _ping(p) == VERSION:
@@ -143,18 +149,8 @@ def serve():
 
 def _spawn():
     """在后台启动 serve：不开终端窗口，不占用当前终端，输出写到 ~/.pdfcmp/server.log。"""
-    main = str(pathlib.Path(__file__).resolve().parent)
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    lf = open(LOG, "a", encoding="utf-8")
-    if sys.platform.startswith("win"):
-        exe = pathlib.Path(sys.executable)
-        pw = exe.with_name("pythonw.exe")           # pythonw 不带控制台窗口
-        flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-        subprocess.Popen([str(pw if pw.exists() else exe), main, "serve"], creationflags=flags,
-                         stdin=subprocess.DEVNULL, stdout=lf, stderr=lf, close_fds=True)
-    else:
-        subprocess.Popen([sys.executable, main, "serve"], start_new_session=True,
-                         stdin=subprocess.DEVNULL, stdout=lf, stderr=lf, close_fds=True)
+    import bg
+    bg.spawn(["serve"], LOG)
 
 
 def open_page(browser=True):

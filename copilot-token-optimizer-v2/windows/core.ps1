@@ -12,15 +12,15 @@ $script:TODefaults = [ordered]@{
   enabled             = $true
   smallResultChars    = 1200     # 短于此字符数：原样放行，不影响前缀缓存
   largeResultChars    = 12000    # 达到此字符数：large 模式，只留首尾预览
-  mediumHeadChars     = 4096     # medium 模式保留开头字符数
-  mediumTailChars     = 1024     # medium 模式保留结尾字符数
-  previewChars        = 1000     # large 模式首尾预览总字符数
-  keepErrorLines      = 40       # large 模式额外保留被省略部分的报错行（0 关闭）
+  mediumHeadChars     = 6000     # medium 模式保留开头字符数
+  mediumTailChars     = 2000     # medium 模式保留结尾字符数
+  previewChars        = 2000     # large 模式首尾预览总字符数
+  keepErrorLines      = 60       # large 模式额外保留被省略部分的报错行（0 关闭）
   collapseSimilar     = $true    # 合并只差数字的连续行
   retentionDays       = 14       # 存档保留天数（0 = 永久）
   compactionThreshold = 0.625    # 提前自动压缩对话的阈值
   archiveRoot         = ''       # 留空 = <COPILOT_HOME>\token-optimizer\spill
-  skipTools           = '^(edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$|retrieve_spill|token[-_]optimizer'
+  skipTools           = '^(view|grep|glob|edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$|retrieve_spill|token[-_]optimizer'
 }
 
 $script:AnsiRe  = New-Object System.Text.RegularExpressions.Regex '\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]'

@@ -124,45 +124,52 @@ def _is_run_value(C, occ):
     return True
 
 
-def build(cases):
-    """cases：[{case, do, dn, res, marks_old, marks_new}]。返回 Difference 列表（含已过滤的）。"""
-    G = {}
-    for C in cases:
-        for h in C["res"]["hunks"]:
-            occ = _occ(C, h)
-            k = h["kind"]
-            if k not in FILTERED and occ["parts"] and all(p["dk"] for p in occ["parts"]):
-                if _is_run_value(C, occ):
-                    k, occ["why"] = "data", "日期 / 编号和这次生成的日期、文件名里的编号一致，是每次生成都会变的值"
-                else:
-                    k = "data1"
-            occ["kind"] = k
-            _add(G, (k,) + _sig(C, h)[1:], k, occ)
-        for m in C["res"]["margin"]["items"]:
-            occ = dict(case=C["case"], kind="margin", why="", parts=[dict(old=m["old"], new=m["new"], dk=None)],
-                       old=m["old"], new=m["new"], old_para=m["old"], new_para=m["new"], section="页眉 / 页脚",
-                       pages_old=sorted({p + 1 for p, _ in m["pages"] if p is not None}), pages_new=sorted({q + 1 for _, q in m["pages"] if q is not None}),
-                       sub=m["sub"], ro=m["ro"], rn=m["rn"], p=m["p"], q=m["q"], npages=len(m["pages"]))
-            _add(G, ("margin", m["sub"], _nopn(m["old"]), _nopn(m["new"])), "margin", occ)
-        for s in C["res"]["scans"]["items"]:
-            occ = dict(case=C["case"], kind="scan", why="", parts=[], old="", new="", old_para="", new_para="",
-                       section="扫描页", pages_old=[s["p"] + 1] if s["p"] is not None else [],
-                       pages_new=[s["q"] + 1] if s["q"] is not None else [], sub=s["sub"], box=s["box"],
-                       p=s["p"], q=s["q"], mixed=s.get("mixed", False))
-            _add(G, ("scan", s["sub"], s["p"], s["q"]), "scan", occ)
-        for b in C["res"].get("blocks", []):
-            add = b["sub"] == "add"
-            pg = b["new_pages"] if add else b["old_pages"]
-            first = page_text(C["dn"] if add else C["do"], pg[0])
-            occ = dict(case=C["case"], kind="pages_" + b["sub"], why="", parts=[], old="" if add else clip_words(first.split(), 80),
-                       new=clip_words(first.split(), 80) if add else "", old_para="" if add else clip_words(first.split(), 200),
-                       new_para=clip_words(first.split(), 200) if add else "", section="整页新增" if add else "整页删除",
-                       pages_old=[b["anchor"] + 1] if add else [p + 1 for p in pg], pages_new=[q + 1 for q in pg] if add else [b["anchor"] + 1],
-                       cover_old=[] if add else [p + 1 for p in pg], cover_new=[q + 1 for q in pg] if add else [],
-                       pairs=b["pairs"], npages=len(pg))
-            _add(G, ("pages", b["sub"], mask(b["sig"]), len(pg)), "pages_" + b["sub"], occ)
+def collect(C):
+    """一个 case 里的所有差异 → [(归组签名, 类别, 出现位置)]。在并行的子进程里算，只把这个小结果传回主进程。"""
+    items = []
+    for h in C["res"]["hunks"]:
+        occ = _occ(C, h)
+        k = h["kind"]
+        if k not in FILTERED and occ["parts"] and all(p["dk"] for p in occ["parts"]):
+            if _is_run_value(C, occ):
+                k, occ["why"] = "data", "日期 / 编号和这次生成的日期、文件名里的编号一致，是每次生成都会变的值"
+            else:
+                k = "data1"
+        occ["kind"] = k
+        items.append(((k,) + _sig(C, h)[1:], k, occ))
+    for m in C["res"]["margin"]["items"]:
+        occ = dict(case=C["case"], kind="margin", why="", parts=[dict(old=m["old"], new=m["new"], dk=None)],
+                   old=m["old"], new=m["new"], old_para=m["old"], new_para=m["new"], section="页眉 / 页脚",
+                   pages_old=sorted({p + 1 for p, _ in m["pages"] if p is not None}), pages_new=sorted({q + 1 for _, q in m["pages"] if q is not None}),
+                   sub=m["sub"], ro=m["ro"], rn=m["rn"], p=m["p"], q=m["q"], npages=len(m["pages"]))
+        items.append((("margin", m["sub"], _nopn(m["old"]), _nopn(m["new"])), "margin", occ))
+    for s in C["res"]["scans"]["items"]:
+        occ = dict(case=C["case"], kind="scan", why="", parts=[], old="", new="", old_para="", new_para="",
+                   section="扫描页", pages_old=[s["p"] + 1] if s["p"] is not None else [],
+                   pages_new=[s["q"] + 1] if s["q"] is not None else [], sub=s["sub"], box=s["box"],
+                   p=s["p"], q=s["q"], mixed=s.get("mixed", False))
+        items.append((("scan", s["sub"], s["p"], s["q"]), "scan", occ))
+    for b in C["res"].get("blocks", []):
+        add = b["sub"] == "add"
+        pg = b["new_pages"] if add else b["old_pages"]
+        first = page_text(C["dn"] if add else C["do"], pg[0])
+        occ = dict(case=C["case"], kind="pages_" + b["sub"], why="", parts=[], old="" if add else clip_words(first.split(), 80),
+                   new=clip_words(first.split(), 80) if add else "", old_para="" if add else clip_words(first.split(), 200),
+                   new_para=clip_words(first.split(), 200) if add else "", section="整页新增" if add else "整页删除",
+                   pages_old=[b["anchor"] + 1] if add else [p + 1 for p in pg], pages_new=[q + 1 for q in pg] if add else [b["anchor"] + 1],
+                   cover_old=[] if add else [p + 1 for p in pg], cover_new=[q + 1 for q in pg] if add else [],
+                   pairs=b["pairs"], npages=len(pg))
+        items.append((("pages", b["sub"], mask(b["sig"]), len(pg)), "pages_" + b["sub"], occ))
+    return items
 
-    n_cases = len(cases)
+
+def build(case_items, n_cases):
+    """case_items：按 case 顺序排好的 collect() 结果。返回 Difference 列表（含已过滤的）。"""
+    G = {}
+    for items in case_items:
+        for sig, kind, occ in items:
+            _add(G, sig, kind, occ)
+
     diffs = []
     for g in G.values():
         if g["kind"] == "data1" and len(g["occ"]) >= 2:
@@ -273,7 +280,7 @@ def cover(diffs):
     1) 页脚版本号变了的页范围里，其他所有改动都归到这条版本号变化里，不单独截图；
     2) 整页新增 / 删除的那几页里的改动，归到这条整页新增 / 删除里；
     3) 版本号范围以外的改动照常单独交付。
-    归进去的不会丢：审核页“没放进交付的”和 Excel 里都列着，写明归到了哪一条。返回归进去的条数。"""
+    归进去的不会丢：审核页“没放进交付的”里都列着，写明归到了哪一条。返回归进去的条数。"""
     rules = defaultdict(list)
     for g in diffs:
         if g["filtered"]:

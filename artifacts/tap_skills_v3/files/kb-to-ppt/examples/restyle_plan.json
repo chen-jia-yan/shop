@@ -1,0 +1,15 @@
+{
+  "_说明": "示例改造单：把一份橙色系 PPT 换成深蓝稳重，字体统一为微软雅黑，每页右上角加 Logo、左下角加页脚。内容和位置都不动。logo.png 换成真实文件路径（相对本文件）。",
+  "palette": "navy",
+  "keep_colors": [],
+  "fonts": {
+    "heading": {"latin": "Arial", "ea": "微软雅黑"},
+    "body": {"latin": "Arial", "ea": "微软雅黑"}
+  },
+  "force_fonts": true,
+  "master": {
+    "background": "#FFFFFF",
+    "logo": {"file": "logo.png", "pos": "top_right", "width_in": 1.1},
+    "footer": {"text": "富卫人寿 | 内部资料", "color": "muted", "size_pt": 10}
+  }
+}

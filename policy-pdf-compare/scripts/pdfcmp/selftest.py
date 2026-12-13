@@ -62,12 +62,22 @@ def doc_pair(c, pno_old, pno_new, amt_old, amt_new):
     return old, new
 
 
+def _pngs(out):
+    d = out / ".pdfcmp" / "shots"
+    return sorted(p.name for p in d.glob("*.png")) if d.exists() else []
+
+
 def main():
-    import os
-    os.environ["PDFCMP_NO_OPEN"] = "1"      # 自测不打开浏览器、不启动后台服务
-    import __main__ as M
+    import os, time
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="pdfcmp_selftest_"))
+    os.environ["PDFCMP_NO_OPEN"] = "1"                  # 自测不打开浏览器、不启动后台服务
+    os.environ["PDFCMP_CACHE"] = str(tmp / "cache")     # 自测用自己的缓存，不影响正式缓存（并行子进程也读这个）
+    import __main__ as M
+    import model, ai, export, shots
+    print(f"policy-pdf-compare {M.VERSION} 自测（CPU {os.cpu_count()}）", flush=True)
+    model.CACHE = tmp / "cache"
     last = M.LAST.read_bytes() if M.LAST.exists() else None
+    NS = lambda **k: argparse.Namespace(**{**dict(cases=None, jobs=1), **k})
     try:
         od, nd, out = tmp / "old", tmp / "new", tmp / "out"
         od.mkdir(); nd.mkdir()
@@ -76,14 +86,16 @@ def main():
             # 版本号只在第 1–2 页变了；第 3 页以后两边都是 V000000A
             make_pdf(od / f"Case{c}_PolS_{po}_8_{po}_20261019200226.pdf", o, ["V042024H"] * 2 + ["V000000A"] * 2, [1, 2, 3, 4])
             make_pdf(nd / f"Case{c}_PolS_{pn}_6_{pn}_20261103120751.pdf", n, ["V112026I"] * 2 + ["V000000A"] * 3, [1, 2, 3, None, 4])
-        print("1. 对比", flush=True)
-        M.run(argparse.Namespace(old=str(od), new=str(nd), out=str(out), cases=None))
+        print("1. 对比（还不截图）", flush=True)
+        r = M.run_job(NS(old=str(od), new=str(nd), out=str(out)))
         st = read_json(out / ".pdfcmp" / "state.json")
         D = st["diffs"]
         live = [g for g in D if not g["filtered"]]
         kept = [g for g in live if not g.get("covered_by")]
         cats = sorted(g["kind"] for g in kept)
         ok("自检：每个 case 都拼得回新版", all(ck["ok"] for ck in st["checks"].values()), st["checks"])
+        ok("结论：有 Difference，进入 AI 核对", r["verdict"] == "review" and any("有 Difference 的 case 2 个" in x for x in r["lines"]), r["lines"])
+        ok("对比完不截图（截图等 AI 判断完再做）", _pngs(out) == [], _pngs(out))
         ok("页眉页脚认出来了（每页 3 种）", all(s["hf_kinds"][0] >= 2 for s in st["stats"].values()), [s["hf_kinds"] for s in st["stats"].values()])
         ok("交付正好 3 条：版本号、整页新增、版本号范围以外的整节新增", cats == sorted(["margin", "pages_add", "section_add"]), cats)
         by = {g["kind"]: g for g in kept}
@@ -103,10 +115,6 @@ def main():
         if pa:
             o = pa["occ"][0]
             ok("整页新增：新版第 4 页，两个 case 合成一条", o["cover"]["new"] == [[4, 4]] and pa["cases"] == [1, 2], (o["cover"], pa["cases"]))
-            s1, s2 = o.get("shot") or {}, o.get("shot2") or {}
-            ok("整页新增截两组：旧版第 4 页 | 新版第 4 页（开始），旧版第 4 页 | 新版第 5 页（重新一致）",
-               (s1.get("old", {}).get("page"), s1.get("new", {}).get("page"), s2.get("old", {}).get("page"), s2.get("new", {}).get("page")) == (4, 4, 4, 5),
-               (s1, s2))
             ag = next((g for g in live if g["kind"] == "add" and "Endorsement" in g["occ"][0]["new_para"]), None)
             ok("新增页上的文字归入整页新增那一条", ag is not None and ag.get("covered_by") == pa["id"], ag and ag.get("covered_by"))
         if "section_add" in by:
@@ -116,17 +124,18 @@ def main():
         ok("挪位置的段落被认出来", "moved" in fk, fk)
         ok("只有标点不同被单独归类（不进交付，但要 AI 确认）", "punct" in fk, fk)
         ok("页码不算差异", all(s["margin"].get("page_counter", 0) == 0 for s in st["stats"].values()) and len([g for g in kept if g["kind"] == "margin"]) == 1)
-        shots = [g["occ"][0].get("shot", {}) for g in kept]
-        ok("每条都有两边截图", all(s.get("old", {}).get("png") and s.get("new", {}).get("png") for s in shots), shots)
-        ok("还不是最终版时不出 Word / Excel", not (out / "交付文档.docx").exists())
+        fa = read_json(out / ".pdfcmp" / "for_ai.json")
+        ok("给 AI 的材料里没有截图，过滤项只要确认 挪位置 / 读取顺序 / 标点",
+           "screenshot_old" not in json.dumps(fa["differences"]) and {x["category"] for x in fa["filtered_to_review"]} <= {"只是挪了位置", "读取顺序不同", "只有标点不同"}
+           and len(fa["filtered_to_review"]) > 0, [x["category"] for x in fa["filtered_to_review"]])
+        ok("还不是最终版时不出 Word", not (out / "交付文档.docx").exists())
 
-        print("2. AI 判断与验收", flush=True)
+        print("2. AI 判断 → 截图 → 验收", flush=True)
         ids = [g["id"] for g in kept]
         ev = lambda g: (g["occ"][0]["parts"][0]["new"] or g["occ"][0]["parts"][0]["old"]) if g["occ"][0]["parts"] else ""
-        fids = [g["id"] for g in D if g["filtered"] and g["kind"] in ("data", "moved", "reorder", "punct")]
+        fids = [g["id"] for g in D if g["filtered"] and g["kind"] in ai.REVIEW_KINDS]
         good = dict(judge={g["id"]: {"real": True, "evidence": ev(g)} for g in kept}, title={i: "T " + i for i in ids},
-                    desc={i: "Changed, please confirm." for i in ids}, shot_ok={i: True for i in ids}, filter_ok=fids,
-                    group={i: "2 Wording changes" for i in ids})
+                    desc={i: "Changed, please confirm." for i in ids}, filter_ok=fids, group={i: "2 Wording changes" for i in ids})
         bad = json.loads(json.dumps(good))
         bad["desc"][ids[0]] = "This is not a real change, only a line break."
         bad["desc"][ids[1]] = "“zzz never written” was changed."
@@ -136,27 +145,49 @@ def main():
         write_json(tmp / "bad.json", bad)
         M.edit(argparse.Namespace(file=str(tmp / "bad.json"), out=str(out)))
         st = read_json(out / ".pdfcmp" / "state.json")
-        import ai
-        r = ai.redact("Name of Policyowner 保單持有人姓名: CHAN TAI MAN Policy Number(s) 16133912 email a.b@x.com HKD650,000 ABDOMINAL AND DIGESTIVE SYSTEM")
-        ok("给 AI 的文字遮掉姓名、保单号、邮箱，金额和正文标题不动", "CHAN" not in r and "[NAME]" in r and "16133912" not in r and "[EMAIL]" in r
-           and "HKD650,000" in r and "ABDOMINAL AND DIGESTIVE SYSTEM" in r, r)
+        rr = ai.redact("Name of Policyowner 保單持有人姓名: CHAN TAI MAN Policy Number(s) 16133912 email a.b@x.com HKD650,000 ABDOMINAL AND DIGESTIVE SYSTEM")
+        ok("给 AI 的文字遮掉姓名、保单号、邮箱，金额和正文标题不动", "CHAN" not in rr and "[NAME]" in rr and "16133912" not in rr and "[EMAIL]" in rr
+           and "HKD650,000" in rr and "ABDOMINAL AND DIGESTIVE SYSTEM" in rr, rr)
         P = ai.problems(st)
         ok("说明写“不是真变化”还留在交付里：拦下", any("不是真变化" in x for x in P), P)
         ok("说明引用了原文里没有的字：拦下", any("找不到" in x for x in P), P)
         ok("judge 没写 evidence（没逐条看）：拦下", any("evidence" in x for x in P), P)
-        ok("不通过时没有 Word", not (out / "交付文档.docx").exists())
+        ok("AI 没核对完：不截图、不出 Word", _pngs(out) == [] and not (out / "交付文档.docx").exists(), _pngs(out))
         write_json(tmp / "good.json", good)
         M.edit(argparse.Namespace(file=str(tmp / "good.json"), out=str(out)))
         st = read_json(out / ".pdfcmp" / "state.json")
-        ok("全部写好后验收通过", ai.problems(st) == [], ai.problems(st))
+        risky = st.get("shot_risk", {})
+        if risky:                                          # 工具标了风险的截图：AI 看过后写 shot_ok
+            write_json(tmp / "shot.json", dict(shot_ok={i: True for i in risky}))
+            M.edit(argparse.Namespace(file=str(tmp / "shot.json"), out=str(out)))
+            st = read_json(out / ".pdfcmp" / "state.json")
+        ok("全部写好后验收通过（“只是换行”“每次生成都会变的值”不用 AI 确认）", ai.problems(st) == [], ai.problems(st))
         pg = ai.progress(st)
         ok("进度每一项都是 N/N", all(v.split("/")[0] == v.split("/")[1] for v in pg.values()), pg)
+        st_np = json.loads(json.dumps(st))
+        pid = [g["id"] for g in st_np["diffs"] if g["kind"] == "punct"]
+        st_np["edits"]["filter_ok"] = [i for i in st_np["edits"].get("filter_ok", []) if i not in pid]
+        ok("“只有标点不同”仍然要 AI 确认", pid and any(pid[0] in x for x in ai.problems(st_np)), pid)
+        mem = shots.members_to_shoot(st)
+        want = sum(2 + (2 if m["occ"][0].get("shot2") else 0) for m in mem)
+        ok("只给最终交付的条目截图（张数正好）", len(_pngs(out)) == want, (len(_pngs(out)), want))
+        sk = {g["kind"]: g["occ"][0].get("shot") or {} for g in st["diffs"] if g["id"] in ids}
+        ok("每条交付的都有两边截图", all(s.get("old", {}).get("png") and s.get("new", {}).get("png") for s in sk.values()), sk)
+        pa2 = next((g for g in st["diffs"] if g["kind"] == "pages_add"), None)
+        if pa2:
+            s1, s2 = pa2["occ"][0].get("shot") or {}, pa2["occ"][0].get("shot2") or {}
+            ok("整页新增截两组：旧版第 4 页 | 新版第 4 页（开始），旧版第 4 页 | 新版第 5 页（重新一致）",
+               (s1.get("old", {}).get("page"), s1.get("new", {}).get("page"), s2.get("old", {}).get("page"), s2.get("new", {}).get("page")) == (4, 4, 4, 5),
+               (s1, s2))
+        sa = sk.get("section_add", {}).get("new", {}).get("png")
+        if sa:
+            w, h = export._png_size(out / ".pdfcmp" / "shots" / sa)
+            ok("截图够大、够全：高度至少 380pt，左右是整页宽", h >= shots.MIN_H * shots.ZOOM * 0.95 and w >= 560 * shots.ZOOM, (w, h))
         inc0, out0 = ai.final_list(st)
         ok("归入版本号 / 整页的那几条在“没放进交付的”里，写明归到哪一条", all(any(g["id"] == x["id"] and "已归入" in w for x, w in out0) for g in live if g.get("covered_by")), [w for _, w in out0])
-        import export
         ok("AI 核对完、用户还没确认时不出 Word", not (out / "交付文档.docx").exists())
         page = export.render_html(st, out, interactive=True)
-        ok("审核页可交互：有“生成交付”按钮和“不交付 / 加回交付”按钮", "id='gen'" in page and "decide(" in page and "加回交付" in page)
+        ok("审核页可交互：有“生成交付 Word”按钮和“不交付 / 加回交付”按钮", "id='gen'" in page and "decide(" in page and "加回交付" in page and "Excel" not in page)
         import server, threading, urllib.request
         from http.server import HTTPServer
         srv = HTTPServer(("127.0.0.1", 0), server.H)       # 临时端口，只在本机，测完就关
@@ -170,11 +201,15 @@ def main():
             ok("审核服务：只在本机 127.0.0.1，能打开审核页", False, type(e).__name__ + " " + str(e))
         finally:
             srv.shutdown(); srv.server_close()
-        ok("后台启动不开终端窗口（Windows 用 pythonw + CREATE_NO_WINDOW）", callable(getattr(server, "_spawn", None)) and server.IDLE_MIN > 0)
         res = export.generate(st, out)
-        ok("在审核页点“生成”：生成 Word 和 Excel", res.get("ok") and (out / "交付文档.docx").exists() and (out / "交付文档.xlsx").exists(), res)
+        ok("在审核页点“生成”：只生成 Word，不再有 Excel", res.get("ok") and (out / "交付文档.docx").exists() and not (out / "交付文档.xlsx").exists(), res)
         x = (out / "交付文档.docx").read_bytes()
         ok("Word 文件不是空的", len(x) > 20000, len(x))
+        mv = next((g for g in st["diffs"] if g["kind"] == "moved"), None)
+        if mv:
+            shots.ensure(st, out, ids=[mv["id"]])
+            ok("用户点“加回交付”时当场截图", (mv["occ"][0].get("shot") or {}).get("new", {}).get("png") in _pngs(out) or
+               (mv["occ"][0].get("shot") or {}).get("old", {}).get("png") in _pngs(out), mv["occ"][0].get("shot"))
         write_json(tmp / "nr.json", dict(judge={ids[0]: {"real": False, "reason": "same text"}}))
         M.edit(argparse.Namespace(file=str(tmp / "nr.json"), out=str(out)))
         st = read_json(out / ".pdfcmp" / "state.json")
@@ -185,11 +220,49 @@ def main():
         st = read_json(out / ".pdfcmp" / "state.json")
         ok("用户加回来：重新放进交付", ids[0] in [g["id"] for g in ai.final_list(st)[0]])
 
-        print("3. 重跑结果不变", flush=True)
-        M.run(argparse.Namespace(old=str(od), new=str(nd), out=str(out), cases=None))
+        print("3. 重跑、缓存、并行：结果不变", flush=True)
+        M.run_job(NS(old=str(od), new=str(nd), out=str(out)))
         st2 = read_json(out / ".pdfcmp" / "state.json")
         ok("同样的输入，id 不变", sorted(g["id"] for g in st2["diffs"]) == sorted(g["id"] for g in st["diffs"]))
         ok("重跑保留 AI 已写的内容", st2["edits"].get("title", {}).get(ids[1]) == "T " + ids[1])
+        ok("第二次读取用了缓存（4 份 PDF 全部命中），结果和不用缓存完全一致",
+           st2["timing"]["cache_hits"] == 4 and M.compare_states(st, st2) == [], (st2["timing"], M.compare_states(st, st2)[:5]))
+        ok("重跑后旧截图清掉，等 AI 核对完再截", _pngs(out) == [], _pngs(out))
+        out2 = tmp / "out2"
+        model.CACHE = tmp / "cache_none"                     # 并行这一次不用缓存，各进程自己读 PDF
+        os.environ["PDFCMP_CACHE"] = str(tmp / "cache_none")
+        M.run_job(NS(old=str(od), new=str(nd), out=str(out2), jobs=2))
+        st3 = read_json(out2 / ".pdfcmp" / "state.json")
+        ok("2 个进程并行和 1 个进程的结果完全一致（公司电脑不允许多进程时这一项会失败：正式对比加 --jobs 1 即可）", st3["timing"]["jobs"] == 2 and M.compare_states(st2, st3) == [],
+           (st3["timing"], M.compare_states(st2, st3)[:5]))
+
+        print("4. 没有 Difference：直接结束", flush=True)
+        sd_, sn_, out3 = tmp / "same_old", tmp / "same_new", tmp / "out3"
+        sd_.mkdir(); sn_.mkdir()
+        src = sorted(od.glob("Case1_*.pdf"))[0]
+        shutil.copy(src, sd_ / src.name); shutil.copy(src, sn_ / src.name)
+        r3 = M.run_job(NS(old=str(sd_), new=str(sn_), out=str(out3)))
+        st4 = read_json(out3 / ".pdfcmp" / "state.json")
+        ok("两份内容相同：结论“没有 Difference”，不需要 AI、不截图", r3["verdict"] == "none" and ai.problems(st4) == [] and _pngs(out3) == []
+           and any("没有 Difference" in x for x in r3["lines"]), r3["lines"])
+        page = export.render_html(st4, out3, interactive=True)
+        ok("没有 Difference 时审核页醒目写明，并列出每个 case", "没有 Difference" in page and "与旧版一致" in page)
+        res = export.generate(st4, out3)
+        ok("没有 Difference 也能生成一页留档 Word", res.get("ok") and res.get("n") == 0 and (out3 / "交付文档.docx").exists(), res)
+
+        print("5. 后台对比的等待逻辑", flush=True)
+        jf = out3 / ".pdfcmp" / "job.json"
+        write_json(jf, dict(status="done", verdict="none", lines=["x"], at=time.time(), beat=time.time()))
+        ok("后台对比完成：status 直接给出结论", M._wait(out3, 5) == 0)
+        write_json(jf, dict(status="running", at=time.time() - 999, beat=time.time() - 999, done=1, total=2))
+        try:
+            M._wait(out3, 5); stale = False
+        except SystemExit:
+            stale = True
+        ok("后台对比意外停止：提示重新运行，不会一直等", stale)
+        write_json(jf, dict(status="running", at=time.time(), beat=time.time(), done=1, total=2))
+        t0 = time.time()
+        ok("还没完成：最多等到设定时间就返回（不超过 Copilot 的 300 秒）", M._wait(out3, 3) == 0 and time.time() - t0 < 10)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         if last is not None:

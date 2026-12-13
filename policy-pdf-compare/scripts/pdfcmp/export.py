@@ -1,4 +1,4 @@
-# 产物：审核页（差异汇总.html）、交付文档.docx、交付文档.xlsx
+# 产物：审核页（本机服务现场生成，可交互）和 交付文档.docx（用户在审核页确认后点按钮生成）
 import re, html, struct
 from ai import final_list, problems, progress, SHOTS_PER_DIFF
 from common import read_json
@@ -65,6 +65,10 @@ def write_docx(state, path, shot_dir):
 
     doc.add_heading("Policy document comparison", level=1)
     doc.add_paragraph(f"Cases compared: {len(state['cases'])}    Differences: {len(items)}")
+    if not items:                        # 没有 Difference：一页说明，留档用
+        doc.add_paragraph("No difference found. In every case compared, the new version has the same content as the old version "
+                          "(line breaks, reading order and generated values such as policy number and issue date are not counted).")
+        doc.add_paragraph("Cases: " + ", ".join("Case" + str(c) for c in state["cases"]))
     last_grp = None
     for n, g in enumerate(items, 1):
         gl = _group(state, g)
@@ -110,7 +114,7 @@ def write_docx(state, path, shot_dir):
                     c.width = Cm(13.6)
                 if s.get("png") and (shot_dir / s["png"]).exists():
                     w, hgt = _png_size(shot_dir / s["png"])
-                    width = 13.2 if hgt / w * 13.2 <= 14.5 else 14.5 * w / hgt
+                    width = 13.4 if hgt / w * 13.4 <= 15.8 else 15.8 * w / hgt     # 尽量大：宽 13.4cm 或高 15.8cm
                     cell.paragraphs[0].add_run().add_picture(str(shot_dir / s["png"]), width=Cm(width))
                 else:
                     cell.paragraphs[0].add_run(s.get("note") or "No screenshot")
@@ -120,38 +124,6 @@ def write_docx(state, path, shot_dir):
         if len(g.get("merged", [])) >= SHOTS_PER_DIFF:
             doc.add_paragraph(f"Screenshots show the first {SHOTS_PER_DIFF} places; other places are listed under “Also at”.")
     doc.save(str(path))
-
-
-def write_xlsx(state, path):
-    from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font
-    items, out = final_list(state)
-    clean = lambda s: _BAD.sub("", str(s or ""))
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Differences"
-    ws.append(["No.", "Group", "Category", "Title", "Description", "Sample case", "Old page", "New page", "Section", "Changes (old → new)"])
-    for n, g in enumerate(items, 1):
-        o = g["occ"][0]
-        t, d = _texts(state, g)
-        ch = "\n".join(f"“{p['old']}” → “{p['new']}”" for p in o["parts"][:20])
-        ch += "".join("\nAlso at: " + x for x in _also(g)) + "".join("\n" + x for x in _cover_lines(state, g))
-        ws.append([n, clean(_group(state, g)), CAT_EN.get(g["kind"], g["kind"]), clean(t), clean(d), _cases(g), _pages(o, "old"), _pages(o, "new"),
-                   clean(o.get("section")), clean(ch)])
-    ws2 = wb.create_sheet("Not delivered")
-    ws2.append(["Ref", "Reason", "Sample case", "Changes (old → new)"])
-    for g, why in out:
-        o = g["occ"][0]
-        ws2.append([g["no"], clean(why), _cases(g), clean("\n".join(f"“{p['old']}” → “{p['new']}”" for p in o["parts"][:10]))])
-    for w in (ws, ws2):
-        for col, width in zip("ABCDEFGHIJ", (6, 20, 22, 40, 70, 18, 10, 10, 30, 70)):
-            w.column_dimensions[col].width = width
-        for row in w.iter_rows():
-            for c in row:
-                c.alignment = Alignment(wrap_text=True, vertical="top")
-        for c in w[1]:
-            c.font = Font(bold=True)
-    wb.save(str(path))
 
 
 _CSS = """body{font:14px/1.55 -apple-system,'Segoe UI','Microsoft YaHei',sans-serif;margin:0;background:#f6f5f2;color:#222}
@@ -174,52 +146,77 @@ def _changes(o):
 
 
 def _pair(o, key_="shot"):
-    sh = o.get(key_) or {}
+    sh = o.get(key_)
+    if not sh:
+        return ""                       # 没放进交付的条目不截图：只看文字；点“加回交付”时现场截图
     cells = []
     for side, label in (("old", "旧版（基线）"), ("new", "新版")):
         s = sh.get(side) or {}
-        img = f"<img loading='lazy' src='/shots/{_e(s['png'])}'>" if s.get("png") else f"<div class='meta'>{_e(s.get('note') or '没有截图')}</div>"
+        img = f"<a href='/shots/{_e(s['png'])}' target='_blank'><img loading='lazy' src='/shots/{_e(s['png'])}'></a>" if s.get("png") \
+            else f"<div class='meta'>{_e(s.get('note') or '没有截图')}</div>"
         cells.append(f"<div><div class='cap'>{label} · Case{o['case']} · 第 {_e(s.get('page') or '-')} 页 {_e(s.get('note'))}</div>{img}</div>")
     return "<div class='pair'>" + "".join(cells) + "</div>"
 
 
 _JS = """
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});return r.json();}
-async function decide(id,v){await post('/api/decide',{human:{[id]:v}});location.reload();}
+async function decide(id,v){document.body.style.cursor='wait';await post('/api/decide',{human:{[id]:v}});location.reload();}
 async function gen(){
-  const btn=document.getElementById('gen');btn.disabled=true;btn.textContent='正在生成…';
+  const btn=document.getElementById('gen');const t0=btn.textContent;btn.disabled=true;btn.textContent='正在生成…';
   const r=await post('/api/generate');const box=document.getElementById('msg');
-  if(r.ok){box.className='card ok';box.innerHTML='<b>已生成 '+r.n+' 条：</b><br>'+r.files.join('<br>');}
+  if(r.ok){box.className='card ok';box.innerHTML='<b>已生成交付文档（'+r.n+' 条）：</b><br>'+r.files.join('<br>');}
   else{box.className='card bad';box.innerHTML='<b>'+r.msg+'</b>'+(r.problems?'<ul>'+r.problems.map(x=>'<li>'+x.replace(/</g,'&lt;')+'</li>').join('')+'</ul>'+(r.more?'<p>…另有 '+r.more+' 项</p>':''):'');}
-  btn.disabled=false;btn.textContent='确认无误，生成交付 Word / Excel';window.scrollTo(0,0);
+  btn.disabled=false;btn.textContent=t0;window.scrollTo(0,0);
 }
 """
 
 
+def _case_table(state, items):
+    """每个 case 一行：页数、自检、结果（一致 / 有 Difference）。"""
+    have = {c for g in items for c in g["cases"]}
+    rows = []
+    for c in state["cases"]:
+        s, ck = state["stats"].get(str(c), {}), state["checks"].get(str(c), {})
+        pg = s.get("pages") or ["-", "-"]
+        res = "<b style='color:#b00'>有 Difference</b>" if c in have else "与旧版一致"
+        rows.append(f"<tr><td>Case{c}</td><td>{pg[0]} / {pg[1]}</td><td>{'通过' if ck.get('ok') else '<b>不通过</b>'}</td><td>{res}</td></tr>")
+    return ("<h2>各 case 结果</h2><table><tr><th>Case</th><th>页数（旧 / 新）</th><th>自检</th><th>结果</th></tr>"
+            + "".join(rows) + "</table>")
+
+
 def render_html(state, out, interactive=True):
-    """审核页（由本机服务现场生成，可交互）：逐条确认交付 / 不交付，最后点按钮生成交付文档。"""
+    """审核页（由本机服务现场生成，可交互）：逐条确认交付 / 不交付，最后点按钮生成交付 Word。"""
     items, outl = final_list(state)
     P = problems(state)
     E = state.get("edits", {})
     hm = E.get("human", {})
     man = read_json(out / ".pdfcmp" / "manifest.json", {}) if out else {}
+    none = state.get("verdict") == "none" and not items
+    label = "生成 Word（No difference 记录，可选）" if none else "确认无误，生成交付 Word"
     h = [f"<!doctype html><meta charset='utf-8'><title>保单 PDF 差异审核</title><style>{_CSS}"
          ".bar{position:sticky;top:0;background:#f6f5f2;padding:10px 0;border-bottom:1px solid #ddd;z-index:5}"
          "button{font:inherit;padding:5px 12px;cursor:pointer}.gen{font-size:15px;padding:8px 18px;background:#1f6f43;color:#fff;border:0}"
-         ".gen:disabled{background:#999}.act{float:right}.act button{margin-left:6px}.on{background:#1f6f43;color:#fff;border:1px solid #1f6f43}</style>"
+         ".gen:disabled{background:#999}.act{float:right}.act button{margin-left:6px}"
+         ".big{font-size:20px;font-weight:600;padding:18px 20px}</style>"
          f"<script>{_JS}</script><main>",
          "<h1>保单 PDF 差异审核</h1>",
          f"<p class='meta'>{len(state['cases'])} 个 case ｜ 交付 {len(items)} 条 ｜ 未交付 {len(outl)} 条 ｜ 工具版本 {_e(state['version'])}"
          + (" ｜ <b>交付文档已生成</b>" if man.get("confirmed") and state.get("confirmed") else "") + "</p>"]
     pg = progress(state)
-    h.append("<div class='bar'><button id='gen' class='gen' onclick='gen()'>确认无误，生成交付 Word / Excel</button> "
-             f"<span class='meta'>AI 核对进度：判断 {pg['judge']} ｜ 过滤确认 {pg['filter_ok']} ｜ 截图核对 {pg['shot_ok']} ｜ "
-             f"标题说明 {pg['title_desc']} ｜ 分组 {pg['group']}</span></div>")
+    h.append(f"<div class='bar'><button id='gen' class='gen' onclick='gen()'>{label}</button> "
+             + ("" if none else f"<span class='meta'>AI 核对进度：判断 {pg['judge']} ｜ 过滤确认 {pg['filter_ok']} ｜ 截图核对 {pg['shot_ok']} ｜ "
+                f"标题说明 {pg['title_desc']} ｜ 分组 {pg['group']}</span>") + "</div>")
     h.append("<div id='msg'></div>")
+    if none:
+        h.append(f"<div class='card ok big'>没有 Difference：{len(state['cases'])} 个 case 的新版与旧版内容一致，自检全部通过。</div>"
+                 "<p class='meta'>不需要交付文档。想留档可以点上面的按钮生成一页 “No difference found” 的 Word。"
+                 "下面“已过滤的”是工具认定不算 Difference 的地方（只是换行、读取顺序、挪了位置、只有标点不同、每次生成都会变的日期 / 编号），"
+                 "可以展开抽查；其中真有需要交付的，点“加回交付”。</p>")
     if P:
-        h.append("<div class='card bad'><b>AI 还没核对完（完成后才能生成）：</b><ul>" + "".join(f"<li>{_e(x)}</li>" for x in P[:30]) + "</ul>"
+        h.append("<div class='card bad'><b>还没核对完（完成后才能生成）：</b><ul>" + "".join(f"<li>{_e(x)}</li>" for x in P[:30]) + "</ul>"
                  + (f"<p>…另有 {len(P) - 30} 项</p>" if len(P) > 30 else "") + "</div>")
-    h.append("<h2>交付的差异</h2><p class='meta'>逐条看：旧 → 新对不对、截图框得对不对、说明清不清楚。不该交付的点“不交付”。</p>")
+    if items:
+        h.append("<h2>交付的差异</h2><p class='meta'>逐条看：旧 → 新对不对、截图框得对不对、说明清不清楚。不该交付的点“不交付”。点截图可以看原图。</p>")
     for n, g in enumerate(items, 1):
         o = g["occ"][0]
         t, d = _texts(state, g)
@@ -236,7 +233,8 @@ def render_html(state, out, interactive=True):
                  + _changes(o) + _pair(o) + (_pair(o, "shot2") if o.get("shot2") else "")
                  + "".join(_changes(m["occ"][0]) + _pair(m["occ"][0]) for m in g.get("merged", [])[:SHOTS_PER_DIFF - 1]) + "</div>")
     if outl:
-        h.append("<h2>没放进交付的</h2><p class='meta'>点开看原因和截图。其实是真改动、需要单独交付的，点“加回交付”。</p>")
+        h.append(("<h2>已过滤的（不算 Difference）</h2>" if none else "<h2>没放进交付的</h2>")
+                 + "<p class='meta'>点开看原因和旧 → 新的文字。其实是真改动、需要单独交付的，点“加回交付”（会当场截图）。</p>")
         for g, why in outl:
             o = g["occ"][0]
             mine = hm.get(g["id"])
@@ -244,10 +242,8 @@ def render_html(state, out, interactive=True):
                    + (f" <button onclick=\"decide('{g['id']}','')\">撤销我的选择</button>" if mine else ""))
             h.append(f"<details><summary>{_e(g['no'])} ｜ {_e(why)} ｜ {_cases(g)} ｜ 旧版 {_pages(o, 'old')} ｜ 新版 {_pages(o, 'new')}</summary>"
                      f"<div class='card'>{btn}{_changes(o)}{_pair(o)}</div></details>")
-    h.append("<h2>自检</h2><table><tr><th>Case</th><th>拼回新版</th><th>旧版词数</th><th>相同</th></tr>")
-    for c, ck in state["checks"].items():
-        h.append(f"<tr><td>Case{c}</td><td>{'通过' if ck['ok'] else '不通过'}</td><td>{ck['words_old']}</td><td>{ck['words_equal']}</td></tr>")
-    h.append("</table><div style='height:60px'></div></main>")
+    h.append(_case_table(state, items))
+    h.append("<div style='height:60px'></div></main>")
     return "".join(h)
 
 
@@ -283,25 +279,34 @@ def _cover_lines(state, g):
     else:
         line = f"Removed pages: old p.{_rng(c['old'])} (were before new p.{o['pages_new'][0]})."
     if n:
-        line += f" {n} other change(s) on these pages are included in this difference (see Excel sheet “Not delivered”)."
+        line += f" {n} other change(s) on these pages are included in this difference."
     return [line]
 
 
 def generate(state, out):
-    """生成交付文档（审核页的按钮、selftest 都走这里）。返回 dict(ok, msg, problems, files, n)。"""
+    """生成交付文档（审核页的按钮、selftest 都走这里）：只生成 Word。返回 dict(ok, msg, problems, files, n)。"""
     import time
+    import shots
     from common import write_json
     P = problems(state)
     if P:
-        return dict(ok=False, msg="AI 还没核对完，不能生成：", problems=P[:20], more=max(0, len(P) - 20))
+        return dict(ok=False, msg="还没核对完，不能生成：", problems=P[:20], more=max(0, len(P) - 20))
+    try:
+        shots.ensure(state, out)        # 交付条目都要有截图（用户刚加回来的也补上）
+    except Exception as e:
+        return dict(ok=False, msg="截图失败：" + str(e))
+    P = problems(state)                 # 新补的截图可能有风险，需要先看图
+    if P:
+        write_json(out / ".pdfcmp" / "state.json", state)
+        return dict(ok=False, msg="有截图需要先核对：", problems=P[:20], more=max(0, len(P) - 20))
     items, _ = final_list(state)
     sd = out / ".pdfcmp" / "shots"
     try:
         write_docx(state, out / "交付文档.docx", sd)
-        write_xlsx(state, out / "交付文档.xlsx")
     except PermissionError:
-        return dict(ok=False, msg="交付文档.docx / .xlsx 正在被 Word 或 Excel 打开，请先关闭再点生成")
+        return dict(ok=False, msg="交付文档.docx 正在被 Word 打开，请先关闭再点生成")
     state["confirmed"] = True
     write_json(out / ".pdfcmp" / "state.json", state)
-    write_json(out / ".pdfcmp" / "manifest.json", dict(final=True, confirmed=True, at=time.time(), n=len(items)))
-    return dict(ok=True, n=len(items), files=[str(out / "交付文档.docx"), str(out / "交付文档.xlsx")])
+    write_json(out / ".pdfcmp" / "manifest.json", dict(final=True, confirmed=True, at=time.time(), n=len(items),
+                                                       verdict=state.get("verdict")))
+    return dict(ok=True, n=len(items), files=[str(out / "交付文档.docx")])

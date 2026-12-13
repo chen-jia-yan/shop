@@ -71,6 +71,7 @@ window.SKILLS = [
       ["智能检查", "话题式标题、数据页缺数字、强调过多、超出会议时长都会提示；--brief 一键出领导精简版"],
       ["合规", "对外材料自动插入重要提示（按保障型 / 年金 / 万能 / 分红选条目）；问答页自动列出“避免说”"],
       ["动画与图标", "41 个矢量图标按关键词自动匹配；入场动画自动依次播放，每页附演讲备注和预计时长"]
+      ["已有 PPT 换风格（新）", "在原文件上直接改：换色系、字体、母版背景、Logo、页脚，选页调序；不提取成 JSON、不重画，图片 / 截图 / SmartArt / 图表一个都不丢。换完逐页核对图片指纹、图表数据、文字、位置、备注，不一致不交付"],
     ],
     run: [
       "pip install -U python-pptx openpyxl",
@@ -79,10 +80,13 @@ window.SKILLS = [
       "python scripts/render_pptx.py examples/client_brief.json out/客户说明.pptx",
       "python scripts/render_pptx.py examples/q3_review.json out/经营汇报_橙色.pptx --theme orange",
       "python scripts/render_pptx.py examples/q3_review.json out/经营汇报_精简版.pptx --brief",
-      "python scripts/review_pptx.py out/客户说明.pptx --external"
+      "python scripts/review_pptx.py out/客户说明.pptx --external",
+      "python scripts/inspect_pptx.py 原文件.pptx --md work/结构.md                       # 已有 PPT：读结构",
+      "python scripts/restyle_pptx.py 原文件.pptx examples/restyle_plan.json -o out/新风格.pptx",
+      "python scripts/verify_pptx.py 原文件.pptx out/新风格.pptx --plan examples/restyle_plan.json   # 核对一比一"
     ],
     todo: [
-      ["evaluations/cases.md", "脚本还没实际跑过：按清单逐页核对页数、颜色、图表标注和动画"],
+      ["evaluations/cases.md", "脚本还没实际跑过：按清单逐页核对页数、颜色、图表标注和动画；D 部分用一份真实的旧 PPT（含截图、SmartArt、图表）验证换风格和核对"],
       ["tap-config/themes.json", "7 套色系逐一打开看一遍，不满意的颜色在 brand.json 调整"],
       ["tap-config/compliance.json", "合规部审定 risk_notice 重要提示条目和 qa_avoid 避免说法"],
       ["examples/q3_review.json", "Excel 联动页读取 kb-to-excel/examples，两个目录需放在一起"],

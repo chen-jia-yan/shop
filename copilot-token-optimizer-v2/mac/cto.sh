@@ -71,10 +71,10 @@ install() {
 TO_ENABLED=1        # 0 = 临时关闭压缩
 TO_SMALL=1200       # 短于此字符数原样放行
 TO_LARGE=12000      # 达到此字符数用 large 模式（只留首尾预览）
-TO_MHEAD=4096       # medium 模式保留开头字符数
-TO_MTAIL=1024       # medium 模式保留结尾字符数
-TO_PREVIEW=1000     # large 模式首尾预览总字符数
-TO_KEEP=40          # large 模式额外保留的报错行数（0 关闭）
+TO_MHEAD=6000       # medium 模式保留开头字符数
+TO_MTAIL=2000       # medium 模式保留结尾字符数
+TO_PREVIEW=2000     # large 模式首尾预览总字符数
+TO_KEEP=60          # large 模式额外保留的报错行数（0 关闭）
 TO_SIMILAR=1        # 合并只差数字的连续行（0 关闭）
 TO_RETENTION=14     # 存档保留天数（0 = 永久）
 TO_ARCHIVE=""       # 存档目录，留空 = ~/.copilot/token-optimizer/spill
@@ -82,7 +82,7 @@ EOF
   fi
 
   # matcher：编辑文件、问用户等工具的结果不会很长，直接不触发 hook
-  printf '{\n  "version": 1,\n  "hooks": {\n    "postToolUse": [\n      {\n        "type": "command",\n        "matcher": "(?!(?:edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$).*",\n        "exec": "/bin/bash",\n        "args": ["%s"],\n        "timeoutSec": 15\n      }\n    ]\n  }\n}\n' "$(json_str "$ROOT/hook.sh")" > "$HOOK_FILE"
+  printf '{\n  "version": 1,\n  "hooks": {\n    "postToolUse": [\n      {\n        "type": "command",\n        "matcher": "(?!(?:view|grep|glob|edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$).*",\n        "exec": "/bin/bash",\n        "args": ["%s"],\n        "timeoutSec": 15\n      }\n    ]\n  }\n}\n' "$(json_str "$ROOT/hook.sh")" > "$HOOK_FILE"
   [ -f "$OLD_HOOK" ] && mv -f "$OLD_HOOK" "$OLD_HOOK.disabled"
 
   mcp_res="$(mcp_edit add "$MCP_FILE" token-optimizer /bin/bash "$ROOT/mcp-server.sh")"

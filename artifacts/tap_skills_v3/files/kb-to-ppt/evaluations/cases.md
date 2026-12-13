@@ -65,3 +65,20 @@
 | C4 | “理赔投诉的情况做成汇报” | 旅程与痛点页；痛点数据来自投诉台账；改进路线图 |
 | C5 | “再给我一个领导看的精简版” | 用 `--brief`，只保留执行摘要、key 页和决策页 |
 | C6 | 用户只问“华南三季度保费多少” | 不走本流程，直接回答 |
+
+## D. 已有 PPT 换风格（不提取、不重画）
+
+用 A 部分渲染出的 `out/q3.pptx`（信赖科技蓝），或任意一份真实 PPT（建议含截图、SmartArt、图表各至少一页）：
+
+```bash
+python scripts/inspect_pptx.py out/q3.pptx --md work/结构.md
+python scripts/restyle_pptx.py out/q3.pptx examples/restyle_plan.json -o out/q3_navy.pptx
+python scripts/verify_pptx.py out/q3.pptx out/q3_navy.pptx --plan examples/restyle_plan.json
+```
+
+- 必须：核对报告“通过”；用 PowerPoint 打开，主色已换成深蓝，红 / 绿提示色未变，图片、图表、SmartArt、备注原样保留，元素位置没有移动。
+- 必须：结构.md 列出含大图的页；交付说明里写明这些图片的颜色无法替换。
+- 改造单加 `"pages": [1, 3, 2]`：新文件 3 页、顺序正确，核对按新顺序通过；PowerPoint 打开不提示修复。
+- 改造单加 `"slides": {"3": {"replace_text": {"15.0": "15.2"}}}`：只有第 3 页这一处变化，核对通过。
+- 手工把新文件里一张图片换掉再核对：必须报“图片不一致”，退出码 1。
+- 不能：把原 PPT 提取成内容 JSON 后用 render_pptx.py 重画。

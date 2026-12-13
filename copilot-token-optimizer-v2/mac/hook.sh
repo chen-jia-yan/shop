@@ -6,9 +6,9 @@ CH="${COPILOT_HOME:-$HOME/.copilot}"
 ROOT="${TOKEN_OPTIMIZER_HOME:-$CH/token-optimizer}"
 
 # 默认配置，可在 $ROOT/config.sh 里覆盖
-TO_ENABLED=1; TO_SMALL=1200; TO_LARGE=12000; TO_MHEAD=4096; TO_MTAIL=1024
-TO_PREVIEW=1000; TO_KEEP=40; TO_SIMILAR=1; TO_ARCHIVE=""
-TO_SKIP='^(edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$|retrieve_spill|token[-_]optimizer'
+TO_ENABLED=1; TO_SMALL=1200; TO_LARGE=12000; TO_MHEAD=6000; TO_MTAIL=2000
+TO_PREVIEW=2000; TO_KEEP=60; TO_SIMILAR=1; TO_ARCHIVE=""
+TO_SKIP='^(view|grep|glob|edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$|retrieve_spill|token[-_]optimizer'
 [ -f "$ROOT/config.sh" ] && . "$ROOT/config.sh"
 [ "$TO_ENABLED" = 1 ] || exit 0
 

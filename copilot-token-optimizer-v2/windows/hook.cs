@@ -17,7 +17,7 @@ public static class TokenOptimizerHook
     static readonly Regex AnsiRe = new Regex(@"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]");
     static readonly Regex DigitRe = new Regex(@"\d+");
     static readonly Regex ErrRe = new Regex(@"\b(errors?|exception|fail|failed|failure|failing|panic|traceback|fatal|assert|assertion|denied|cannot|undefined|not found|warn|warning)\b|\u9519\u8bef|\u5931\u8d25|\u5f02\u5e38|\u8b66\u544a", RegexOptions.IgnoreCase);
-    const string DefaultSkip = @"^(edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$|retrieve_spill|token[-_]optimizer";
+    const string DefaultSkip = @"^(view|grep|glob|edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$|retrieve_spill|token[-_]optimizer";
 
     public static int Main(string[] args)
     {
@@ -277,12 +277,12 @@ public static class TokenOptimizerHook
         if (n >= GetInt(cfg, "largeResultChars", 12000))
         {
             mode = "large";
-            int pv = GetInt(cfg, "previewChars", 1000);
-            H = (int)Math.Round(pv * 0.6); T = pv - H; keep = GetInt(cfg, "keepErrorLines", 40);
+            int pv = GetInt(cfg, "previewChars", 2000);
+            H = (int)Math.Round(pv * 0.6); T = pv - H; keep = GetInt(cfg, "keepErrorLines", 60);
         }
         else
         {
-            mode = "medium"; H = GetInt(cfg, "mediumHeadChars", 4096); T = GetInt(cfg, "mediumTailChars", 1024); keep = 0;
+            mode = "medium"; H = GetInt(cfg, "mediumHeadChars", 6000); T = GetInt(cfg, "mediumTailChars", 2000); keep = 0;
         }
         string body = Body(L, H, T, keep);
         id = Sha256(text);

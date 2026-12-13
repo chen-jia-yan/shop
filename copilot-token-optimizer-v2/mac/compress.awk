@@ -5,8 +5,8 @@
 BEGIN {
   RS = "\001"; BS = "\\"; CONT = "[\200-\277]"
   if (small == "") small = 1200; if (large == "") large = 12000
-  if (mhead == "") mhead = 4096; if (mtail == "") mtail = 1024
-  if (preview == "") preview = 1000; if (keep == "") keep = 40; if (similar == "") similar = 1
+  if (mhead == "") mhead = 6000; if (mtail == "") mtail = 2000
+  if (preview == "") preview = 2000; if (keep == "") keep = 60; if (similar == "") similar = 1
 }
 { s = s (NR > 1 ? RS : "") $0 }
 

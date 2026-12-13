@@ -25,7 +25,7 @@ $PsArgs = @('-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Byp
 $SkipEnv = $env:TOKEN_OPTIMIZER_SKIP_ENV -eq '1'      # 自测用：不改真实的用户环境变量
 $HookExe = Join-Path $ROOT 'hook.exe'
 # 编辑文件、问用户等工具的结果不会很长，用 matcher 直接不触发 hook，省掉进程启动
-$HookMatcher = '(?!(?:edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$).*'
+$HookMatcher = '(?!(?:view|grep|glob|edit|create|write|str_replace_editor|apply_patch|ask_user|update_todo|task|report_intent)$).*'
 $LiteFile = Join-Path (Join-Path $CH 'instructions') 'token-optimizer.instructions.md'
 
 function Write-Utf8([string]$path, [string]$text) {
