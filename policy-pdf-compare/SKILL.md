@@ -1,7 +1,7 @@
 ---
 name: policy-pdf-compare
 description: 直接比对新旧两版保单 PDF（一个或几十个 case），找出内容差异；没有 Difference 时直接结束；有的话 AI 逐条核对，工具只给最终要交付的条目截图，用户在可交互的审核页确认后生成 Word 交付文档。用户说“对比新旧 PDF / 保单对比 / 出差异文档”且给的是 PDF 文件夹或 PDF 文件时使用。
-version: "0.5.2"
+version: "0.5.3"
 ---
 
 # policy-pdf-compare（新旧保单 PDF 直接对比）

@@ -187,13 +187,29 @@ def _repeated_lines(hunks, do, dn):
     return n
 
 
+_NM_W = re.compile("^(?:[A-Z][A-Z'.\\-]*|[A-Z][a-z'.\\-]+|[\\u4e00-\\u9fff\\u3400-\\u4dbf\\u00b7]{1,6}),?$")
+
+
+def _namey(x, do, dn):
+    """这一处改动只是“一串像姓名的词 → 另一串像姓名的词”（不带数字，最多 8 个词）。
+    这种改动可能是每个 case 不同的测试姓名，不合进旁边的改动，留给归组时判断。"""
+    if not x["parts"]:
+        return False
+    for p in x["parts"]:
+        a = [w[5] for w in do["W"][p[0]:p[1]]]
+        b = [w[5] for w in dn["W"][p[2]:p[3]]]
+        if not a or not b or len(a) > 8 or len(b) > 8 or not all(_NM_W.match(w) for w in a + b):
+            return False
+    return True
+
+
 def _merge_near(hunks, do, dn):
     """同一页上挨得很近的几处内容改动合成一处：交付时是同一个截图位置，不该拆成几个 Difference。"""
     hunks.sort(key=lambda h: (h["a"], h["b"]))
     out, n = [], 0
     for h in hunks:
         q = out[-1] if out else None
-        isd = lambda x: any(len(p) > 4 and p[4] for p in x["parts"])     # 日期 / 编号的改动不合进别的改动
+        isd = lambda x: any(len(p) > 4 and p[4] for p in x["parts"]) or _namey(x, do, dn)   # 日期 / 编号、像姓名的改动不合进别的改动
         if q and q["kind"] in CONTENT and h["kind"] in CONTENT and q["parts"] and h["parts"] and not isd(q) and not isd(h):
             pa = lambda doc, i: doc["W"][min(i, len(doc["W"]) - 1)][0] if doc["W"] else 0
             same_page = pa(do, q["parts"][-1][0]) == pa(do, h["parts"][0][0]) and pa(dn, q["parts"][-1][2]) == pa(dn, h["parts"][0][2])

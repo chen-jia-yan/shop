@@ -42,6 +42,7 @@ def make_pdf(path, pages, versions, clauses):
 def doc_pair(c, pno_old, pno_new, amt_old, amt_new, nm=("CHAN TAI MAN", "LEE SIU MING", "Peter Wong", "Mary Ho")):
     A, B1, B2 = words(f"a{c}", 48), words("b", 14), words("bb", 14)
     C, M, D, E, S = words("c", 40), words("m", 20), words("d", 36), words("e", 36), words("s", 130)
+    F, G = words("f", 36), words("g", 36)     # 两个姓名之间、姓名和整节新增之间都隔开 36 个词（真实保单里姓名旁边一般没有别的改动）
     mid_old = "services are provided by a designated Medical Services provider in Hong Kong".split()
     mid_new = "services are provided by a Medical Services provider in Hong Kong".split()
     old = [[(13, "Part 1 General Provisions")] + wrap(A, 12) + [(10, f"Policy No. {pno_old}"), (10, "Issue Date: 19/10/2026")]
@@ -50,8 +51,8 @@ def doc_pair(c, pno_old, pno_new, amt_old, amt_new, nm=("CHAN TAI MAN", "LEE SIU
            [(13, "Part 2 Claims")] + wrap(D, 12) + [(10, f"Policy No. {pno_old}"),
             (10, "exclusions for conditions pre-existing at the date of claim"), (10, "\u2022 hospital benefit list item"),
             (10, "as stated in Section 4; and the schedule")],
-           [(13, "Part 3 Other Terms"), (10, "Policy schedule details"), (10, f"Name of Insured: {nm[0]}")] + wrap(E, 12)
-           + [(10, f"Prepared for {nm[2]}"), (10, "This part forms part of the policy."), (10, "End of Part 3.")]]
+           [(13, "Part 3 Other Terms")] + wrap(E, 12) + [(10, f"Name of Insured: {nm[0]}")] + wrap(F, 12)
+           + [(10, f"Prepared for {nm[2]}")] + wrap(G, 12)]
     new = [[(13, "Part 1 General Provisions")] + wrap(A, 12) + [(10, f"Policy No. {pno_new}"), (10, "Issue Date: 03/11/2026")]
            + wrap(B1 + mid_new + B2, 12),
            [(13, "Benefit Schedule"), (10, f"Aggregate limit per Disability HKD{amt_new}")] + wrap(C, 9),
@@ -59,8 +60,8 @@ def doc_pair(c, pno_old, pno_new, amt_old, amt_new, nm=("CHAN TAI MAN", "LEE SIU
             (10, "exclusions for conditions pre-"), (10, "existing at the date of claim"), (10, "hospital benefit list item"),
             (10, "as stated in Section 4, and the schedule")] + wrap(M, 10),
            [(13, "Endorsement")] + wrap(words("z", 60), 12),           # 新版插入的一整页
-           [(13, "Part 3 Other Terms"), (10, "Policy schedule details"), (10, f"Name of Insured: {nm[1]}")] + wrap(E, 12)
-           + [(10, f"Prepared for {nm[3]}"), (10, "This part forms part of the policy."), (10, "End of Part 3.")]
+           [(13, "Part 3 Other Terms")] + wrap(E, 12) + [(10, f"Name of Insured: {nm[1]}")] + wrap(F, 12)
+           + [(10, f"Prepared for {nm[3]}")] + wrap(G, 12)
            + [(13, "Supplement Extra Benefits")] + wrap(S, 12)]
     return old, new
 
@@ -144,7 +145,7 @@ def main():
         ids = [g["id"] for g in kept]
         ev = lambda g: (g["occ"][0]["parts"][0]["new"] or g["occ"][0]["parts"][0]["old"]) if g["occ"][0]["parts"] else ""
         fids = [g["id"] for g in D if g["filtered"] and g["kind"] in ai.REVIEW_KINDS]
-        good = dict(judge={g["id"]: {"real": True, "evidence": ev(g)} for g in kept}, title={i: "T " + i for i in ids},
+        good = dict(judge={g["id"]: {"real": True, "evidence": ev(g)} for g in kept}, title={i: "Title %d" % k for k, i in enumerate(ids)},
                     desc={i: "Changed, please confirm." for i in ids}, filter_ok=fids, group={i: "2 Wording changes" for i in ids})
         bad = json.loads(json.dumps(good))
         bad["desc"][ids[0]] = "This is not a real change, only a line break."
@@ -181,7 +182,8 @@ def main():
         mem = shots.members_to_shoot(st)
         want = sum(2 + (2 if m["occ"][0].get("shot2") else 0) for m in mem)
         ok("只给最终交付的条目截图（张数正好）", len(_pngs(out)) == want, (len(_pngs(out)), want))
-        sk = {g["kind"]: g["occ"][0].get("shot") or {} for g in st["diffs"] if g["id"] in ids}
+        heads = {g["id"] for g in ai.final_list(st)[0]}          # 每个 Difference 只截组头那一处（合并进来的其他位置不截）
+        sk = {g["kind"]: g["occ"][0].get("shot") or {} for g in st["diffs"] if g["id"] in heads}
         ok("每条交付的都有两边截图", all(s.get("old", {}).get("png") and s.get("new", {}).get("png") for s in sk.values()), sk)
         pa2 = next((g for g in st["diffs"] if g["kind"] == "pages_add"), None)
         if pa2:
@@ -234,7 +236,7 @@ def main():
         M.run_job(NS(old=str(od), new=str(nd), out=str(out)))
         st2 = read_json(out / ".pdfcmp" / "state.json")
         ok("同样的输入，id 不变", sorted(g["id"] for g in st2["diffs"]) == sorted(g["id"] for g in st["diffs"]))
-        ok("重跑保留 AI 已写的内容", st2["edits"].get("title", {}).get(ids[1]) == "T " + ids[1])
+        ok("重跑保留 AI 已写的内容", st2["edits"].get("title", {}).get(ids[1]) == "Title 1")
         ok("第二次读取用了缓存（4 份 PDF 全部命中），结果和不用缓存完全一致",
            st2["timing"]["cache_hits"] == 4 and M.compare_states(st, st2) == [], (st2["timing"], M.compare_states(st, st2)[:5]))
         ok("重跑后旧截图清掉，等 AI 核对完再截", _pngs(out) == [], _pngs(out))
