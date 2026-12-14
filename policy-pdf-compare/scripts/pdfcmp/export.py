@@ -166,8 +166,13 @@ del{background:#fde2e0;text-decoration:none}ins{background:#dff3e2;text-decorati
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:12px}
 .pair img{width:100%;border:1px solid var(--line);border-radius:6px;display:block;cursor:zoom-in}
 .cap{font-size:12.5px;color:var(--mute);margin-bottom:4px}
-.bucket{margin:0 0 22px}.bucket h3{font-size:15px;margin:0 0 8px;display:flex;gap:8px;align-items:center}
-.bucket h3 .n{background:var(--chip);border-radius:999px;padding:0 8px;font-size:12px;color:var(--mute);font-weight:400}
+details.bucket{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:0 0 12px}
+details.bucket>summary{cursor:pointer;list-style:none;padding:12px 16px;display:flex;gap:10px;align-items:center;font-size:15px;font-weight:600}
+details.bucket>summary::-webkit-details-marker{display:none}
+details.bucket .arr{display:inline-block;transition:transform .15s;color:var(--mute)}details.bucket[open] .arr{transform:rotate(90deg)}
+details.bucket .n{background:var(--chip);border-radius:999px;padding:0 9px;font-size:12px;color:var(--mute);font-weight:400}
+details.bucket .hint{font-size:12.5px;color:var(--mute);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+details.bucket[open]>summary{border-bottom:1px solid var(--line)}.bk-in{padding:10px 12px 6px}
 details.it{background:var(--card);border:1px solid var(--line);border-radius:9px;margin:0 0 6px}
 details.it summary{cursor:pointer;padding:8px 14px;list-style:none;display:flex;gap:10px;align-items:center;font-size:13.5px}
 details.it summary::-webkit-details-marker{display:none}
@@ -207,7 +212,10 @@ async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-
 async function decide(id,v){document.body.style.cursor='wait';await post('/api/decide',{human:{[id]:v}});location.reload();}
 function show(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t));
   document.querySelectorAll('.pane').forEach(x=>x.classList.toggle('on',x.id==='p-'+t));history.replaceState(null,'','#'+t);window.scrollTo(0,0);}
-function find(q){q=q.toLowerCase();document.querySelectorAll('#p-out details.it').forEach(d=>{d.style.display=d.textContent.toLowerCase().includes(q)?'':'none';});}
+function find(q){q=q.toLowerCase();document.querySelectorAll('#p-out details.bucket').forEach(b=>{let n=0;
+  b.querySelectorAll('details.it').forEach(d=>{const hit=d.textContent.toLowerCase().includes(q);d.style.display=hit?'':'none';n+=hit;});
+  b.style.display=n?'':'none';if(q)b.open=n>0;});}
+function fold(o){document.querySelectorAll('#p-out details.bucket').forEach(b=>b.open=o);}
 async function gen(){
   const btn=document.getElementById('gen');const t0=btn.textContent;btn.disabled=true;btn.textContent='正在生成…';
   const r=await post('/api/generate');const box=document.getElementById('msg');
@@ -217,6 +225,12 @@ async function gen(){
 }
 document.addEventListener('DOMContentLoaded',()=>{const h=location.hash.slice(1);if(h&&document.getElementById('p-'+h))show(h);});
 """
+
+
+def _bucket_hint(rows):
+    """折叠时分类名后面显示的一句提示：涉及几个 case。"""
+    cs = {c for g, _ in rows for c in g["cases"]}
+    return f"涉及 {len(cs)} 个 case"
 
 
 def _bucket(g, why):
@@ -315,12 +329,15 @@ def render_html(state, out, interactive=True):
     h.append("<section class='pane' id='p-out'>")
     if outl:
         h.append("<div class='tools'><input placeholder='搜索文字、Case、页码…' oninput='find(this.value)'>"
-                 "<span class='meta'>点开一条看旧 → 新的文字；其实是真改动、需要交付的，点“加回交付”（会当场截图）。</span></div>")
+                 "<button class='btn' onclick='fold(true)'>全部展开</button><button class='btn' onclick='fold(false)'>全部折叠</button>"
+                 "<span class='meta'>点分类名展开 / 折叠；点开一条看旧 → 新的文字；其实是真改动、需要交付的，点“加回交付”（会当场截图）。</span></div>")
         groups = {}
         for g, why in outl:
             groups.setdefault(_bucket(g, why), []).append((g, why))
         for (_, name), rows in sorted(groups.items()):
-            h.append(f"<div class='bucket'><h3>{_e(name)}<span class='n'>{len(rows)}</span></h3>")
+            opened = " open" if any(hm.get(g["id"]) for g, _ in rows) else ""     # 用户刚在这一类里操作过：保持展开
+            h.append(f"<details class='bucket'{opened}><summary><span class='arr'>\u25b8</span>{_e(name)}<span class='n'>{len(rows)}</span>"
+                     f"<span class='hint'>{_e(_bucket_hint(rows))}</span></summary><div class='bk-in'>")
             for g, why in rows:
                 o = g["occ"][0]
                 mine = hm.get(g["id"])
@@ -331,7 +348,7 @@ def render_html(state, out, interactive=True):
                          f"<span class='why'><del>{_e(first['old'][:60]) or '（无）'}</del> → <ins>{_e(first['new'][:60]) or '（无）'}</ins></span>"
                          f"<span class='meta'>{_e(_cases(g)[:40])} ｜ 旧 {_pages(o, 'old')} ｜ 新 {_pages(o, 'new')}</span></summary>"
                          f"<div class='in'><div class='meta'>{_e(why)}</div>{_changes(o)}{_pair(o)}<div style='margin-top:8px'>{btn}</div></div></details>")
-            h.append("</div>")
+            h.append("</div></details>")
     else:
         h.append("<div class='empty'>没有。</div>")
     h.append("</section>")
