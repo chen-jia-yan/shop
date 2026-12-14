@@ -268,6 +268,7 @@ def main():
         ok("后台对比完成：status 直接给出结论", M._wait(out3, 5) == 0)
         write_json(jf, dict(status="running", at=time.time() - 999, beat=time.time() - 999, done=1, total=2))
         try:
+            print("  （下面这行“✗ 后台对比没有在运行”是自测故意模拟出来的，不是失败）", flush=True)
             M._wait(out3, 5); stale = False
         except SystemExit:
             stale = True

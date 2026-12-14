@@ -84,7 +84,9 @@ def _save(state, out):
     state["confirmed"] = False
     P = ai.problems(state)
     write_json(wd / "state.json", state)
-    write_json(wd / "for_ai.json", ai.for_ai(state, sd))
+    fa = ai.for_ai(state, sd)
+    write_json(wd / "for_ai.json", fa)
+    (wd / "for_ai.md").write_text(ai.for_ai_md(fa), encoding="utf-8")     # 同样内容的紧凑版：AI 直接读这个
     (wd / "todo.txt").write_text("\n".join(P), encoding="utf-8")
     for f in ("差异汇总.html", "交付文档.docx", "交付文档.xlsx"):     # 旧的产物（含以前版本的 Excel）已经过期
         if (out / f).exists():
@@ -161,7 +163,7 @@ def run_job(a, progress=None):
     if fc:
         L.append("已过滤、不算 Difference 的 " + str(sum(fc.values())) + " 处（" + "，".join(f"{k} {v}" for k, v in fc.most_common())
                  + "），审核页里可以展开查看")
-    return dict(lines=L, verdict=verdict, for_ai=str(wd / "for_ai.json"), todo=len(P), out=str(out))
+    return dict(lines=L, verdict=verdict, for_ai=str(wd / "for_ai.md"), todo=len(P), out=str(out))
 
 
 # ---------- run：后台对比，命令本身最多等 240 秒 ----------

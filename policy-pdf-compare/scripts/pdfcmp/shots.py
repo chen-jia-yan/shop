@@ -240,7 +240,8 @@ def ensure(state, out, ids=None):
                 raise RuntimeError(f"Case{c} 的 PDF 找不到了（被移走或改名），请重新运行 run")
         do, dn = model.load_pair(pathlib.Path(po), pathlib.Path(pn))
         try:
-            if [model.wsig(do), model.wsig(dn)] != state["wsig"][str(c)]:
+            exp = (state.get("wsig") or {}).get(str(c))      # 旧版本的结果里没有指纹：跳过核对（重新 run 后就有）
+            if exp and [model.wsig(do), model.wsig(dn)] != exp:
                 raise RuntimeError(f"Case{c} 的 PDF 和对比时读到的不一样（文件被替换过），请重新运行 run")
             for g in gs:
                 r = shoot_one(g, do, dn, shot_dir)

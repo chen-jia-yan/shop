@@ -1,5 +1,5 @@
 # AI 这一步：导出给 AI 看的材料、合并 AI 的判断、验收
-import re
+import re, json
 from common import key, read_json, write_json, VERSION
 
 REVIEW_KINDS = ("moved", "reorder", "punct")      # 这几类过滤要 AI 逐条确认；“只是换行”“每次生成都会变的值”是规则确定的，自动通过
@@ -328,3 +328,53 @@ def progress(state):
                 shot_ok=f"{sum(m['id'] in shot for m in need_s)}/{len(need_s)}",
                 title_desc=f"{sum(bool(E.get('title', {}).get(g['id'])) and bool(E.get('desc', {}).get(g['id'])) for g in inc)}/{len(inc)}",
                 group=f"{sum(bool(E.get('group', {}).get(g['id'])) for g in inc)}/{len(inc)}")
+
+
+def _clip(s, n):
+    ws = (s or "").split()
+    return " ".join(ws) if len(ws) <= n else " ".join(ws[:n]) + " …"
+
+
+def for_ai_md(fa):
+    """for_ai.json 的紧凑版（内容相同，一条几行）：AI 用读文件直接读，不用自己写脚本去分析 JSON。"""
+    L = [f"# 待 AI 核对（policy-pdf-compare {fa['version']}）",
+         "规则见 SKILL.md 第 2 步。所有判断用 [id]。读完全部内容后，一次写好完整的 ai.json，只运行一次 edit。",
+         "不要自己写 Python / PowerShell 脚本分析本文件或 for_ai.json；文件长就分段读。",
+         "进度：" + "｜".join(f"{k} {v}" for k, v in fa["progress"].items()), ""]
+    D, F = fa["differences"], fa["filtered_to_review"]
+    L.append(f"## A. 要判断的差异（{len(D)} 条）：每条写 judge（含 evidence）、title、desc、group")
+    for x in D:
+        L.append(f"[{x['id']}] {x['no']}｜{x['category']}｜{', '.join(x['cases'][:6])}{' …' if len(x['cases']) > 6 else ''}"
+                 f"（{x['in_cases']}）｜旧 p{x['pages_old'][:3]} 新 p{x['pages_new'][:3]}｜{_clip(x.get('section'), 12)}")
+        for c in x["changes"][:8]:
+            L.append(f"  - “{_clip(c['old'], 30)}” → “{_clip(c['new'], 30)}”")
+        if len(x["changes"]) > 8:
+            L.append(f"  - …另有 {len(x['changes']) - 8} 处")
+        L.append(f"  旧段：{_clip(x['old_paragraph'], 70)}")
+        L.append(f"  新段：{_clip(x['new_paragraph'], 70)}")
+        for o in x.get("other_occurrences", []):
+            L.append(f"  其他 case {o['case']}：" + "；".join(f"“{_clip(c['old'], 12)}” → “{_clip(c['new'], 12)}”" for c in o["changes"][:3]))
+        if x.get("covers"):
+            L.append(f"  页范围：{x['covers']['page_range']}（这个范围里另有 {x['covers']['n_changes']} 处改动归到这一条）")
+    L += ["", f"## B. 要确认的过滤项（{len(F)} 条）：过滤得对写进 filter_ok；其实是真变化写进 restore"]
+    for x in F:
+        L.append(f"[{x['id']}] {x['no']}｜{x['category']}｜{', '.join(x['cases'][:6])}（{x['in_cases']}）｜旧 p{x['pages_old'][:3]} 新 p{x['pages_new'][:3]}"
+                 f"｜原因：{x.get('filtered_because', '')}")
+        for c in x["changes"][:4]:
+            L.append(f"  - “{_clip(c['old'], 30)}” → “{_clip(c['new'], 30)}”")
+    if fa.get("merged_groups"):
+        L += ["", "## C. 工具已按条款合并的组（组头的 title / desc 要概括整组；合错的写进 split）"]
+        for g in fa["merged_groups"]:
+            L.append(f"组头 [{g['head']}]：成员 " + ", ".join(g["members"]))
+    if fa.get("merge_hints"):
+        L += ["", "## D. 合并建议（同一种改法出现在不同位置，属于同一条款的才合并）"]
+        for h in fa["merge_hints"][:50]:
+            L.append("- " + json.dumps(h, ensure_ascii=False))
+    if fa.get("covered_summary"):
+        L += ["", "## E. 已归入版本号 / 整页增删（不需要判断，只写进对应那一条的 desc）",
+              "- " + "，".join(f"{k}：{v} 处" for k, v in fa["covered_summary"].items())]
+    if fa.get("screenshots_to_check"):
+        L += ["", "## F. 要看的截图（写 shot_ok）"]
+        for s in fa["screenshots_to_check"]:
+            L.append(f"[{s['id']}] {s['no']}｜{s['risk']}｜旧 {s['screenshot_old']}｜新 {s['screenshot_new']}")
+    return "\n".join(L) + "\n"

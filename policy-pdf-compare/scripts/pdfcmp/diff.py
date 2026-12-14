@@ -115,12 +115,23 @@ def compare(do, dn):
             hunks.append(dict(a=(a0, a1), b=(b0, b1), parts=[], kind="wrap", why="去掉空格、换行后两边文字完全相同"))
             continue
         # 同一段落（版面块）里的改动合成一处；不同段落各自一处。
-        # 日期 / 编号类的改动不和别的改动合在一起：PDF 常把“保单号、日期”和下面的段落放在同一个块里
+        # 日期 / 编号类的改动不和别的改动合在一起：PDF 常把“保单号、日期”和下面的段落放在同一个块里。
+        # 纯新增 / 纯删除（一边为空）不和“修改”粘在一起，也只看有文字那一边的段落：
+        # 否则空的那一边会借用前一个词的段落，把“这一行改了标点”和“后面新增的一整页”粘成一处，两样都认不出来。
         isd = lambda p: bool(data_kind(J(ka, p[0], p[1])) and data_kind(J(ka, p[0], p[1])) == data_kind(J(kb, p[2], p[3])))
+        pure = lambda p: (p[0] == p[1]) != (p[2] == p[3])
+        pg_of = lambda doc, x, y: doc["W"][x][0] if x < y else None
+
+        def glue(p, q):
+            if isd(p) != isd(q) or pure(p) != pure(q):
+                return False
+            so = p[0] < p[1] and q[0] < q[1] and _blk(do, p[0], p[1]) == _blk(do, q[0], q[1]) and pg_of(do, *p[:2]) == pg_of(do, *q[:2])
+            sn = p[2] < p[3] and q[2] < q[3] and _blk(dn, p[2], p[3]) == _blk(dn, q[2], q[3]) and pg_of(dn, *p[2:4]) == pg_of(dn, *q[2:4])
+            return so or sn
         groups = []
         for p in parts:
             q = groups[-1][-1] if groups else None
-            if q and isd(p) == isd(q) and (_blk(do, p[0], p[1]) == _blk(do, q[0], q[1]) or _blk(dn, p[2], p[3]) == _blk(dn, q[2], q[3])):
+            if q and glue(p, q):
                 groups[-1].append(p)
             else:
                 groups.append([p])

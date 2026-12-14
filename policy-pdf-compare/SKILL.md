@@ -1,7 +1,7 @@
 ---
 name: policy-pdf-compare
 description: 直接比对新旧两版保单 PDF（一个或几十个 case），找出内容差异；没有 Difference 时直接结束；有的话 AI 逐条核对，工具只给最终要交付的条目截图，用户在可交互的审核页确认后生成 Word 交付文档。用户说“对比新旧 PDF / 保单对比 / 出差异文档”且给的是 PDF 文件夹或 PDF 文件时使用。
-version: "0.5.3"
+version: "0.5.4"
 ---
 
 # policy-pdf-compare（新旧保单 PDF 直接对比）
@@ -53,7 +53,7 @@ python "<T>" run --old "<旧版文件夹或PDF>" --new "<新版文件夹或PDF>"
 
 ## 第 2 步：AI 核对（一次写完）
 
-读输出里给的 `for_ai.json`。**所有判断都用每条的 `id`，不用 D / F 编号。** 把下面 2.1–2.3 全部做完，**一次写好完整的 `ai.json`，只运行一次 `edit`**。
+读输出里给的 `for_ai.md`（和 `for_ai.json` 内容相同，更紧凑，一条几行）。**用读文件直接读，不要自己写 Python / PowerShell 脚本去分析或统计**（每条脚本都要等待、要用户确认，很慢）；文件长就分段读完。**所有判断都用每条的 `[id]`，不用 D / F 编号。** 把下面 2.1–2.3 全部做完，**一次写好完整的 `ai.json`，只运行一次 `edit`**。
 
 `for_ai.json` 里的姓名、地址、邮箱、证件号、电话、长串数字已经换成 `[NAME]` `[ADDRESS]` `[EMAIL]` `[ID]` `[PHONE]` `[NUMBER]`。你只需要比较两版文字有没有不同，**不要去 PDF 原文里读取个人信息，更不要写进 ai.json**；引用文字时照 `for_ai.json` 的写法抄（包括占位符）。万一写进了，`edit` 会自动换成占位符并提示。
 
