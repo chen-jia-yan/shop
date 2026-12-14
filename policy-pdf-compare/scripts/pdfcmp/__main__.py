@@ -391,6 +391,15 @@ def check(a):
     return 0
 
 
+def _shape(s):
+    """文字的“形状”：大写字母→A、小写→a、数字→9、汉字→中（只看形状，不暴露内容），diag 里用来判断没过滤掉的是不是姓名。"""
+    import re
+    s = re.sub("[\u4e00-\u9fff]+", "中", s)
+    s = re.sub(r"\d+", "9", s)
+    s = re.sub("[a-z]+", "a", s)
+    return re.sub("[A-Z]+", "A", s)[:40]
+
+
 def diag(a):
     out = _outdir(a)
     state = read_json(_dirs(out)[1] / "state.json")
@@ -410,7 +419,7 @@ def diag(a):
         if not g["filtered"]:
             o = g["occ"][0]
             log(f"  {g['no']} {g['kind']}｜case {len(g['cases'])}｜旧 p{o['pages_old'][:3]} 新 p{o['pages_new'][:3]}｜改动 {len(o['parts'])} 处，"
-                f"词数 旧 {sum(len(p['old'].split()) for p in o['parts'])} / 新 {sum(len(p['new'].split()) for p in o['parts'])}"
+                f"词数 旧 {sum(len(p['old'].split()) for p in o['parts'])} / 新 {sum(len(p['new'].split()) for p in o['parts'])}｜形状 " + (_shape(o["parts"][0]["old"]) + " → " + _shape(o["parts"][0]["new"]) if o["parts"] else "-")
                 + ("｜已归入 " + g["covered_by"][:4] if g.get("covered_by") else ""))
     log("截图：" + str(state.get("shots")) + "｜有风险 " + str(len(state.get("shot_risk", {})))
         + "｜跨 case 出现次数：" + str(dict(Counter(len(g["cases"]) for g in D if not g["filtered"]))))

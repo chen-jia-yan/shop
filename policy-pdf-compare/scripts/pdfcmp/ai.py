@@ -19,9 +19,14 @@ _RD = [(re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "[EMAIL]"),
 _LABEL = re.compile(r"(?i)(name\s+of\s+(?:the\s+)?(?:policy\s*(?:owner|holder)|insured(?:\s+person)?|life\s+insured|beneficiary|assignee)|"
                     r"policy\s*(?:owner|holder)(?:'s)?\s+name|insured\s+person(?:'s)?\s+name|adviser\s+name|broker\s+name|agent\s+name|"
                     r"(?:correspondence|residential|mailing)?\s*address|"
+                    r"\b(?:dear\s+)?(?:mr|mrs|ms|miss|madam|dr)\b\.?|"
                     "姓名|地址|理財顧問|經紀公司|持有人)"
                     r"\s*(?:\([^)]{0,30}\))?\s*[:：]?\s*")
-_CAPS = re.compile(r"^(?:[A-Z][A-Z'.\-]+|\([A-Z]{2,}\))$")            # 全大写的英文词（姓名多是全大写）
+_CAPS = re.compile(r"^(?:[A-Z][A-Z'.\-]+,?|\([A-Z]{2,}\))$")          # 全大写的英文词（姓名多是全大写）
+_TITLE = re.compile(r"^[A-Z][a-z'.\-]+,?$")                           # 首字母大写的英文词（Chan Tai Man 这种写法）
+_FIELD = {"date", "policy", "age", "sex", "gender", "plan", "address", "number", "no", "no.", "issue", "effective", "currency",
+          "premium", "sum", "relationship", "id", "mobile", "phone", "email", "occupation", "nationality", "birth", "insured",
+          "owner", "holder", "name", "the", "of", "and", "page", "benefit", "type", "class", "term", "basic"}
 _CJK = re.compile("^[一-鿿㐀-䶿·]{2,6}$")         # 2–6 个汉字（中文姓名）
 _KEEP = {"HKD", "VHIS", "FPC", "LBE", "FWD", "HK", "USD", "RMB", "N/A", "NA", "DD/MM/YYYY", "(DD/MM/YYYY)"}
 
@@ -36,7 +41,8 @@ def _mask_after_labels(s):
         rest = s[m.end():]
         ws = rest.split(" ")
         n = 0
-        while n < len(ws) and n < 12 and ws[n] and ws[n] not in _KEEP and (_CAPS.match(ws[n]) or _CJK.match(ws[n])) \
+        title = lambda w: bool(_TITLE.match(w)) and w.strip(",.").lower() not in _FIELD and n < 5
+        while n < len(ws) and n < 12 and ws[n] and ws[n] not in _KEEP and (_CAPS.match(ws[n]) or _CJK.match(ws[n]) or title(ws[n])) \
                 and not _LABEL.match(" ".join(ws[n:])):
             n += 1
         if n:
@@ -283,7 +289,7 @@ def problems(state, shots=True):
     return P
 
 
-SHOTS_PER_DIFF = 4      # 按条款合并后，Word 里每个 Difference 最多放 4 组截图（组头 + 前 3 处）
+SHOTS_PER_DIFF = 1      # 每个 Difference 只放一组截图（组头那一处，整页）作代表；其他位置列在 “Also at”
 
 
 def _needs_judge(g, E):

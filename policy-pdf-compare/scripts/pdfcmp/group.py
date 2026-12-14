@@ -5,7 +5,7 @@ from common import key, mask, sid, clip_words
 from model import section_of, page_text
 from diff import CTX
 
-FILTERED = {"wrap": "只是换行", "reorder": "读取顺序不同", "moved": "只是挪了位置", "data": "每次生成都会变的值", "punct": "只有标点不同"}
+FILTERED = {"wrap": "只是换行", "reorder": "读取顺序不同", "moved": "只是挪了位置", "data": "每次生成都会变的值", "punct": "只有标点不同", "pii": "个人信息 / 测试数据（姓名等）"}
 CAT = {"chg": "内容变化", "add": "新版新增", "del": "新版删除", "num": "数字变化", "section_add": "整节新增",
        "section_del": "整节删除", "margin": "页眉页脚 / 版本号", "scan": "扫描页变化", "data1": "日期 / 编号（待确认）",
        "pages_add": "整页新增", "pages_del": "整页删除"}
@@ -137,11 +137,17 @@ def collect(C):
                 k = "data1"
         occ["kind"] = k
         items.append(((k,) + _sig(C, h)[1:], k, occ))
+    items = _pii_mark(items)
     for m in C["res"]["margin"]["items"]:
         occ = dict(case=C["case"], kind="margin", why="", parts=[dict(old=m["old"], new=m["new"], dk=None)],
                    old=m["old"], new=m["new"], old_para=m["old"], new_para=m["new"], section="页眉 / 页脚",
                    pages_old=sorted({p + 1 for p, _ in m["pages"] if p is not None}), pages_new=sorted({q + 1 for _, q in m["pages"] if q is not None}),
                    sub=m["sub"], ro=m["ro"], rn=m["rn"], p=m["p"], q=m["q"], npages=len(m["pages"]))
+        if m["sub"] == "chg" and _margin_pii(m["old"], m["new"]):     # 页眉页脚里只有姓名不同：测试数据
+            from ai import redact
+            occ["kind"], occ["why"] = "pii", "个人信息 / 测试数据：页眉页脚里只有姓名不同"
+            items.append((("margin-pii", mask(key(redact(_strip_nums(m["old"]))))), "pii", occ))
+            continue
         items.append((("margin", m["sub"], _nopn(m["old"]), _nopn(m["new"])), "margin", occ))
     for s in C["res"]["scans"]["items"]:
         occ = dict(case=C["case"], kind="scan", why="", parts=[], old="", new="", old_para="", new_para="",
@@ -163,6 +169,89 @@ def collect(C):
     return items
 
 
+
+
+# ---------- 个人信息 / 测试数据（姓名、地址等）：每个 case 的测试数据不同，不算 Difference ----------
+PII_KINDS = ("chg",)
+_PII_TAGS = ("[NAME]", "[ADDRESS]", "[EMAIL]", "[PHONE]", "[ID]")
+_W_CAPS = re.compile(r"^[A-Z][A-Z'.\-]*,?$")
+_W_TITLE = re.compile(r"^[A-Z][a-z'.\-]+,?$")
+_W_CJK = re.compile("^[\u4e00-\u9fff\u3400-\u4dbf\u00b7]{1,6}$")
+
+
+def _name_like(s, title=False):
+    """像姓名的一串词：全大写英文词 / 汉字（title=True 时也接受首字母大写的词），最多 8 个，不带数字。"""
+    ws = s.split()
+    if not ws or len(ws) > 8:
+        return False
+    ok = lambda w: bool(_W_CAPS.match(w) or _W_CJK.match(w) or (title and _W_TITLE.match(w)))
+    return all(ok(w) for w in ws) and any(sum(c.isalpha() for c in w) >= 2 for w in ws)
+
+
+def _redacted_same(o, n):
+    """遮掉个人信息（再把数字当 #）后两边完全一样：不同的只是姓名 / 地址 / 邮箱 / 电话 / 证件号。"""
+    from ai import redact
+    if not o or not n or key(o) == key(n):
+        return False
+    ro, rn = redact(o), redact(n)
+    return mask(key(ro)) == mask(key(rn)) and any(t in ro for t in _PII_TAGS)
+
+
+def _no_overlap(occ):
+    return all(not (set(key(w) for w in p["old"].split()) & set(key(w) for w in p["new"].split())) for p in occ["parts"])
+
+
+def _pii_mark(items):
+    """一个 case 里像姓名的改动：
+    证据 1（label）：遮掉个人信息后两边上下文完全一样（跟在 Name of Policyowner / 姓名 / Mr 这类字段名后面）；
+    证据 2（repeat）：全大写的同一个“旧名 → 新名”在本 case 里替换了 2 处以上；
+    没有证据的先按“位置”归组（不看改成了什么），等跨 case 时再看：每个 case 的值都不同，也算测试数据。"""
+    cnt = Counter()
+    both = lambda p: p["old"].strip() and p["new"].strip()
+    for _, k, occ in items:
+        if k in PII_KINDS and occ["parts"] and all(both(p) and _name_like(p["old"]) and _name_like(p["new"]) for p in occ["parts"]):
+            for p in occ["parts"]:
+                cnt[(key(p["old"]), key(p["new"]))] += 1
+    out = []
+    for sig, k, occ in items:
+        if k in PII_KINDS and occ["parts"] and all(both(p) for p in occ["parts"]):
+            caps = all(_name_like(p["old"]) and _name_like(p["new"]) for p in occ["parts"])
+            title = all(_name_like(p["old"], True) and _name_like(p["new"], True) for p in occ["parts"])
+            ev = None
+            if _redacted_same(occ["old"], occ["new"]) or _redacted_same(occ["old_para"], occ["new_para"]):
+                ev = "label"
+            elif caps and _no_overlap(occ) and all(len(p["old"].split()) >= 2 and len(p["new"].split()) >= 2
+                                                   and cnt[(key(p["old"]), key(p["new"]))] >= 2 for p in occ["parts"]):
+                ev = "repeat"
+            if ev or (title and _no_overlap(occ)):
+                occ["pii"], occ["kind0"], occ["kind"] = ev, k, "pii?"
+                sig, k = ("pii?",) + tuple(sig[1:3]), "pii?"
+        out.append((sig, k, occ))
+    return out
+
+
+def _margin_pii(o, n):
+    """页眉页脚里只有姓名不同（例如每页页眉印着保单持有人姓名）：只认“遮掉个人信息后完全一样”这一种，
+    产品名、版本号这类页脚文字变化不会被误当成姓名。"""
+    return _redacted_same(o, n)
+
+
+def _pii_resolve(g):
+    """跨 case 决定“像姓名的改动”是不是测试数据。"""
+    occ = g["occ"]
+    ev = {o.get("pii") for o in occ if o.get("pii")}
+    vals = {tuple((key(p["old"]), key(p["new"])) for p in o["parts"]) for o in occ}
+    same_everywhere = len(occ) >= 2 and len(vals) == 1        # 每个 case 改得一模一样：是真改动，不是测试数据
+    if "label" in ev or ("repeat" in ev and not same_everywhere):
+        g["kind"], g["why"] = "pii", "个人信息 / 测试数据：遮掉姓名、地址等以后两边完全一样（或同一个姓名在本 case 里统一替换了多处）"
+    elif len(occ) >= 2 and len(vals) == len(occ) == len({o["case"] for o in occ}) and all(_no_overlap(o) for o in occ):
+        g["kind"], g["why"] = "pii", "个人信息 / 测试数据：同一位置每个 case 的姓名都不同，是测试数据"
+    else:
+        g["kind"] = Counter(o["kind0"] for o in occ).most_common(1)[0][0]
+    for o in occ:
+        o["kind"] = g["kind"]
+
+
 def build(case_items, n_cases):
     """case_items：按 case 顺序排好的 collect() 结果。返回 Difference 列表（含已过滤的）。"""
     G = {}
@@ -172,6 +261,8 @@ def build(case_items, n_cases):
 
     diffs = []
     for g in G.values():
+        if g["kind"] == "pii?":
+            _pii_resolve(g)
         if g["kind"] == "data1" and len(g["occ"]) >= 2:
             vals = {(tuple(key(p["old"]) for p in o["parts"]), tuple(key(p["new"]) for p in o["parts"])) for o in g["occ"]}
             if len(vals) == len(g["occ"]):
@@ -327,3 +418,7 @@ def cover(diffs):
     for g in diffs:
         g["covers"] = sum(1 for x in diffs if x.get("covered_by") == g["id"])
     return n
+
+
+def _strip_nums(t):
+    return " ".join(w for w in t.split() if not w.isdigit())

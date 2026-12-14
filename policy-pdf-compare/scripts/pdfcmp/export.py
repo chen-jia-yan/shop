@@ -121,19 +121,63 @@ def write_docx(state, path, shot_dir):
             for row in t.rows:
                 trPr = row._tr.get_or_add_trPr()
                 trPr.append(OxmlElement("w:cantSplit"))
-        if len(g.get("merged", [])) >= SHOTS_PER_DIFF:
-            doc.add_paragraph(f"Screenshots show the first {SHOTS_PER_DIFF} places; other places are listed under “Also at”.")
+        if g.get("merged"):
+            doc.add_paragraph("The screenshots show one representative place (full page); other places are listed under “Also at”.")
+
     doc.save(str(path))
 
 
-_CSS = """body{font:14px/1.55 -apple-system,'Segoe UI','Microsoft YaHei',sans-serif;margin:0;background:#f6f5f2;color:#222}
-main{max-width:1500px;margin:0 auto;padding:24px}h1{font-size:22px}h2{font-size:17px;margin-top:32px}
-.card{background:#fff;border:1px solid #ddd;padding:14px 16px;margin:14px 0}.t{font-weight:600;font-size:15px}
-.meta{color:#666;font-size:12px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
-.pair img{width:100%;border:1px solid #ccc}.cap{font-size:12px;color:#555;margin-bottom:3px}
-table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid #ddd;padding:4px 6px;vertical-align:top;text-align:left}
-.bad{background:#fdecea;border-color:#e0a39d}.ok{background:#eaf6ec;border-color:#9ccaa4}del{background:#fde2e0}ins{background:#dff3e2;text-decoration:none}
-details{margin:6px 0}summary{cursor:pointer}"""
+_CSS = """
+:root{--ink:#1d2326;--mute:#6b7378;--line:#dfe3e1;--paper:#f4f5f2;--card:#fff;--brand:#1f6f43;--brand2:#e7f2ec;--warn:#b3261e;--warn2:#fbeceb;--chip:#eef0ee}
+*{box-sizing:border-box}body{font:14px/1.6 'Segoe UI','Microsoft YaHei',-apple-system,sans-serif;margin:0;background:var(--paper);color:var(--ink)}
+header.top{position:sticky;top:0;z-index:10;background:var(--card);border-bottom:1px solid var(--line)}
+.top-in{max-width:1560px;margin:0 auto;padding:12px 28px 0}
+.row1{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.row1 h1{font-size:19px;margin:0;font-weight:600;letter-spacing:.3px}
+.stats{display:flex;gap:8px;flex-wrap:wrap}.stat{background:var(--chip);border-radius:999px;padding:2px 11px;font-size:12.5px;color:var(--mute)}
+.stat b{color:var(--ink);font-weight:600}
+.gen{margin-left:auto;font:inherit;font-size:14.5px;padding:8px 20px;background:var(--brand);color:#fff;border:0;border-radius:8px;cursor:pointer}
+.gen:disabled{background:#9aa}
+.tabs{display:flex;gap:4px;margin-top:12px}
+.tab{font:inherit;background:none;border:0;border-bottom:3px solid transparent;padding:8px 16px 9px;cursor:pointer;color:var(--mute);font-size:14.5px}
+.tab.on{color:var(--ink);border-bottom-color:var(--brand);font-weight:600}
+.tab .n{display:inline-block;min-width:22px;margin-left:6px;padding:0 7px;border-radius:999px;background:var(--chip);font-size:12px;color:var(--mute);font-weight:400}
+.tab.on .n{background:var(--brand2);color:var(--brand)}
+main{max-width:1560px;margin:0 auto;padding:22px 28px 90px}
+.pane{display:none}.pane.on{display:block}
+.prog{font-size:12.5px;color:var(--mute);margin:0 0 14px}
+.msg{border-radius:10px;padding:14px 18px;margin:0 0 16px}.msg:empty{display:none}
+.ok{background:var(--brand2);border:1px solid #b9d9c6}.bad{background:var(--warn2);border:1px solid #efc2be}
+.hero{border-radius:14px;padding:26px 28px;margin:4px 0 20px;background:var(--brand2);border:1px solid #b9d9c6}
+.hero h2{margin:0 0 6px;font-size:22px;color:var(--brand)}.hero p{margin:0;color:#3d4a44}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:0 0 18px}
+.card-h{display:flex;gap:12px;align-items:flex-start}
+.no{flex:none;background:var(--ink);color:#fff;border-radius:7px;padding:1px 9px;font-size:12.5px;margin-top:2px}
+.t{font-weight:600;font-size:15.5px}.d{margin:4px 0 8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.chip{background:var(--chip);border-radius:6px;padding:1px 8px;font-size:12px;color:var(--mute)}
+.chip.red{background:var(--warn2);color:var(--warn)}
+.act{margin-left:auto;display:flex;gap:6px;flex:none}
+.btn{font:inherit;font-size:13px;padding:4px 12px;border:1px solid var(--line);background:var(--card);border-radius:7px;cursor:pointer}
+.btn:hover{border-color:#9aa}.btn.go{border-color:var(--brand);color:var(--brand)}
+.meta{color:var(--mute);font-size:12.5px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}
+td,th{border:1px solid var(--line);padding:5px 8px;vertical-align:top;text-align:left}th{background:#f7f8f6;font-weight:600}
+del{background:#fde2e0;text-decoration:none}ins{background:#dff3e2;text-decoration:none}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:12px}
+.pair img{width:100%;border:1px solid var(--line);border-radius:6px;display:block;cursor:zoom-in}
+.cap{font-size:12.5px;color:var(--mute);margin-bottom:4px}
+.bucket{margin:0 0 22px}.bucket h3{font-size:15px;margin:0 0 8px;display:flex;gap:8px;align-items:center}
+.bucket h3 .n{background:var(--chip);border-radius:999px;padding:0 8px;font-size:12px;color:var(--mute);font-weight:400}
+details.it{background:var(--card);border:1px solid var(--line);border-radius:9px;margin:0 0 6px}
+details.it summary{cursor:pointer;padding:8px 14px;list-style:none;display:flex;gap:10px;align-items:center;font-size:13.5px}
+details.it summary::-webkit-details-marker{display:none}
+details.it summary .why{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+details.it[open] summary{border-bottom:1px solid var(--line)}details.it .in{padding:8px 14px 12px}
+.tools{display:flex;gap:10px;align-items:center;margin:0 0 16px;flex-wrap:wrap}
+.tools input{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:8px;min-width:280px;background:var(--card)}
+.ctab td:first-child{white-space:nowrap}.ctab .diff{color:var(--warn);font-weight:600}
+.empty{color:var(--mute);padding:30px;text-align:center;background:var(--card);border:1px dashed var(--line);border-radius:12px}
+"""
 
 
 def _e(s):
@@ -142,7 +186,7 @@ def _e(s):
 
 def _changes(o):
     rows = "".join(f"<tr><td><del>{_e(p['old']) or '（无）'}</del></td><td><ins>{_e(p['new']) or '（无）'}</ins></td></tr>" for p in o["parts"][:30])
-    return f"<table><tr><th>旧版</th><th>新版</th></tr>{rows}</table>" if rows else ""
+    return f"<table><tr><th style='width:50%'>旧版</th><th>新版</th></tr>{rows}</table>" if rows else ""
 
 
 def _pair(o, key_="shot"):
@@ -161,89 +205,140 @@ def _pair(o, key_="shot"):
 _JS = """
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});return r.json();}
 async function decide(id,v){document.body.style.cursor='wait';await post('/api/decide',{human:{[id]:v}});location.reload();}
+function show(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t));
+  document.querySelectorAll('.pane').forEach(x=>x.classList.toggle('on',x.id==='p-'+t));history.replaceState(null,'','#'+t);window.scrollTo(0,0);}
+function find(q){q=q.toLowerCase();document.querySelectorAll('#p-out details.it').forEach(d=>{d.style.display=d.textContent.toLowerCase().includes(q)?'':'none';});}
 async function gen(){
   const btn=document.getElementById('gen');const t0=btn.textContent;btn.disabled=true;btn.textContent='正在生成…';
   const r=await post('/api/generate');const box=document.getElementById('msg');
-  if(r.ok){box.className='card ok';box.innerHTML='<b>已生成交付文档（'+r.n+' 条）：</b><br>'+r.files.join('<br>');}
-  else{box.className='card bad';box.innerHTML='<b>'+r.msg+'</b>'+(r.problems?'<ul>'+r.problems.map(x=>'<li>'+x.replace(/</g,'&lt;')+'</li>').join('')+'</ul>'+(r.more?'<p>…另有 '+r.more+' 项</p>':''):'');}
-  btn.disabled=false;btn.textContent=t0;window.scrollTo(0,0);
+  if(r.ok){box.className='msg ok';box.innerHTML='<b>已生成交付文档（'+r.n+' 条）：</b><br>'+r.files.join('<br>');}
+  else{box.className='msg bad';box.innerHTML='<b>'+r.msg+'</b>'+(r.problems?'<ul>'+r.problems.map(x=>'<li>'+x.replace(/</g,'&lt;')+'</li>').join('')+'</ul>'+(r.more?'<p>…另有 '+r.more+' 项</p>':''):'');}
+  btn.disabled=false;btn.textContent=t0;show(document.querySelector('.tab.on').dataset.t);
 }
+document.addEventListener('DOMContentLoaded',()=>{const h=location.hash.slice(1);if(h&&document.getElementById('p-'+h))show(h);});
 """
+
+
+def _bucket(g, why):
+    if why.startswith("已过滤"):
+        return (0, "已过滤 · " + g["cat"])
+    if why.startswith("已归入"):
+        return (1, "已归入版本号 / 整页增删")
+    if why.startswith("AI"):
+        return (2, "AI 认为不是真变化")
+    if why.startswith("用户"):
+        return (3, "用户移出")
+    return (4, "其他")
 
 
 def _case_table(state, items):
     """每个 case 一行：页数、自检、结果（一致 / 有 Difference）。"""
-    have = {c for g in items for c in g["cases"]}
+    have = {}
+    for g in items:
+        for c in g["cases"]:
+            have[c] = have.get(c, 0) + 1
     rows = []
     for c in state["cases"]:
         s, ck = state["stats"].get(str(c), {}), state["checks"].get(str(c), {})
         pg = s.get("pages") or ["-", "-"]
-        res = "<b style='color:#b00'>有 Difference</b>" if c in have else "与旧版一致"
-        rows.append(f"<tr><td>Case{c}</td><td>{pg[0]} / {pg[1]}</td><td>{'通过' if ck.get('ok') else '<b>不通过</b>'}</td><td>{res}</td></tr>")
-    return ("<h2>各 case 结果</h2><table><tr><th>Case</th><th>页数（旧 / 新）</th><th>自检</th><th>结果</th></tr>"
+        res = f"<span class='diff'>有 Difference（{have[c]} 条）</span>" if c in have else "与旧版一致"
+        rows.append(f"<tr><td>Case{c}</td><td>{pg[0]} / {pg[1]}</td><td>{'通过' if ck.get('ok') else '<b>不通过</b>'}</td><td>{res}</td>"
+                    f"<td>{s.get('sec', '-')}s</td></tr>")
+    return ("<table class='ctab'><tr><th>Case</th><th>页数（旧 / 新）</th><th>自检</th><th>结果</th><th>用时</th></tr>"
             + "".join(rows) + "</table>")
 
 
 def render_html(state, out, interactive=True):
-    """审核页（由本机服务现场生成，可交互）：逐条确认交付 / 不交付，最后点按钮生成交付 Word。"""
+    """审核页（由本机服务现场生成，可交互）：三个页签 —— 交付的差异 / 没放进交付的 / 各 case 结果。"""
     items, outl = final_list(state)
     P = problems(state)
     E = state.get("edits", {})
     hm = E.get("human", {})
     man = read_json(out / ".pdfcmp" / "manifest.json", {}) if out else {}
     none = state.get("verdict") == "none" and not items
-    label = "生成 Word（No difference 记录，可选）" if none else "确认无误，生成交付 Word"
-    h = [f"<!doctype html><meta charset='utf-8'><title>保单 PDF 差异审核</title><style>{_CSS}"
-         ".bar{position:sticky;top:0;background:#f6f5f2;padding:10px 0;border-bottom:1px solid #ddd;z-index:5}"
-         "button{font:inherit;padding:5px 12px;cursor:pointer}.gen{font-size:15px;padding:8px 18px;background:#1f6f43;color:#fff;border:0}"
-         ".gen:disabled{background:#999}.act{float:right}.act button{margin-left:6px}"
-         ".big{font-size:20px;font-weight:600;padding:18px 20px}</style>"
-         f"<script>{_JS}</script><main>",
-         "<h1>保单 PDF 差异审核</h1>",
-         f"<p class='meta'>{len(state['cases'])} 个 case ｜ 交付 {len(items)} 条 ｜ 未交付 {len(outl)} 条 ｜ 工具版本 {_e(state['version'])}"
-         + (" ｜ <b>交付文档已生成</b>" if man.get("confirmed") and state.get("confirmed") else "") + "</p>"]
-    pg = progress(state)
-    h.append(f"<div class='bar'><button id='gen' class='gen' onclick='gen()'>{label}</button> "
-             + ("" if none else f"<span class='meta'>AI 核对进度：判断 {pg['judge']} ｜ 过滤确认 {pg['filter_ok']} ｜ 截图核对 {pg['shot_ok']} ｜ "
-                f"标题说明 {pg['title_desc']} ｜ 分组 {pg['group']}</span>") + "</div>")
-    h.append("<div id='msg'></div>")
-    if none:
-        h.append(f"<div class='card ok big'>没有 Difference：{len(state['cases'])} 个 case 的新版与旧版内容一致，自检全部通过。</div>"
-                 "<p class='meta'>不需要交付文档。想留档可以点上面的按钮生成一页 “No difference found” 的 Word。"
-                 "下面“已过滤的”是工具认定不算 Difference 的地方（只是换行、读取顺序、挪了位置、只有标点不同、每次生成都会变的日期 / 编号），"
-                 "可以展开抽查；其中真有需要交付的，点“加回交付”。</p>")
+    label = "生成 Word（No difference 留档，可选）" if none else "确认无误，生成交付 Word"
+    n_diff_cases = len({c for g in items for c in g["cases"]})
+    done = man.get("confirmed") and state.get("confirmed")
+    h = [f"<!doctype html><meta charset='utf-8'><title>保单 PDF 差异审核</title><style>{_CSS}</style><script>{_JS}</script>",
+         "<header class='top'><div class='top-in'><div class='row1'><h1>保单 PDF 差异审核</h1><div class='stats'>",
+         f"<span class='stat'><b>{len(state['cases'])}</b> 个 case</span>",
+         f"<span class='stat'>有 Difference 的 case <b>{n_diff_cases}</b></span>",
+         f"<span class='stat'>交付 <b>{len(items)}</b> 条</span>",
+         f"<span class='stat'>版本 {_e(state['version'])}</span>" + ("<span class='stat'><b>交付文档已生成</b></span>" if done else ""),
+         f"</div><button id='gen' class='gen' onclick='gen()'>{label}</button></div><nav class='tabs'>",
+         f"<button class='tab on' data-t='del' onclick=\"show('del')\">交付的差异<span class='n'>{len(items)}</span></button>",
+         f"<button class='tab' data-t='out' onclick=\"show('out')\">没放进交付的<span class='n'>{len(outl)}</span></button>",
+         f"<button class='tab' data-t='case' onclick=\"show('case')\">各 case 结果<span class='n'>{len(state['cases'])}</span></button>",
+         "</nav></div></header><main><div id='msg' class='msg'></div>"]
     if P:
-        h.append("<div class='card bad'><b>还没核对完（完成后才能生成）：</b><ul>" + "".join(f"<li>{_e(x)}</li>" for x in P[:30]) + "</ul>"
+        h.append("<div class='msg bad'><b>还没核对完（完成后才能生成）：</b><ul>" + "".join(f"<li>{_e(x)}</li>" for x in P[:30]) + "</ul>"
                  + (f"<p>…另有 {len(P) - 30} 项</p>" if len(P) > 30 else "") + "</div>")
-    if items:
-        h.append("<h2>交付的差异</h2><p class='meta'>逐条看：旧 → 新对不对、截图框得对不对、说明清不清楚。不该交付的点“不交付”。点截图可以看原图。</p>")
+
+    # ---- 页签 1：交付的差异 ----
+    h.append("<section class='pane on' id='p-del'>")
+    if none:
+        h.append(f"<div class='hero'><h2>没有 Difference</h2><p>{len(state['cases'])} 个 case 的新版与旧版内容一致，自检全部通过。"
+                 "不需要交付文档；想留档可以点右上角按钮生成一页 “No difference found”。工具认定不算 Difference 的地方在“没放进交付的”里，可以抽查。</p></div>")
+    elif not items:
+        h.append("<div class='empty'>没有要交付的条目。</div>")
+    else:
+        pg = progress(state)
+        h.append(f"<p class='prog'>AI 核对进度：判断 {pg['judge']} ｜ 过滤确认 {pg['filter_ok']} ｜ 截图核对 {pg['shot_ok']} ｜ 标题说明 {pg['title_desc']} ｜ 分组 {pg['group']}"
+                 "　·　逐条看：旧 → 新对不对、红框对不对、说明清不清楚；不该交付的点“不交付”。点截图看大图。</p>")
+    last_grp = None
     for n, g in enumerate(items, 1):
         o = g["occ"][0]
         t, d = _texts(state, g)
+        gl = _group(state, g)
+        if gl and gl != last_grp:
+            h.append(f"<h2 style='font-size:16px;margin:26px 0 10px'>{_e(gl)}</h2>")
+            last_grp = gl
         flag = _shot_flag(state, g)
         mine = hm.get(g["id"])
-        act = (f"<span class='act'><button onclick=\"decide('{g['id']}','exclude')\">不交付</button>"
-               + (f"<button onclick=\"decide('{g['id']}','')\">撤销我的选择</button>" if mine else "") + "</span>")
-        h.append(f"<div class='card'>{act}<div class='t'>Difference {n}（{_e(g['no'])}）：{_e(t) or '（还没写标题）'}</div>"
-                 f"<div>{_e(d)}</div><div class='meta'>{_e(g['cat'])} ｜ {_cases(g)}（{len(g['cases'])}/{g['n_cases']} 个 case）｜ 旧版 {_pages(o, 'old')} ｜ 新版 {_pages(o, 'new')}"
-                 f"{' ｜ ' + _e(o['section']) if o.get('section') else ''} ｜ 分组 {_e(_group(state, g)) or '-'}</div>"
-                 + (f"<div class='meta' style='color:#b00'>截图需人工核对：{_e(flag)}</div>" if flag else "")
-                 + "".join(f"<div class='meta'>也在：{_e(x)}</div>" for x in _also(g))
+        act = (f"<span class='act'><button class='btn' onclick=\"decide('{g['id']}','exclude')\">不交付</button>"
+               + (f"<button class='btn' onclick=\"decide('{g['id']}','')\">撤销我的选择</button>" if mine else "") + "</span>")
+        chips = [g["cat"], f"{_cases(g)}（{len(g['cases'])}/{g['n_cases']}）", f"旧版 {_pages(o, 'old')}", f"新版 {_pages(o, 'new')}"]
+        if o.get("section"):
+            chips.append(o["section"][:60])
+        also = _also(g)
+        h.append(f"<div class='card'><div class='card-h'><span class='no'>{n}</span><div style='flex:1;min-width:0'>"
+                 f"<div class='t'>{_e(t) or '（还没写标题）'} <span class='meta'>{_e(g['no'])}</span></div><div class='d'>{_e(d)}</div>"
+                 "<div class='chips'>" + "".join(f"<span class='chip'>{_e(x)}</span>" for x in chips)
+                 + (f"<span class='chip red'>截图需人工核对：{_e(flag)}</span>" if flag else "") + "</div>"
+                 + "".join(f"<div class='meta'>也在：{_e(x)}</div>" for x in also[:8])
+                 + (f"<div class='meta'>…另有 {len(also) - 8} 处</div>" if len(also) > 8 else "")
                  + "".join(f"<div class='meta'>{_e(x)}</div>" for x in _cover_lines(state, g))
-                 + _changes(o) + _pair(o) + (_pair(o, "shot2") if o.get("shot2") else "")
-                 + "".join(_changes(m["occ"][0]) + _pair(m["occ"][0]) for m in g.get("merged", [])[:SHOTS_PER_DIFF - 1]) + "</div>")
+                 + f"</div>{act}</div>" + _changes(o) + _pair(o) + (_pair(o, "shot2") if o.get("shot2") else "") + "</div>")
+    h.append("</section>")
+
+    # ---- 页签 2：没放进交付的（按原因分组，可搜索）----
+    h.append("<section class='pane' id='p-out'>")
     if outl:
-        h.append(("<h2>已过滤的（不算 Difference）</h2>" if none else "<h2>没放进交付的</h2>")
-                 + "<p class='meta'>点开看原因和旧 → 新的文字。其实是真改动、需要单独交付的，点“加回交付”（会当场截图）。</p>")
+        h.append("<div class='tools'><input placeholder='搜索文字、Case、页码…' oninput='find(this.value)'>"
+                 "<span class='meta'>点开一条看旧 → 新的文字；其实是真改动、需要交付的，点“加回交付”（会当场截图）。</span></div>")
+        groups = {}
         for g, why in outl:
-            o = g["occ"][0]
-            mine = hm.get(g["id"])
-            btn = (f"<button onclick=\"decide('{g['id']}','include')\">加回交付</button>"
-                   + (f" <button onclick=\"decide('{g['id']}','')\">撤销我的选择</button>" if mine else ""))
-            h.append(f"<details><summary>{_e(g['no'])} ｜ {_e(why)} ｜ {_cases(g)} ｜ 旧版 {_pages(o, 'old')} ｜ 新版 {_pages(o, 'new')}</summary>"
-                     f"<div class='card'>{btn}{_changes(o)}{_pair(o)}</div></details>")
-    h.append(_case_table(state, items))
-    h.append("<div style='height:60px'></div></main>")
+            groups.setdefault(_bucket(g, why), []).append((g, why))
+        for (_, name), rows in sorted(groups.items()):
+            h.append(f"<div class='bucket'><h3>{_e(name)}<span class='n'>{len(rows)}</span></h3>")
+            for g, why in rows:
+                o = g["occ"][0]
+                mine = hm.get(g["id"])
+                first = o["parts"][0] if o["parts"] else {"old": o.get("old", ""), "new": o.get("new", "")}
+                btn = (f"<button class='btn go' onclick=\"decide('{g['id']}','include')\">加回交付</button>"
+                       + (f" <button class='btn' onclick=\"decide('{g['id']}','')\">撤销我的选择</button>" if mine else ""))
+                h.append(f"<details class='it'><summary><span class='no'>{_e(g['no'])}</span>"
+                         f"<span class='why'><del>{_e(first['old'][:60]) or '（无）'}</del> → <ins>{_e(first['new'][:60]) or '（无）'}</ins></span>"
+                         f"<span class='meta'>{_e(_cases(g)[:40])} ｜ 旧 {_pages(o, 'old')} ｜ 新 {_pages(o, 'new')}</span></summary>"
+                         f"<div class='in'><div class='meta'>{_e(why)}</div>{_changes(o)}{_pair(o)}<div style='margin-top:8px'>{btn}</div></div></details>")
+            h.append("</div>")
+    else:
+        h.append("<div class='empty'>没有。</div>")
+    h.append("</section>")
+
+    # ---- 页签 3：各 case 结果 ----
+    h.append("<section class='pane' id='p-case'>" + _case_table(state, items) + "</section>")
+    h.append("</main>")
     return "".join(h)
 
 

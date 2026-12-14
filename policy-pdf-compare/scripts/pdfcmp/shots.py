@@ -1,4 +1,4 @@
-# 截图：只给 AI 复核后最终要交付的 Difference 截图、画框（不再给所有差异截图）。
+# 截图：只给 AI 复核后最终要交付的 Difference 截图：每个 Difference 一组（旧版 | 新版），各是改动所在的整页，红框标出改动。
 # 位置在对比时就已确定（词下标 → 页码 + 坐标）；截图时按 case 重新读那几份 PDF（有缓存，很快），
 # 并用词指纹确认和对比时读到的完全一样，这里只负责画框、裁图，不再“回 PDF 搜文字”。
 import time, pathlib
@@ -6,6 +6,7 @@ from collections import defaultdict
 from common import fitz, log
 
 ZOOM = 2.0
+PAGE_ZOOM = 1.6            # 整页截图的倍率：A4 页约 950 × 1350 像素，Word 里看得清
 MIN_H = 380                 # 截图高度（pt）至少 380：上下文看得全
 PAD = 60                    # 改动所在整段的上下再多留 60pt
 MAX_PAGES = 3               # 跨页的改动：最多 3 页上下拼成一张
@@ -109,42 +110,31 @@ def _stack(pixes, png):
 
 
 def _side(doc, occ, side, png):
+    """一边的截图：改动所在的整页（好定位），红框标出改动的词，虚线标出插入位置。跨页时截改动开始的那一页。"""
     other = occ["pages_new" if side == 0 else "pages_old"]
     boxes, ins, lines = _runs(doc, occ["rng"], side, target=(other[0] - 1) if other else None)
     pages = sorted(set(boxes) | set(ins))
     if not pages:
         return dict(png=None, page=None, note="这一边没有对应的文字"), "一边没有截图"
-    pixes, risk = [], []
-    for p in pages[:MAX_PAGES]:
-        bx = boxes.get(p, [])
-        if len(bx) > MANY:
-            bx = [[min(r[0] for r in bx), min(r[1] for r in bx), max(r[2] for r in bx), max(r[3] for r in bx)]]
-            risk.append("框太多，合成了一个大框")
-        pts = [[x - 4, y0, x + 4, y1] for x, y0, y1 in ins.get(p, [])]
-        para = _para_rect(doc, p, lines.get(p, ()))
-        pg = doc["pdf"][p]
-        pixes.append(_pix(pg, _clip(pg, bx + pts + ([para] if para else [])), bx, ins.get(p, [])))
-    if len(pixes) == 1:
-        pixes[0].save(str(png))
-    else:
-        _stack(pixes, png)
+    p = pages[0]
+    bx = boxes.get(p, [])
+    if len(bx) > MANY:
+        bx = [[min(r[0] for r in bx), min(r[1] for r in bx), max(r[2] for r in bx), max(r[3] for r in bx)]]
+    pg = doc["pdf"][p]
+    _pix(pg, pg.rect, bx, ins.get(p, []), zoom=PAGE_ZOOM).save(str(png))
     note = ""
-    if ins.get(pages[0]) and not boxes.get(pages[0]):
+    if ins.get(p) and not boxes.get(p):
         note = "虚线处是插入位置（这一边没有这段文字）"
     if len(pages) > 1:
-        note = (note + "；" if note else "") + "跨页：从上到下依次是第 " + "、".join(str(x + 1) for x in pages[:MAX_PAGES]) + " 页" \
-               + ("（后面还有第 " + "、".join(str(x + 1) for x in pages[MAX_PAGES:MAX_PAGES + 3]) + " 页）" if len(pages) > MAX_PAGES else "")
-        risk.append("跨页")
-    return dict(png=png.name, page=pages[0] + 1, note=note), "；".join(dict.fromkeys(risk))
+        note = (note + "；" if note else "") + "这一处跨页，后面还在第 " + "、".join(str(x + 1) for x in pages[1:4]) + " 页"
+    return dict(png=png.name, page=p + 1, note=note), ""
 
 
 def _margin_side(doc, p, r, other_r, png, missing):
     if p is None or p >= len(doc["pdf"]):
         return dict(png=None, page=None, note=missing)
     pg = doc["pdf"][p]
-    rr = r or other_r
-    clip = _clip(pg, [rr])
-    _render(pg, clip, [r] if r else [], [], png)
+    _pix(pg, pg.rect, [r] if r else [], [], zoom=PAGE_ZOOM).save(str(png))
     return dict(png=png.name, page=p + 1, note="" if r else missing)
 
 

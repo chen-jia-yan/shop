@@ -39,7 +39,7 @@ def make_pdf(path, pages, versions, clauses):
     d.close()
 
 
-def doc_pair(c, pno_old, pno_new, amt_old, amt_new):
+def doc_pair(c, pno_old, pno_new, amt_old, amt_new, nm=("CHAN TAI MAN", "LEE SIU MING", "Peter Wong", "Mary Ho")):
     A, B1, B2 = words(f"a{c}", 48), words("b", 14), words("bb", 14)
     C, M, D, E, S = words("c", 40), words("m", 20), words("d", 36), words("e", 36), words("s", 130)
     mid_old = "services are provided by a designated Medical Services provider in Hong Kong".split()
@@ -50,7 +50,8 @@ def doc_pair(c, pno_old, pno_new, amt_old, amt_new):
            [(13, "Part 2 Claims")] + wrap(D, 12) + [(10, f"Policy No. {pno_old}"),
             (10, "exclusions for conditions pre-existing at the date of claim"), (10, "\u2022 hospital benefit list item"),
             (10, "as stated in Section 4; and the schedule")],
-           [(13, "Part 3 Other Terms")] + wrap(E, 12)]
+           [(13, "Part 3 Other Terms"), (10, "Policy schedule details"), (10, f"Name of Insured: {nm[0]}")] + wrap(E, 12)
+           + [(10, f"Prepared for {nm[2]}"), (10, "This part forms part of the policy."), (10, "End of Part 3.")]]
     new = [[(13, "Part 1 General Provisions")] + wrap(A, 12) + [(10, f"Policy No. {pno_new}"), (10, "Issue Date: 03/11/2026")]
            + wrap(B1 + mid_new + B2, 12),
            [(13, "Benefit Schedule"), (10, f"Aggregate limit per Disability HKD{amt_new}")] + wrap(C, 9),
@@ -58,7 +59,9 @@ def doc_pair(c, pno_old, pno_new, amt_old, amt_new):
             (10, "exclusions for conditions pre-"), (10, "existing at the date of claim"), (10, "hospital benefit list item"),
             (10, "as stated in Section 4, and the schedule")] + wrap(M, 10),
            [(13, "Endorsement")] + wrap(words("z", 60), 12),           # 新版插入的一整页
-           [(13, "Part 3 Other Terms")] + wrap(E, 12) + [(13, "Supplement Extra Benefits")] + wrap(S, 12)]
+           [(13, "Part 3 Other Terms"), (10, "Policy schedule details"), (10, f"Name of Insured: {nm[1]}")] + wrap(E, 12)
+           + [(10, f"Prepared for {nm[3]}"), (10, "This part forms part of the policy."), (10, "End of Part 3.")]
+           + [(13, "Supplement Extra Benefits")] + wrap(S, 12)]
     return old, new
 
 
@@ -81,8 +84,9 @@ def main():
     try:
         od, nd, out = tmp / "old", tmp / "new", tmp / "out"
         od.mkdir(); nd.mkdir()
+        NM = {1: ("CHAN TAI MAN", "LEE SIU MING", "Peter Wong", "Mary Ho"), 2: ("WONG MEI LING", "HO KA YAN", "John Lee", "Amy Chan")}
         for c, po, pn, ao, an in ((1, "72607", "73722", "650,000", "700,000"), (2, "72608", "73723", "400,000", "400,000")):
-            o, n = doc_pair(c, po, pn, ao, an)
+            o, n = doc_pair(c, po, pn, ao, an, NM[c])
             # 版本号只在第 1–2 页变了；第 3 页以后两边都是 V000000A
             make_pdf(od / f"Case{c}_PolS_{po}_8_{po}_20261019200226.pdf", o, ["V042024H"] * 2 + ["V000000A"] * 2, [1, 2, 3, 4])
             make_pdf(nd / f"Case{c}_PolS_{pn}_6_{pn}_20261103120751.pdf", n, ["V112026I"] * 2 + ["V000000A"] * 3, [1, 2, 3, None, 4])
@@ -121,6 +125,12 @@ def main():
             ok("整节新增：在新版第 5 页，不在版本号范围里，单独交付", by["section_add"]["occ"][0]["pages_new"][0] == 5, by["section_add"]["occ"][0]["pages_new"])
         fk = sorted({g["kind"] for g in D if g["filtered"]})
         ok("保单号、日期被认成“每次生成都会变的值”", "data" in fk and not any(g["kind"] in ("data1",) for g in kept), fk)
+        pii = [g for g in D if g["kind"] == "pii"]
+        txt = lambda g: " ".join(p["old"] + " " + p["new"] for o in g["occ"] for p in o["parts"])
+        ok("字段名后面的姓名（Name of Insured）被认成个人信息 / 测试数据，不进交付", any("CHAN TAI MAN" in txt(g) for g in pii)
+           and not any("CHAN" in txt(g) for g in kept), [g["kind"] for g in D if "CHAN TAI MAN" in txt(g)])
+        ok("没有字段名的姓名：同一位置每个 case 都不同，也认成测试数据，两个 case 合成一条",
+           any("Peter Wong" in txt(g) and g["cases"] == [1, 2] for g in pii), [(g["kind"], g["cases"]) for g in D if "Peter" in txt(g)])
         ok("挪位置的段落被认出来", "moved" in fk, fk)
         ok("只有标点不同被单独归类（不进交付，但要 AI 确认）", "punct" in fk, fk)
         ok("页码不算差异", all(s["margin"].get("page_counter", 0) == 0 for s in st["stats"].values()) and len([g for g in kept if g["kind"] == "margin"]) == 1)
@@ -182,7 +192,7 @@ def main():
         sa = sk.get("section_add", {}).get("new", {}).get("png")
         if sa:
             w, h = export._png_size(out / ".pdfcmp" / "shots" / sa)
-            ok("截图够大、够全：高度至少 380pt，左右是整页宽", h >= shots.MIN_H * shots.ZOOM * 0.95 and w >= 560 * shots.ZOOM, (w, h))
+            ok("截图是改动所在的整页（好定位）", abs(h - 842 * shots.PAGE_ZOOM) < 4 and abs(w - 595 * shots.PAGE_ZOOM) < 4, (w, h))
         inc0, out0 = ai.final_list(st)
         ok("归入版本号 / 整页的那几条在“没放进交付的”里，写明归到哪一条", all(any(g["id"] == x["id"] and "已归入" in w for x, w in out0) for g in live if g.get("covered_by")), [w for _, w in out0])
         ok("AI 核对完、用户还没确认时不出 Word", not (out / "交付文档.docx").exists())
